@@ -269,3 +269,4 @@ table.ext-rej td, table.ext-rej th { text-align: right; white-space: nowrap } ta
 }
 small.neg { color: var(--neg) }
 table.tasas { width: auto } table.tasas input { width: 9rem }
+tr.clic { cursor: pointer } tr.clic:hover td { background: var(--accent-soft) }

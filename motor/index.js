@@ -18,6 +18,7 @@ export * from './proyeccion.js';
 export * from './mensual.js';
 export * from './sensibilidad.js';
 export * from './programacion.js';
+export * from './intakes.js';
 
 const clone = o => JSON.parse(JSON.stringify(o));
 

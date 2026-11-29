@@ -41,6 +41,14 @@ export const FIXED = {
   esic: { ventas: 10000000000, pct: 0.15 },
   /* URE: meta de ventas 2027 (ingreso bruto, COP) sobre ingreso bruto 2026E */
   ure: { ib26: 3992164540, meta: 5000e6 },
+  /* Mezcla de pregrado por modalidad, de la facturación 2026 (Ingresos2027, sección F): participación en estudiantes,
+     precio relativo por estudiante-periodo (presencial = 1) y % de descuento 2027 proyectado por mezcla de programas;
+     est = estudiantes promedio por periodo de la unidad. Se usa para repartir el ingreso de cada intake entre modalidades. */
+  mezcla: {
+    0: { est: 3197, mods: [{ mod: 'Presencial', part: 0.4035, rel: 1, desc27: 0.167 }, { mod: 'Virtual', part: 0.5965, rel: 0.777, desc27: 0.244 }] },
+    6: { est: 524, mods: [{ mod: 'Presencial (nodo)', part: 0.6832, rel: 1, desc27: 0.365 }, { mod: 'Virtual', part: 0.3168, rel: 0.9625, desc27: 0.205 }] },
+    periodos: 5
+  },
   /* Flujo de caja 2027 (hoja FlujoCaja2027) */
   cash: { si: 4061724688, ra: 0.40, rb: 0.35, rc: 0.15, pp: 0.043, pc: 0.043, pi: 0.005, pq: 0.40, sm: 2000000000 }
 };

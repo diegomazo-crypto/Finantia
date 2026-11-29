@@ -66,6 +66,8 @@ export async function vIngresos(c, v, escenario, ctx) {
       <tr class="total"><td>Total</td><td>${Mn(ib26)}</td><td></td><td>${nf1.format(r.tot.IB / ib26 / (1 + p.price) * 100)}%</td><td>${Mn(r.tot.IB)}</td><td>${P(r.tot.DS / r.tot.IB)}</td><td>${Mn(r.tot.DS)}</td><td>${Mn(r.tot.NET)}</td><td>${P(r.tot.NET / (ib26 - ds26) - 1)}</td></tr>
       </tbody></table></div></div>
 
+    <div class="tarjeta" id="ing-intake"></div>
+
     <div class="tarjeta"><h2>De dónde sale el ingreso en cada escenario</h2>
       <p class="nota">Total CEIPA, millones de pesos. Efecto precio = bruto 2026E × incremento de matrícula; efecto volumen = el resto del cambio en el bruto.</p>
       <div class="tabla-cont"><table><thead><tr><th>Concepto</th><th>2026E</th>${puente.map(x => `<th>${x.e}</th>`).join('')}</tr></thead><tbody>
@@ -117,6 +119,8 @@ export async function vIngresos(c, v, escenario, ctx) {
       </tbody></table></div></div>
     </div>`;
 
+  vIntakes($('#ing-intake'), motor.ingresosPorIntake(p, H, metas), { escenario, anio: v.ejercicio, precio: p.price });
+
   if (!ed) return;
   const pend = {};
   c.addEventListener('input', e => { const k = e.target.dataset.meta; if (!k) return; pend[k] = Number(e.target.value); $('#guardar-metas').disabled = false; });
@@ -131,6 +135,40 @@ export async function vIngresos(c, v, escenario, ctx) {
     }
     guardar(v, { metas: out }, 'Metas guardadas y versión recalculada', ctx);
   };
+}
+
+/* Ingreso por intake, con drill down a modalidad: estudiantes, precio por periodo, bruto, descuento y neto. */
+const precioM = x => (x == null || !isFinite(x) ? '—' : '$' + (x / 1e6).toLocaleString('es-CO', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' M');
+const est0 = x => (x == null ? '—' : nf0.format(x));
+let unidadIntake = 0;
+function vIntakes(c, datos, { escenario, anio, precio }) {
+  const u = datos.find(x => x.unidad === unidadIntake) || datos[0]; unidadIntake = u.unidad;
+  const abiertas = new Set();
+  const celdas = f => `<td>${est0(f.estudiantes)}</td><td>${f.periodos ?? '—'}</td><td>${precioM(f.precio)}</td><td>${Mn(f.bruto)}</td><td>${P(f.descPct)}</td><td>${Mn(f.desc)}</td><td>${Mn(f.neto)}</td>`;
+  const pintar = () => {
+    const nota = u.tipo === 'cohortes'
+      ? `Maestrías se presupuesta por cohortes: la cohorte nueva paga el primer pago (${precioM(u.filas[0].precio)}) y la anterior los pagos II y III, con la deserción del escenario; más los ingresos recibidos antes y reconocidos en ${anio}.`
+      : `Estudiantes = meta de nuevos × cumplimiento del escenario (${P(u.cump)}). Cada intake paga en ${anio} los periodos que le quedan del año. Precio por periodo = ingreso implícito por estudiante-periodo 2026 × (1 + ${P(precio)}).${u.modalidades ? ' Clic en un intake para abrirlo por modalidad: la mezcla de estudiantes, el precio relativo y el descuento salen de la facturación 2026 por modalidad (el descuento, con la tendencia de los programas nuevos).' : ' Especializaciones no se abre por modalidad: la facturación de posgrado 2026 está incompleta.'}`;
+    c.innerHTML = `<h2>Ingresos por intake · ${esc(escenario)}</h2>
+      <nav class="pestanas" aria-label="Unidades">${datos.map(x => `<a href="#" data-u="${x.unidad}" ${x.unidad === u.unidad ? 'aria-current="page"' : ''}>${esc(x.nombre)}</a>`).join('')}</nav>
+      <p class="nota">${nota} Millones de pesos; cuadra con el presupuesto de la unidad.</p>
+      ${u.tipo === 'intakes' ? `<div class="kpis"><div class="kpi"><small>Nuevos ${anio}</small><b>${est0(u.nuevos)}</b><small>${est0(u.nuevosReal)} en ${anio - 1}</small></div>
+        <div class="kpi"><small>Variación de nuevos (ponderada)</small><b class="${cls(u.dNuevos)}">${P(u.dNuevos)}</b><small>antiguos ${P(u.dAntiguos)}</small></div>
+        <div class="kpi"><small>Precio por periodo de un nuevo</small><b>${precioM(u.precioNuevo)}</b><small>${precioM(u.precioNuevo26)} en ${anio - 1}</small></div>
+        <div class="kpi"><small>Ingreso neto ${anio}</small><b>${M(u.neto)}</b><small>descuento ${P(u.descPct)}</small></div></div>` : ''}
+      <div class="tabla-cont"><table><thead><tr><th>Concepto</th><th>Estudiantes</th><th>Periodos que paga</th><th>Precio por periodo</th><th>Ingreso bruto</th><th>% desc.</th><th>Descuentos</th><th>Ingreso neto</th></tr></thead><tbody>
+      ${u.filas.map((f, k) => {
+        const abre = f.modalidades && abiertas.has(k);
+        return `<tr ${f.modalidades ? `class="clic" data-f="${k}" title="Abrir por modalidad"` : ''}><td>${f.modalidades ? (abre ? '▾ ' : '▸ ') : ''}${esc(f.concepto)}${f.antiguos && f.estudiantes != null ? ' <small class="nota">(promedio por periodo)</small>' : ''}</td>${celdas(f)}</tr>
+        ${abre ? f.modalidades.map(x => `<tr class="det"><td>${esc(x.modalidad)}</td>${celdas({ ...x, periodos: f.periodos })}</tr>`).join('') : ''}`;
+      }).join('')}
+      <tr class="total"><td>Total ${esc(u.nombre)}</td><td></td><td></td><td></td><td>${Mn(u.bruto)}</td><td>${P(u.descPct)}</td><td>${Mn(u.desc)}</td><td>${Mn(u.neto)}</td></tr>
+      </tbody></table></div>
+      ${u.tipo === 'intakes' ? `<p class="nota">El precio de los antiguos sale distinto al de los nuevos porque el modelo supone que el ${P(motor.FIXED.shareNew[u.unidad])} del ingreso viene de nuevos, mientras en la facturación 2026 los nuevos pesan ${u.unidad === 1 ? 'una proporción que no se conoce' : 'una proporción algo mayor de los estudiante-periodos'}. Es un supuesto a validar con Registro (Supuestos 2.1).</p>` : ''}`;
+    c.querySelectorAll('[data-u]').forEach(a => a.onclick = ev => { ev.preventDefault(); unidadIntake = Number(a.dataset.u); vIntakes(c, datos, { escenario, anio, precio }); });
+    c.querySelectorAll('tr[data-f]').forEach(tr => tr.onclick = () => { const k = Number(tr.dataset.f); abiertas.has(k) ? abiertas.delete(k) : abiertas.add(k); pintar(); });
+  };
+  pintar();
 }
 
 /* =========================================================
