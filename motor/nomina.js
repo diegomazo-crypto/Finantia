@@ -12,10 +12,12 @@
  *    SMMLV 2027 recibe su salario 2027 desde enero, y el salario integral (≥ 13 SMMLV 2026) se lleva
  *    al menos a 13 SMMLV 2027 todo el año. Bolsas: su valor.
  *  - Por proceso (filas 6–56): continúan y nuevos suman el peso de la persona (quien está en dos
- *    procesos pesa 0,5 en cada uno); las vacantes se cuentan. El total de personas es editable.
- *  - Cargos a costear (Finantia Admon 1.0): el costo de quienes tienen salario se escala por
- *    (personas − vacantes excluidas − nuevos excluidos) ÷ (continúan + nuevos). Con el modo del
- *    Excel (solo nuevos) el factor es 1; con vacantes, cada vacante cuesta el promedio del proceso.
+ *    procesos pesa 0,5 en cada uno); las vacantes se cuentan y las bolsas cuentan como cargos nuevos.
+ *    Nuevos y vacantes son editables por proceso (ajustes); total = continúan + nuevos + vacantes.
+ *  - Costo: quienes continúan, su costo; los nuevos (y bolsas) del plan se escalan por nuevos editados ÷
+ *    nuevos del plan; cada vacante, y cada nuevo de un proceso que no traía nuevos, cuesta el promedio
+ *    por persona con salario del proceso y se reparte entre sus personas. Cargos a costear (1.0): con el
+ *    modo del Excel (solo nuevos) las vacantes no se costean; sin nuevos, los nuevos no se costean.
  *  - Línea y unidad (Nomina_Asignacion): fila del modelo − 5 = línea presupuestal; la unidad fija
  *    va a su columna y REPARTO se reparte con la participación 2026 de la línea (datos.REP).
  */
@@ -52,32 +54,45 @@ export const smmlv2027 = smModerado => SMMLV_2026 * (1 + smModerado);
 
 /**
  * @param {object[]} personas  filas del plan (s26, s27, factor, bolsa, fila, unidad, peso, proceso, rubro, cargo…)
- * @param {object} op  { REP, nLineas, sm27, mes, modo = 'plan', personasPorProceso = {} }
+ * @param {object} op  { REP, nLineas, sm27, mes, modo = 'plan', ajustes = { proceso: { nuevos, vacantes } }, personasPorProceso (versiones anteriores) }
  * @returns {{ personas, procesos, LP, tcExtra, total, totalPlan }}  tcExtra: TC adicionales por unidad (equivalentes)
  */
-export function planNomina(personas, { REP, nLineas, sm27, mes = 4, modo = 'plan', personasPorProceso = {}, lineaTC = LINEA_TC }) {
+export function planNomina(personas, { REP, nLineas, sm27, mes = 4, modo = 'plan', personasPorProceso = {}, ajustes = {}, lineaTC = LINEA_TC }) {
   const exV = modo === 'plan' || modo === 'cont', exN = modo === 'cont' || modo === 'vac';
   const P = personas.map(p => ({ ...p, clase: clase(p), costo: costoAnual(p, { sm27, mes }) }));
   const porProc = new Map();
   for (const p of P) {
     const k = p.proceso;
-    if (!porProc.has(k)) porProc.set(k, { proceso: k, rubro: p.rubro, cont: 0, nuevos: 0, vac: 0, bolsas: 0, costoPlan: 0 });
+    if (!porProc.has(k)) porProc.set(k, { proceso: k, rubro: p.rubro, cont: 0, nuevos: 0, vac: 0, costoPlan: 0, cCont: 0, cNue: 0, wNue: 0, cBolsa: 0 });
     const g = porProc.get(k), w = p.peso ?? 1;
-    if (p.clase === 'Continúa') g.cont += w; else if (p.clase === 'Nuevo') g.nuevos += w;
-    else if (p.clase === 'Vacante') g.vac += 1; else g.bolsas += 1;
+    /* las bolsas (costo sin salario) cuentan como cargos nuevos */
+    if (p.clase === 'Continúa') { g.cont += w; g.cCont += p.costo; }
+    else if (p.clase === 'Nuevo') { g.nuevos += w; g.wNue += w; g.cNue += p.costo; }
+    else if (p.clase === 'Bolsa') { g.nuevos += 1; g.cBolsa += p.costo; }
+    else g.vac += 1;
     g.costoPlan += p.costo;
   }
   for (const g of porProc.values()) {
     g.tot = g.cont + g.nuevos + g.vac;
-    g.personas = personasPorProceso[g.proceso] ?? g.tot;
-    const base = g.cont + g.nuevos;
-    g.factor = base ? (g.personas - (exV ? g.vac : 0) - (exN ? g.nuevos : 0)) / base : 1;
+    /* Nuevos y vacantes editables por proceso. Compatibilidad: un total de personas guardado antes
+       (personasPorProceso) se lee como cargos nuevos de más o de menos. */
+    const a = ajustes[g.proceso] || {}, leg = personasPorProceso[g.proceso];
+    g.nuevosAj = a.nuevos ?? (leg != null ? Math.max(0, g.nuevos + leg - g.tot) : g.nuevos);
+    g.vacAj = a.vacantes ?? g.vac;
+    g.personas = g.cont + g.nuevosAj + g.vacAj;
+    /* costo promedio por persona con salario del proceso: lo que cuesta una vacante, o un nuevo donde el plan no trae nuevos */
+    const wSal = g.cont + g.wNue, prom = wSal ? (g.cCont + g.cNue) / wSal : 0;
+    g.kN = exN ? 0 : g.nuevos ? g.nuevosAj / g.nuevos : 0;
+    const extra = (exV ? 0 : g.vacAj * prom) + (!exN && !g.nuevos ? g.nuevosAj * prom : 0);
+    const S = g.cCont + g.cNue * g.kN;
+    g.factor = S ? 1 + extra / S : 1;
+    g.sinCosto = !S && extra > 0;
     g.costo = 0;
   }
   const LP = Array.from({ length: nLineas }, () => [0, 0, 0, 0, 0, 0, 0]);
   for (const p of P) {
     const g = porProc.get(p.proceso);
-    p.costoAjustado = p.s27 > 0 ? p.costo * g.factor : p.costo;
+    p.costoAjustado = p.clase === 'Continúa' ? p.costo * g.factor : p.clase === 'Nuevo' ? p.costo * g.kN * g.factor : p.clase === 'Bolsa' ? p.costo * g.kN : 0;
     g.costo += p.costoAjustado;
     if (!p.costoAjustado) continue;
     const li = p.fila - FILA0;

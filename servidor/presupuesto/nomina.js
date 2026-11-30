@@ -331,7 +331,7 @@ function avisosCruce(contenido) {
 export function filasDePersonas(plan) {
   return plan.personas.map(p => ({
     rubro: p.rubro, proceso: p.proceso, cargo: p.cargo, clase: p.clase,
-    continuan: p.clase === 'Continúa' ? p.peso : 0, nuevos: p.clase === 'Nuevo' ? p.peso : 0, vacantes: p.clase === 'Vacante' ? 1 : 0,
+    continuan: p.clase === 'Continúa' ? p.peso : 0, nuevos: p.clase === 'Nuevo' ? p.peso : p.clase === 'Bolsa' ? 1 : 0, vacantes: p.clase === 'Vacante' ? 1 : 0,
     salario2026: p.s26 ?? 0, salario2027: p.s27, costoAnual: p.costoAjustado,
     ...(p.cedula ? { cedula: p.cedula } : {}), ...(p.nombre ? { nombre: p.nombre } : {})
   }));
@@ -466,20 +466,25 @@ export function crearNomina({ llave = null, env = process.env } = {}) {
    * los cargos a costear y las personas por proceso, y la versión se recalcula con ella.
    * modo = null quita el plan y la versión vuelve a la nómina de los datos base.
    */
-  async function aplicar(db, actor, versionId, { modo = 'plan', personas = {} } = {}) {
+  async function aplicar(db, actor, versionId, { modo = 'plan', personas = {}, ajustes = {} } = {}) {
     exigirSensible(actor, 'editar');
     if (modo !== null && !MODOS.some(([m]) => m === modo)) falla(DATOS_INVALIDOS, `Modo desconocido: ${modo}`);
     if (!personas || typeof personas !== 'object' || Array.isArray(personas)) falla(DATOS_INVALIDOS, 'personas debe ser un objeto { proceso: total }');
     for (const [p, n] of Object.entries(personas)) if (typeof n !== 'number' || !Number.isFinite(n) || n < 0 || n > 10000) falla(DATOS_INVALIDOS, `Total de personas inválido en ${p}`);
+    if (!ajustes || typeof ajustes !== 'object' || Array.isArray(ajustes)) falla(DATOS_INVALIDOS, 'ajustes debe ser un objeto { proceso: { nuevos, vacantes } }');
+    for (const [p, a] of Object.entries(ajustes)) {
+      if (!a || typeof a !== 'object' || Array.isArray(a) || Object.keys(a).some(k => k !== 'nuevos' && k !== 'vacantes')) falla(DATOS_INVALIDOS, `Ajuste inválido en ${p}: solo nuevos y vacantes`);
+      for (const k of ['nuevos', 'vacantes']) if (a[k] != null && (typeof a[k] !== 'number' || !Number.isFinite(a[k]) || a[k] < 0 || a[k] > 10000)) falla(DATOS_INVALIDOS, `${k === 'nuevos' ? 'Nuevos' : 'Vacantes'} inválido en ${p}`);
+    }
     const { version, datos } = await datosDeVersion(db, versionId);
     if (modo === null) return fijarNominaVersion(db, actor, versionId, null);
     const c = await cargaVigente(db, version.ejercicio);
     if (!c || c.contenido.formato !== 'personas') falla(ESTADO_INVALIDO, 'Para aplicar la nómina a la versión, suba primero el plan por persona del ejercicio');
     const procesos = new Set(c.contenido.personas.map(p => p.proceso));
-    for (const p of Object.keys(personas)) if (!procesos.has(p)) falla(DATOS_INVALIDOS, `Proceso desconocido: ${p}`);
+    for (const p of [...Object.keys(personas), ...Object.keys(ajustes)]) if (!procesos.has(p)) falla(DATOS_INVALIDOS, `Proceso desconocido: ${p}`);
     const sm = version.supuestos?.params?.Moderado?.sm ?? DEFAULTS.Moderado.sm;
-    const plan = planNomina(c.contenido.personas, { REP: datos.REP, nLineas: datos.LP.length, sm27: smmlv2027(sm), modo, personasPorProceso: personas });
-    return fijarNominaVersion(db, actor, versionId, { LP: plan.LP, nominaPlan: { cargaId: Number(c.r.id), huella: c.r.huella, modo, personas, total: plan.total, tcExtra: plan.tcExtra.map(x => Math.round(x * 100) / 100) } });
+    const plan = planNomina(c.contenido.personas, { REP: datos.REP, nLineas: datos.LP.length, sm27: smmlv2027(sm), modo, personasPorProceso: personas, ajustes });
+    return fijarNominaVersion(db, actor, versionId, { LP: plan.LP, nominaPlan: { cargaId: Number(c.r.id), huella: c.r.huella, modo, personas, ajustes, total: plan.total, tcExtra: plan.tcExtra.map(x => Math.round(x * 100) / 100) } });
   }
 
   /** Retira la carga y borra su contenido cifrado (solo quedan los totales en la bitácora). */

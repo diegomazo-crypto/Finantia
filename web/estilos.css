@@ -178,7 +178,7 @@ svg.grafico .ref { stroke: var(--mark); stroke-width: 1.5; stroke-dasharray: 5 4
 .leyenda b.pos { background: var(--pos) } .leyenda b.neg { background: var(--neg) } .leyenda b.linea { background: var(--accent) } .leyenda b.ref { background: var(--mark) }
 tr.memo td { color: var(--muted); font-style: italic }
 td.chg{font-weight:600}
-input.pl-pers{width:5.5em}
+input.pl-aj{width:5em}
 
 #t-plan td.n2{padding-left:2.2em}
 #t-plan td.n3{padding-left:3.6em;font-weight:400}

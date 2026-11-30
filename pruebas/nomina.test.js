@@ -289,20 +289,31 @@ describe('Plan de nómina por persona (como el Excel v21)', () => {
     assert.ok(Math.abs(r.total - (61800000 + fin)) < 1e-3);
   });
 
-  test('cargos a costear y personas por proceso, como en Finantia Admon 1.0', async () => {
+  test('cargos a costear, nuevos y vacantes editables por proceso; las bolsas cuentan como nuevos', async () => {
     const P = interpretarPersonas(await leerXlsx(await aXlsx(PLAN), inflar), d.LP.length);
     const op = { REP: d.REP, nLineas: d.LP.length, sm27 };
-    const doc = modo => planNomina(P, { ...op, modo }).procesos.find(g => g.proceso === 'Docentes TC');
-    assert.equal(doc('ambos').factor, 1.5, 'la vacante se costea al promedio del proceso');
-    assert.equal(doc('cont').factor, 0.5, 'sin vacantes ni nuevos');
-    assert.equal(doc('vac').factor, 1);
-    const mas = planNomina(P, { ...op, personasPorProceso: { 'Docentes TC': 4 } }).procesos.find(g => g.proceso === 'Docentes TC');
-    assert.equal(mas.factor, 1.5, '4 personas − 1 vacante excluida = 3 sobre 2 con salario');
+    const doc = (o = {}) => planNomina(P, { ...op, ...o }).procesos.find(g => g.proceso === 'Docentes TC');
+    const cerca = (a, b, m) => assert.ok(Math.abs(a - b) < 1e-3, `${m}: ${a} vs ${b}`);
+    /* Docentes TC: continúa 37,8 M, nuevo 24 M, una vacante; promedio por persona con salario 30,9 M */
+    cerca(doc().costo, 61.8e6, 'solo nuevos (Excel): la vacante no se costea');
+    cerca(doc({ modo: 'ambos' }).costo, 92.7e6, 'la vacante se costea al promedio del proceso');
+    assert.equal(doc({ modo: 'ambos' }).factor, 1.5);
+    cerca(doc({ modo: 'cont' }).costo, 37.8e6, 'sin vacantes ni nuevos');
+    cerca(doc({ modo: 'vac' }).costo, 68.7e6, 'solo vacantes');
+    const aj = doc({ ajustes: { 'Docentes TC': { nuevos: 2, vacantes: 3 } } });
+    assert.deepEqual([aj.cont, aj.nuevosAj, aj.vacAj, aj.personas], [1, 2, 3, 6], 'total = continúan + nuevos + vacantes');
+    cerca(aj.costo, 37.8e6 + 48e6, 'dos nuevos al costo del nuevo del plan; las vacantes no se costean en el modo del Excel');
+    cerca(doc({ modo: 'ambos', ajustes: { 'Docentes TC': { vacantes: 2 } } }).costo, 61.8e6 + 2 * 30.9e6, 'dos vacantes al promedio');
+    cerca(doc({ personasPorProceso: { 'Docentes TC': 4 } }).costo, 85.8e6, 'versiones anteriores: el total de más se lee como nuevos');
     /* tiempo completo adicional = (costo del plan en la línea de TC − costo de quien continúa) ÷ costo de quien continúa */
     const tc = planNomina(P, op).tcExtra;
     assert.ok(Math.abs(tc[0] - 24 / 37.8) < 1e-9, 'el nuevo vale 24/37,8 de un TC que continúa');
     assert.deepEqual(tc.slice(1), [0, 0, 0, 0, 0, 0]);
-    assert.ok(Math.abs(planNomina(P, { ...op, personasPorProceso: { 'Docentes TC': 4 } }).tcExtra[0] - (61.8 * 1.5 - 37.8) / 37.8) < 1e-9, 'subir personas en el proceso suma tiempo completo');
+    assert.ok(Math.abs(planNomina(P, { ...op, ajustes: { 'Docentes TC': { nuevos: 2 } } }).tcExtra[0] - 48 / 37.8) < 1e-9, 'subir nuevos en el proceso suma tiempo completo');
+    /* una bolsa cuenta como nuevo y sigue la casilla de nuevos */
+    const conBolsa = planNomina(P, op).procesos.find(g => g.cBolsa > 0);
+    assert.ok(conBolsa && conBolsa.nuevos >= 1, 'el plan de prueba trae una bolsa');
+    cerca(planNomina(P, { ...op, modo: 'cont' }).procesos.find(g => g.proceso === conBolsa.proceso).costo, conBolsa.cCont, 'sin nuevos, la bolsa no se costea');
   });
 
   test('se sube por la API, se aplica a la versión y la versión se recalcula; quitarlo la devuelve a los datos base', async () => {
@@ -315,12 +326,15 @@ describe('Plan de nómina por persona (como el Excel v21)', () => {
     assert.equal((await pedir(base, 'POST', `/api/presupuesto/versiones/${vid}/nomina`, { como: U.apr, cuerpo: { modo: 'plan' } })).status, 403, 'sin detalle sensible no se aplica');
     assert.equal((await pedir(base, 'POST', `/api/presupuesto/versiones/${vid}/nomina`, { como: U.adm, cuerpo: { modo: 'otro' } })).status, 422);
     assert.equal((await pedir(base, 'POST', `/api/presupuesto/versiones/${vid}/nomina`, { como: U.adm, cuerpo: { modo: 'plan', personas: { 'No existe': 2 } } })).status, 422);
-    const np = await ok(pedir(base, 'POST', `/api/presupuesto/versiones/${vid}/nomina`, { como: U.adm, cuerpo: { modo: 'ambos', personas: { 'Docentes TC': 3 } } }));
+    assert.equal((await pedir(base, 'POST', `/api/presupuesto/versiones/${vid}/nomina`, { como: U.adm, cuerpo: { modo: 'plan', ajustes: { 'Docentes TC': { nuevos: -1 } } } })).status, 422);
+    assert.equal((await pedir(base, 'POST', `/api/presupuesto/versiones/${vid}/nomina`, { como: U.adm, cuerpo: { modo: 'plan', ajustes: { 'Docentes TC': { bolsas: 1 } } } })).status, 422);
+    const np = await ok(pedir(base, 'POST', `/api/presupuesto/versiones/${vid}/nomina`, { como: U.adm, cuerpo: { modo: 'ambos', ajustes: { 'Docentes TC': { nuevos: 2, vacantes: 1 } } } }));
     assert.equal(np.modo, 'ambos');
+    assert.deepEqual(np.ajustes, { 'Docentes TC': { nuevos: 2, vacantes: 1 } });
     const desp = await ok(pedir(base, 'GET', `/api/presupuesto/versiones/${vid}`, { como: U.con }));
     assert.ok(Math.abs(desp.resultados.Moderado.tot.N - np.total) < 1, 'la nómina del modelo es la del plan aplicado');
     assert.ok(desp.supuestos.LP && desp.supuestos.nominaPlan.total === np.total);
-    assert.ok(!JSON.stringify(desp).includes('Persona Uno') && !JSON.stringify(desp).includes('1001'), 'la versión no lleva datos de personas');
+    assert.ok(!JSON.stringify(desp).includes('Persona Uno') && !/(^|[^0-9.])1001([^0-9]|$)/.test(JSON.stringify(desp)), 'la versión no lleva datos de personas (la cédula 1001 como dato suelto)');
     const bit = JSON.stringify((await db.query("SELECT * FROM bitacora WHERE accion = 'NOMINA_VERSION'")).rows);
     assert.ok(bit.includes('ambos') && !bit.includes('Persona Uno'));
     await ok(pedir(base, 'POST', `/api/presupuesto/versiones/${vid}/nomina`, { como: U.adm, cuerpo: { modo: null } }));
