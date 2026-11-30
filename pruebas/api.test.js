@@ -244,7 +244,7 @@ describe('Motor en el navegador y datos base', () => {
     for (const e of ['Pesimista', 'Moderado', 'Optimista']) {
       const x = d.escenarios[e];
       assert.equal(x.anios.length, 6); assert.deepEqual(x.anios.map(a => a.anio), [2026, 2027, 2028, 2029, 2030, 2031]);
-      // con los supuestos por defecto el VPN es el mismo de la pestaña Proyección y NPV del presupuesto
+      // con los supuestos por defecto el VPN es el mismo del modelo del presupuesto (métricas de la versión)
       assert.ok(Math.abs(x.metricas.vpn - v.resultados[e].metricas.npv) < 1, e);
       assert.equal(x.anios[1].FX, undefined, 'CINTANA no va aparte');
     }

@@ -3,7 +3,7 @@
  *
  * Solo funciona si el servidor tiene ANTHROPIC_API_KEY. Le envía a Claude los supuestos
  * y los resultados agregados de la versión (estado de resultados total y por unidad,
- * proyección, métricas, mensual y caja de los tres escenarios). No envía nómina por
+ * mensual y caja de los tres escenarios). No envía nómina por
  * persona ni por cargo: esos datos no están en la versión.
  */
 import Anthropic from '@anthropic-ai/sdk';
@@ -29,7 +29,7 @@ Respondes preguntas del equipo directivo usando solo los datos que vienen en el 
 /* Cada módulo responde solo sobre lo suyo */
 const FUERA = 'Si la pregunta es de otro módulo de Finantia o de un tema ajeno a este módulo, dilo en una frase y sugiere hacerla en la pestaña Preguntas del módulo que corresponde; no la respondas.';
 const MODULOS = {
-  PRESUPUESTO: { nombre: 'Presupuesto', sistema: `Estás en el módulo Presupuesto: respondes sobre la versión del presupuesto que viene en los datos (supuestos, estado de resultados, unidades, proyección, mensual y caja). ${FUERA}` },
+  PRESUPUESTO: { nombre: 'Presupuesto', sistema: `Estás en el módulo Presupuesto: respondes sobre la versión del presupuesto que viene en los datos (supuestos, estado de resultados, unidades, mensual y caja). La proyección a varios años y el valor (VPN, TIR, payback) son del módulo Planeación financiera: si preguntan por eso, indícales que lo consulten allá. ${FUERA}` },
   EJECUCION: { nombre: 'Ejecución presupuestal', contexto: (...a) => contextoEjecucion(...a),
     sistema: `Estás en el módulo Ejecución presupuestal: respondes sobre la ejecución del año frente al presupuesto (real contra presupuesto a la fecha, por rubro, por mes y por unidad, con sus semáforos). El reparto por unidad puede ser aproximado cuando el balance no trae centro de costos; dilo cuando importe. ${FUERA}` },
   PLANEACION: { nombre: 'Planeación financiera', contexto: (...a) => contextoPlaneacion(...a),
@@ -45,8 +45,6 @@ export function contextoVersion(v, base) {
   const esc = Object.fromEntries(ESCS.map(e => [e, {
     estadoResultados: millObj(R[e].eerr),
     porUnidad: Object.fromEntries(R[e].eerrUnidades.map((u, i) => [n[i], millObj(u)])),
-    proyeccion: R[e].proyeccion.map((x, i) => ({ anio: v.ejercicio - 1 + i, ...millObj(x) })),
-    metricas: { npv: mill(R[e].metricas.npv), npvConValorTerminal: mill(R[e].metricas.npvTV), tir: R[e].metricas.irr, paybackSimple: R[e].metricas.paybackSimple, paybackDescontado: R[e].metricas.paybackDescontado },
     mensual: R[e].mensual.map((x, i) => ({ mes: i + 1, ingresoNeto: mill(x.NET), ebitda: mill(x.EBITDA), resultado: mill(x.RN) })),
     caja: { saldoFinal: mill(R[e].caja.saldoFinal), saldoMinimo: mill(R[e].caja.saldoMinimo), mesSaldoMinimo: R[e].caja.mesMinimo + 1, saldoFinalPorMes: R[e].caja.meses.map(m => mill(m.SF)) }
   }]));

@@ -184,7 +184,7 @@ async function pantallaEjercicios(anio) {
 /* =========================================================
    PRESUPUESTO · una versión
    ========================================================= */
-const PESTANAS = [['resumen', 'Estado de resultados'], ['ingresos', 'Ingresos'], ['unidades', 'Por unidad'], ['costo', 'Costo de prestación'], ['nomina', 'Nómina por cargo', 'sensible'], ['proyeccion', 'Proyección y NPV'], ['sensibilidad', 'Sensibilidad'], ['evaluacion', 'Evaluación del equipo', 'sensible', 2027], ['supuestos', 'Supuestos'], ['preguntas', 'Preguntas'], ['aprobacion', 'Aprobación']];
+const PESTANAS = [['resumen', 'Estado de resultados'], ['ingresos', 'Ingresos'], ['unidades', 'Por unidad'], ['costo', 'Costo de prestación'], ['nomina', 'Nómina por cargo', 'sensible'], ['sensibilidad', 'Sensibilidad'], ['evaluacion', 'Evaluación del equipo', 'sensible', 2027], ['supuestos', 'Supuestos'], ['preguntas', 'Preguntas'], ['aprobacion', 'Aprobación']];
 /* Nómina por cargo y evaluación: solo con el detalle sensible; la evaluación del equipo existe solo para 2027. */
 const pestanasDe = v => PESTANAS.filter(([k, , sens, anio]) => (!sens || modulo('PRESUPUESTO')?.detalleSensible) && (!anio || anio === v.ejercicio) && (k !== 'preguntas' || modulo('PRESUPUESTO')?.preguntas));
 let cacheVersion = null;
@@ -206,16 +206,16 @@ async function pantallaVersion(id, pestana) {
     </div>
     <div class="kpis">
       ${kpi('Ingreso neto', r.tot.NET)} ${kpi('EBITDA', r.tot.EBITDA, P(r.tot.EBITDA / r.tot.NET) + ' del neto')}
-      ${kpi('Resultado neto', r.tot.RN)} ${kpi('NPV 2027–2031', r.metricas.npv, 'tasa 12%')} ${kpi('Caja mínima', r.caja.saldoMinimo, 'mes ' + MESES[r.caja.mesMinimo])}
+      ${kpi('Resultado neto', r.tot.RN)} ${kpi('Caja mínima', r.caja.saldoMinimo, 'mes ' + MESES[r.caja.mesMinimo])}
     </div>
-    <p class="nota">Cifras del escenario ${escenario}.</p>
+    <p class="nota">Cifras del escenario ${escenario}.${modulo('PLANEACION') ? ` La proyección 2027–2031 y el valor (VPN, TIR, payback) de esta versión están en <a href="#/planeacion/${v.ejercicio}/${id}">Planeación financiera</a>.` : ''}</p>
     <nav class="pestanas" aria-label="Secciones">${pestanas.map(([k, t]) => `<a href="#/presupuesto/v/${id}/${k}" ${k === pestana ? 'aria-current="page"' : ''}>${t}</a>`).join('')}</nav>
     <section id="cuerpo"></section>`;
   app.querySelectorAll('[data-esc]').forEach(b => b.onclick = () => { almacen.poner('finantia.escenario', b.dataset.esc); pantallaVersion(id, pestana); });
   app.querySelector('.pestanas [aria-current]')?.scrollIntoView({ inline: 'center', block: 'nearest' });
   const cuerpo = $('#cuerpo');
   const fn = {
-    resumen: vResumen, ingresos: vIngresos, unidades: vUnidades, costo: vCosto, proyeccion: vProyeccion,
+    resumen: vResumen, ingresos: vIngresos, unidades: vUnidades, costo: vCosto,
     sensibilidad: vSensibilidad, supuestos: vSupuestos, preguntas: vPreguntas, aprobacion: vAprobacion, nomina: vNomina, evaluacion: vEvaluacion
   }[pestana] || vResumen;
   if (['ingresos', 'costo', 'sensibilidad'].includes(pestana)) cuerpo.innerHTML = '<p class="nota">Calculando…</p>';
@@ -341,23 +341,6 @@ async function vUnidades(c, v, escenario) {
       ${U.map((u, i) => `<tr><td>${esc(n[i])}</td><td>${Mn(B[i].IB - B[i].DS)}</td><td>${Mn(u.NET)}</td><td>${P((B[i].IB - B[i].DS) ? u.NET / (B[i].IB - B[i].DS) - 1 : null)}</td></tr>`).join('')}
     </tbody></table></div></div></div>`;
   arbol($('#t-unidades'));
-}
-
-function vProyeccion(c, v, escenario) {
-  const r = v.resultados[escenario], p = r.proyeccion, mt = r.metricas, a0 = v.ejercicio - 1;
-  const filas = [['IB', 'Ingreso bruto'], ['NET', 'Ingreso neto'], ['TC', 'Costos y gastos'], ['EBITDA', 'EBITDA'], ['RN', 'Resultado neto'], ['FCF', 'Flujo libre de caja'], ['DFCF', 'Flujo descontado']];
-  const pb = x => x == null ? 'No se recupera en el horizonte' : nf1.format(x) + ' años';
-  c.innerHTML = `<div class="kpis">
-      ${kpi('NPV (12%)', mt.npv)} ${kpi('NPV con valor terminal', mt.npvTV)}
-      <div class="kpi"><small>TIR</small><b>${mt.irr == null ? 'No aplica' : P(mt.irr)}</b><small>${mt.irr == null ? 'sin cambio de signo en el flujo' : ''}</small></div>
-      <div class="kpi"><small>Payback simple</small><b>${pb(mt.paybackSimple)}</b></div>
-      <div class="kpi"><small>Payback descontado</small><b>${pb(mt.paybackDescontado)}</b></div>
-    </div>
-    <div class="tarjeta"><h2>Proyección ${v.ejercicio}–${a0 + 5} · ${escenario}</h2><p class="nota">Millones de pesos; ${a0} es el estimado de cierre.</p>
-    <div class="tabla-cont"><table><thead><tr><th>Concepto</th>${p.map((_, i) => `<th>${a0 + i}${i ? '' : 'E'}</th>`).join('')}</tr></thead><tbody>
-    ${filas.map(([k, t]) => `<tr class="${['EBITDA', 'FCF'].includes(k) ? 'sub' : ''}"><td>${t}</td>${p.map(x => `<td class="${cls(x[k])}">${Mn(x[k])}</td>`).join('')}</tr>`).join('')}
-    <tr><td>Margen EBITDA</td>${p.map(x => `<td>${P(x.NET ? x.EBITDA / x.NET : null)}</td>`).join('')}</tr>
-    </tbody></table></div></div>`;
 }
 
 /* ---------- supuestos ---------- */

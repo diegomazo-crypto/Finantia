@@ -399,7 +399,7 @@ const SUGERENCIAS = ['¿Por qué cambia el EBITDA frente a 2026E?', '¿Qué unid
 export function vPreguntas(c, v, escenario) {
   return vPreguntasModulo(c, {
     titulo: 'Preguntas sobre esta versión',
-    nota: 'El asistente (Claude) responde con los supuestos y resultados de esta versión: estado de resultados total y por unidad, proyección, mensual y caja de los tres escenarios. No recibe nómina por persona ni por cargo.',
+    nota: 'El asistente (Claude) responde con los supuestos y resultados de esta versión: estado de resultados total y por unidad, mensual y caja de los tres escenarios. No recibe nómina por persona ni por cargo; la proyección y el VPN están en Planeación financiera.',
     historial: `/api/presupuesto/versiones/${v.id}/preguntas`, enviar: `/api/presupuesto/versiones/${v.id}/preguntas`, cuerpo: { escenario },
     sugerencias: SUGERENCIAS, pie: `Escenario de la pregunta: ${escenario} (cámbielo arriba).`
   });
