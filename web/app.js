@@ -12,7 +12,7 @@ async function iniciar() {
     /* Microsoft solo devuelve a la dirección registrada: desde otra dirección del mismo sitio se pasa a ella */
     const destino = sesion.config.redirectUri && new URL(sesion.config.redirectUri).origin;
     if (destino && destino !== location.origin) { location.replace(destino + location.pathname + location.hash); return; }
-    await cargarScript('https://alcdn.msauth.net/browser/2.38.3/js/msal-browser.min.js');
+    await cargarScript('/vendor/msal-browser-2.38.3.min.js'); /* copia local de @azure/msal-browser 2.38.3 (MIT): la CDN de Microsoft ya no la sirve */
     sesion.msal = new window.msal.PublicClientApplication({
       auth: { clientId: sesion.config.clientId, authority: `https://login.microsoftonline.com/${sesion.config.tenant}`, redirectUri: sesion.config.redirectUri || location.origin + '/' },
       cache: { cacheLocation: 'sessionStorage' }

@@ -28,7 +28,7 @@ function cabecerasSeguridad(req, res) {
   res.setHeader('Referrer-Policy', 'same-origin');
   res.setHeader('X-Frame-Options', 'DENY');
   res.setHeader('Content-Security-Policy', [
-    "default-src 'self'", "script-src 'self' https://alcdn.msauth.net", "style-src 'self' https://fonts.googleapis.com",
+    "default-src 'self'", "script-src 'self'", "style-src 'self' https://fonts.googleapis.com",
     "font-src https://fonts.gstatic.com", "img-src 'self' data:", "connect-src 'self' https://login.microsoftonline.com",
     "frame-src https://login.microsoftonline.com", "base-uri 'none'", "form-action 'self'", "frame-ancestors 'none'"
   ].join('; '));
