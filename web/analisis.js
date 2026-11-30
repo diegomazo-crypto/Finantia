@@ -171,13 +171,42 @@ function vIntakes(c, datos, { escenario, anio, precio }) {
   pintar();
 }
 
+/* Composición del costo de prestación por periodo: planta (nómina), cátedra y otros costos; 2026E, 2027 y proyección. */
+let unidadCps = -1;
+function vCpsPeriodo(c, { datos, g26, x, n, escenario }) {
+  const r = motor.cpsPorPeriodo(datos, g26, x, unidadCps < 0 ? null : unidadCps);
+  const A = r.anios, T = r.total;
+  const pct = (v, k) => (T[k] ? v / T[k] : null);
+  const GR = [['planta', 'Profesores de planta (nómina)'], ['catedra', 'Cátedra (otras vinculaciones)'], ['otros', 'Otros costos de prestación']];
+  const fila = (nombre, v, clase = '') => `<tr${clase ? ` class="${clase}"` : ''}><td>${nombre}</td>${v.map(y => `<td>${Mn(y)}</td>`).join('')}</tr>`;
+  const tabs = [[-1, 'Total CEIPA'], ...n.map((t, i) => [i, t])];
+  c.innerHTML = `<h2>Cómo se reparte el costo de prestación · ${esc(escenario)}</h2>
+    <nav class="pestanas" aria-label="Unidades">${tabs.map(([i, t]) => `<a href="#" data-cu="${i}" ${i === unidadCps ? 'aria-current="page"' : ''}>${esc(t)}</a>`).join('')}</nav>
+    <p class="nota">${A.length > 2 ? `Cada periodo es un año: 2026E, el presupuesto ${A[1]} y la proyección 2028–2031, en la que cada línea crece como su familia de costo (la nómina con IPC y salario mínimo, la cátedra con IPC y crecimiento de estudiantes).` : `Por unidad se muestran 2026E y el presupuesto ${A[1]}; la proyección 2028–2031 del modelo es institucional (pestaña Total CEIPA).`} Millones de pesos.</p>
+    <div class="tabla-cont"><table><thead><tr><th>Participación en el costo de prestación</th>${A.map(a => `<th>${a}</th>`).join('')}</tr></thead><tbody>
+    ${GR.map(([g, t]) => `<tr><td>${t}</td>${r.grupos[g].map((y, k) => `<td>${P(pct(y, k))}</td>`).join('')}</tr>`).join('')}
+    <tr class="total"><td>Costo de prestación como % del ingreso neto</td>${T.map((y, k) => `<td>${P(r.neto[k] ? y / r.neto[k] : null)}</td>`).join('')}</tr>
+    </tbody></table></div>
+    <h3>Detalle por línea</h3>
+    <div class="tabla-cont"><table><thead><tr><th>Concepto</th>${A.map(a => `<th>${a}</th>`).join('')}</tr></thead><tbody>
+    ${GR.map(([g, t]) => {
+      const fs = r.filas.filter(f => f.grupo === g); if (!fs.length) return '';
+      return fila(t, r.grupos[g], 'sub') + (g === 'catedra'
+        ? (r.mentores.some(y => y) ? fila('de la cual, mentores de Vértice', r.mentores, 'det') : '')
+        : fs.map(f => fila(esc(f.nombre), f.valores, 'det')).join(''));
+    }).join('')}
+    ${fila('Total costo de prestación', T, 'total')}
+    </tbody></table></div>`;
+  c.querySelectorAll('[data-cu]').forEach(a => a.onclick = ev => { ev.preventDefault(); unidadCps = Number(a.dataset.cu); vCpsPeriodo(c, { datos, g26, x, n, escenario }); });
+}
+
 /* =========================================================
    COSTO DE PRESTACIÓN
    ========================================================= */
 const SEG = { pres_c: 'Presencial · comunes', pres_e: 'Presencial · específicos', virt_c: 'Virtual · comunes', virt_e: 'Virtual · específicos', baq_c: 'Barranquilla · comunes', baq_e: 'Barranquilla · específicos' };
 
 export async function vCosto(c, v, escenario, ctx) {
-  const { modelo, cuadra } = await modeloDe(v);
+  const { modelo, datos, cuadra } = await modeloDe(v);
   const { optimizarProgramacion, TOPE, OPT0 } = motor;
   const p = modelo.params[escenario], R = v.resultados[escenario], n = v.base.names;
   const ed = editable(v);
@@ -207,6 +236,8 @@ export async function vCosto(c, v, escenario, ctx) {
       ${U.map((u, i) => `<tr><td>${esc(n[i])}</td><td>${Mn(B[i].PRESTACION)}</td><td>${Mn(u.PRESTACION)}</td><td>${Mn(u.n_PRESTACION)}</td><td>${Mn(u.PRESTACION - u.n_PRESTACION)}</td><td>${P(u.NET ? u.PRESTACION / u.NET : null)}</td><td>${P(B[i].PRESTACION ? u.PRESTACION / B[i].PRESTACION - 1 : null)}</td></tr>`).join('')}
       <tr class="total"><td>Total</td><td>${Mn(v.base.eerr2026.PRESTACION)}</td><td>${Mn(R.eerr.PRESTACION)}</td><td>${Mn(R.eerr.n_PRESTACION)}</td><td>${Mn(R.eerr.PRESTACION - R.eerr.n_PRESTACION)}</td><td>${P(R.eerr.PRESTACION / R.eerr.NET)}</td><td>${P(R.eerr.PRESTACION / v.base.eerr2026.PRESTACION - 1)}</td></tr>
       </tbody></table></div></div>
+
+    <div class="tarjeta" id="cps-periodo"></div>
 
     <div class="rejilla">
     <div class="tarjeta"><h2>Pregrado Sabaneta: tradicional frente a Vértice</h2>
@@ -248,6 +279,8 @@ export async function vCosto(c, v, escenario, ctx) {
       ${o.segmentos.map(s => `<tr><td>${SEG[s.k]}</td><td>${nf0.format(s.estudiantes)}</td><td>${nf0.format(s.gruposHoy)}</td><td>${nf1.format(s.tamanoHoy)}</td><td>${nf1.format(s.tamanoOpt)}</td><td>${nf0.format(s.gruposOpt)}</td></tr>`).join('')}
       <tr class="total"><td>Total</td><td>${nf0.format(o.segmentos.reduce((a, s) => a + s.estudiantes, 0))}</td><td>${nf0.format(o.segmentos.reduce((a, s) => a + s.gruposHoy, 0))}</td><td></td><td></td><td>${nf0.format(o.segmentos.reduce((a, s) => a + s.gruposOpt, 0))}</td></tr>
       </tbody></table></div></div>`;
+
+  vCpsPeriodo($('#cps-periodo'), { datos, g26: modelo.pyg2026(), x: modelo.escenario(escenario), n, escenario });
 
   if (!ed) return;
   $('#topes').onsubmit = e => {
