@@ -23,3 +23,10 @@ services:
       # Activa la carga de la nómina por cargo (cifrada). Quitarla la apaga y deja ilegibles las cargas.
       - key: FINANTIA_LLAVE_NOMINA
         generateValue: true
+      # Microsoft 365 (Entra ID). Se cargan a mano en Render › Environment; con los dos primeros el sitio
+      # deja la clave de pruebas y entra con Microsoft por ceipa.finantia.ai:
+      #   ENTRA_TENANT_ID              Id. de directorio (inquilino) del registro en Entra
+      #   ENTRA_CLIENT_ID              Id. de aplicación (cliente)
+      #   ENTRA_REDIRECT_URI           https://ceipa.finantia.ai/ (la única redirección SPA registrada;
+      #                                pruebas.finantia.ai pasa a esa dirección)
+      #   FINANTIA_SUPERUSUARIO_INICIAL  correo de Microsoft 365 del rector (queda como superusuario)

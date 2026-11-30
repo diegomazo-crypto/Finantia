@@ -16,6 +16,9 @@ test('con ENTRA_* se usa Microsoft 365, también en el servidor de pruebas', () 
   assert.equal(configurarAutenticacion({ FINANTIA_MODO_PRUEBAS: '1', FINANTIA_CLAVE_PRUEBAS: 'x'.repeat(20) }).modo, 'pruebas');
   assert.throws(() => configurarAutenticacion({ ENTRA_TENANT_ID: 'ceipa.edu.co', ENTRA_CLIENT_ID: C }), /GUID/);
   assert.throws(() => configurarAutenticacion({}), /Faltan ENTRA_TENANT_ID/);
+  assert.equal(a.redirectUri, null);
+  assert.equal(configurarAutenticacion({ ENTRA_TENANT_ID: T, ENTRA_CLIENT_ID: C, ENTRA_REDIRECT_URI: 'https://ceipa.finantia.ai' }).redirectUri, 'https://ceipa.finantia.ai/');
+  assert.throws(() => configurarAutenticacion({ ENTRA_TENANT_ID: T, ENTRA_CLIENT_ID: C, ENTRA_REDIRECT_URI: 'http://ceipa.finantia.ai/' }), /https/);
 });
 
 test('superusuario inicial: se crea una vez y entra con su cuenta de Microsoft 365', async () => {

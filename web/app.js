@@ -9,9 +9,12 @@ import { $, ACCIONES, EERR, ESCS, ESTADOS, M, MESES, Mn, P, ROLES, accion, almac
 async function iniciar() {
   sesion.config = await api('GET', '/api/config');
   if (sesion.config.modo === 'entra') {
+    /* Microsoft solo devuelve a la dirección registrada: desde otra dirección del mismo sitio se pasa a ella */
+    const destino = sesion.config.redirectUri && new URL(sesion.config.redirectUri).origin;
+    if (destino && destino !== location.origin) { location.replace(destino + location.pathname + location.hash); return; }
     await cargarScript('https://alcdn.msauth.net/browser/2.38.3/js/msal-browser.min.js');
     sesion.msal = new window.msal.PublicClientApplication({
-      auth: { clientId: sesion.config.clientId, authority: `https://login.microsoftonline.com/${sesion.config.tenant}`, redirectUri: location.origin + '/' },
+      auth: { clientId: sesion.config.clientId, authority: `https://login.microsoftonline.com/${sesion.config.tenant}`, redirectUri: sesion.config.redirectUri || location.origin + '/' },
       cache: { cacheLocation: 'sessionStorage' }
     });
     const vuelta = await sesion.msal.handleRedirectPromise();

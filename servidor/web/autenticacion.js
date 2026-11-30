@@ -43,9 +43,17 @@ function configurarEntra(env) {
   const tenant = String(env.ENTRA_TENANT_ID).trim(), clientId = String(env.ENTRA_CLIENT_ID).trim();
   if (!GUID.test(tenant) || !GUID.test(clientId)) throw new Error('ENTRA_TENANT_ID y ENTRA_CLIENT_ID deben ser los identificadores (GUID) del registro de la aplicación en Entra ID');
   const inactividadMin = Math.max(5, Number(env.FINANTIA_INACTIVIDAD_MIN) || 30);
+  /* Dirección registrada en Entra para volver del inicio de sesión. Si el sitio se abre por otra dirección
+     (p. ej. pruebas.finantia.ai), el navegador se pasa a esta antes de ir a Microsoft. */
+  let redirectUri = null;
+  if (env.ENTRA_REDIRECT_URI) {
+    let u; try { u = new URL(String(env.ENTRA_REDIRECT_URI).trim()); } catch { u = null; }
+    if (!u || u.protocol !== 'https:' || u.search || u.hash) throw new Error('ENTRA_REDIRECT_URI debe ser una dirección https sin parámetros, p. ej. https://ceipa.finantia.ai/');
+    redirectUri = u.origin + '/';
+  }
   const jwks = createRemoteJWKSet(new URL(`https://login.microsoftonline.com/${tenant}/discovery/v2.0/keys`));
   return {
-    modo: 'entra', tenant, clientId, inactividadMin,
+    modo: 'entra', tenant, clientId, inactividadMin, redirectUri,
     async verificar(token) {
       const { payload } = await jwtVerify(token, jwks, { issuer: `https://login.microsoftonline.com/${tenant}/v2.0`, audience: clientId, algorithms: ['RS256'] });
       if (payload.tid && payload.tid !== tenant) throw new Error('Token de otro inquilino');
