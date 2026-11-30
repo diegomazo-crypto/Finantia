@@ -59,6 +59,11 @@ if (process.env.FINANTIA_DEMO === '1') {
   db = await conectar();
   await migrar(db);
 }
+if (process.env.FINANTIA_SUPERUSUARIO_INICIAL) {
+  const { asegurarSuperusuario } = await import('../admin/identidad.js');
+  const r = await asegurarSuperusuario(db, process.env.FINANTIA_SUPERUSUARIO_INICIAL);
+  console.log(`Superusuario inicial ${r.creado ? 'creado' : 'verificado'}`);
+}
 {
   const k = process.env.FINANTIA_LLAVE_NOMINA;
   if (k && Buffer.from(k, 'base64').length !== 32) console.warn('Aviso: FINANTIA_LLAVE_NOMINA no son 32 bytes en base64; la nómina por cargo queda apagada');

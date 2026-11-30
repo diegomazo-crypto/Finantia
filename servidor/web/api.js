@@ -28,7 +28,7 @@ function perfil(a) {
 
 export function rutasApi(db, auth, asistente, nomina) {
   const rutas = [
-    ruta('GET', '/api/config', () => (auth.modo === 'entra' ? { modo: 'entra', tenant: auth.tenant, clientId: auth.clientId } : { modo: auth.modo }), { publica: true }),
+    ruta('GET', '/api/config', () => (auth.modo === 'entra' ? { modo: 'entra', tenant: auth.tenant, clientId: auth.clientId, inactividadMin: auth.inactividadMin } : { modo: auth.modo }), { publica: true }),
     ruta('POST', '/api/ingreso', ({ actor }) => perfil(actor), { registrarIngreso: true }),
     ruta('GET', '/api/yo', ({ actor }) => perfil(actor)),
 

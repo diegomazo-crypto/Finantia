@@ -7,6 +7,8 @@
  * - Modo "desarrollo": sin Microsoft 365; el navegador elige un usuario registrado y lo envía
  *   en `X-Finantia-Correo`. Solo se activa con FINANTIA_MODO_DESARROLLO=1 y nunca con
  *   NODE_ENV=production.
+ * - Con ENTRA_TENANT_ID y ENTRA_CLIENT_ID definidos se usa siempre Microsoft 365, también en el servidor de
+ *   pruebas (FINANTIA_MODO_PRUEBAS=1 sigue guardando la base en disco, pero ya no hay claves personales).
  * - Modo "pruebas": servidor de pruebas en internet, sin Microsoft 365. Se activa con
  *   FINANTIA_MODO_PRUEBAS=1 y exige FINANTIA_CLAVE_PRUEBAS (12 caracteres o más). Cada persona
  *   entra con su correo y su clave personal y recibe una cookie de sesión (servidor/web/pruebas.js);
@@ -19,7 +21,10 @@ import { registrar as registrarBitacora } from '../admin/bitacora.js';
 import { falla, NO_AUTORIZADO, SIN_SESION } from '../errores.js';
 import { crearPruebas, sesionDe } from './pruebas.js';
 
+const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 export function configurarAutenticacion(env = process.env) {
+  if (env.ENTRA_TENANT_ID && env.ENTRA_CLIENT_ID) return configurarEntra(env);
   if (env.FINANTIA_MODO_PRUEBAS === '1') {
     const clave = String(env.FINANTIA_CLAVE_PRUEBAS || '');
     if (clave.length < 12) throw new Error('El modo de pruebas exige FINANTIA_CLAVE_PRUEBAS de 12 caracteres o más');
@@ -28,13 +33,22 @@ export function configurarAutenticacion(env = process.env) {
   const dev = env.FINANTIA_MODO_DESARROLLO === '1';
   if (dev && env.NODE_ENV === 'production') throw new Error('El modo de desarrollo no se permite con NODE_ENV=production');
   if (dev) return { modo: 'desarrollo' };
-  const tenant = env.ENTRA_TENANT_ID, clientId = env.ENTRA_CLIENT_ID;
-  if (!tenant || !clientId) throw new Error('Faltan ENTRA_TENANT_ID y ENTRA_CLIENT_ID (o FINANTIA_MODO_DESARROLLO=1 para pruebas locales)');
+  if (!env.ENTRA_TENANT_ID || !env.ENTRA_CLIENT_ID) throw new Error('Faltan ENTRA_TENANT_ID y ENTRA_CLIENT_ID (o FINANTIA_MODO_DESARROLLO=1 para pruebas locales)');
+  return configurarEntra(env);
+}
+
+/* Microsoft 365 (Entra ID) de un solo inquilino: el de CEIPA. Los dos valores son los GUID que muestra
+   el registro de la aplicación ("Id. de directorio (inquilino)" e "Id. de aplicación (cliente)"). */
+function configurarEntra(env) {
+  const tenant = String(env.ENTRA_TENANT_ID).trim(), clientId = String(env.ENTRA_CLIENT_ID).trim();
+  if (!GUID.test(tenant) || !GUID.test(clientId)) throw new Error('ENTRA_TENANT_ID y ENTRA_CLIENT_ID deben ser los identificadores (GUID) del registro de la aplicación en Entra ID');
+  const inactividadMin = Math.max(5, Number(env.FINANTIA_INACTIVIDAD_MIN) || 30);
   const jwks = createRemoteJWKSet(new URL(`https://login.microsoftonline.com/${tenant}/discovery/v2.0/keys`));
   return {
-    modo: 'entra', tenant, clientId,
+    modo: 'entra', tenant, clientId, inactividadMin,
     async verificar(token) {
-      const { payload } = await jwtVerify(token, jwks, { issuer: `https://login.microsoftonline.com/${tenant}/v2.0`, audience: clientId });
+      const { payload } = await jwtVerify(token, jwks, { issuer: `https://login.microsoftonline.com/${tenant}/v2.0`, audience: clientId, algorithms: ['RS256'] });
+      if (payload.tid && payload.tid !== tenant) throw new Error('Token de otro inquilino');
       return { oid: payload.oid, correo: payload.preferred_username || payload.email || payload.upn, nombre: payload.name };
     }
   };

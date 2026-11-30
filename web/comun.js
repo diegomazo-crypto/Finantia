@@ -47,7 +47,7 @@ export function cabeceras(extra = {}) {
  * Llama a la API. `cuerpo` es JSON salvo que sea un Blob o un File (se envía tal cual).
  * Con `{ binario: true }` devuelve un Blob (descargas).
  */
-export async function api(metodo, ruta, cuerpo, { binario = false, cab = {} } = {}) {
+export async function api(metodo, ruta, cuerpo, { binario = false, cab = {}, reintento = false } = {}) {
   const crudo = cuerpo instanceof Blob;
   const h = cabeceras(cab);
   if (cuerpo !== undefined && !crudo) h['Content-Type'] = 'application/json';
@@ -56,6 +56,8 @@ export async function api(metodo, ruta, cuerpo, { binario = false, cab = {} } = 
   if (r.ok && binario) return r.blob();
   const datos = r.status === 204 ? null : await r.json().catch(() => null);
   if (!r.ok) {
+    /* Microsoft 365: el token dura cerca de una hora; se renueva en silencio y se repite la petición una vez */
+    if (r.status === 401 && !reintento && ganchos.renovar && await ganchos.renovar().catch(() => false)) return api(metodo, ruta, cuerpo, { binario, cab, reintento: true });
     if (r.status === 401 && ruta !== '/api/ingreso') ganchos.sinSesion?.();
     const e = new Error(datos?.error || `Error ${r.status}`); e.status = r.status; throw e;
   }

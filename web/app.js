@@ -18,13 +18,29 @@ async function iniciar() {
     const cuenta = vuelta?.account || sesion.msal.getAllAccounts()[0];
     if (cuenta) {
       const t = vuelta?.idToken ? vuelta : await sesion.msal.acquireTokenSilent({ account: cuenta, scopes: ['openid', 'profile', 'email'] }).catch(() => null);
-      if (t?.idToken) { sesion.token = t.idToken; return entrar(); }
+      if (t?.idToken) {
+        sesion.token = t.idToken;
+        ganchos.renovar = async () => {
+          const n = await sesion.msal.acquireTokenSilent({ account: cuenta, scopes: ['openid', 'profile', 'email'], forceRefresh: true });
+          if (!n?.idToken) return false; sesion.token = n.idToken; return true;
+        };
+        vigilarInactividad(sesion.config.inactividadMin || 30);
+        return entrar();
+      }
     }
     return pantallaIngreso();
   }
   if (sesion.config.modo === 'pruebas') return entrar(); /* la sesión va en una cookie; sin ella el servidor muestra el ingreso */
   sesion.correo = almacen.leer('finantia.correo');
   return sesion.correo ? entrar() : pantallaIngreso();
+}
+
+/* Cierre por inactividad con Microsoft 365 (igual que en el sitio de pruebas): sin teclado ni ratón en N minutos se sale. */
+function vigilarInactividad(min) {
+  let t; const reiniciar = () => { clearTimeout(t); t = setTimeout(() => { /* solo se borra la sesión de Finantia en este navegador; no se cierra Microsoft 365 (correo, Teams) */
+    sesion.msal.logoutRedirect({ onRedirectNavigate: () => false }).finally(() => location.reload()); }, min * 60000); };
+  ['mousemove', 'keydown', 'click', 'scroll', 'touchstart'].forEach(e => window.addEventListener(e, reiniciar, { passive: true }));
+  reiniciar();
 }
 
 function cargarScript(src) {
