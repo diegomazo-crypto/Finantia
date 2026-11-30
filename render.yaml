@@ -1,4 +1,7 @@
-# Sitio de pruebas de Finantia 2.0 en Render (Blueprint). Ver README › Servidor de pruebas en internet.
+# Finantia 2.0 en Render (Blueprint). Ver README › Servidor de pruebas en internet.
+#   finantia-ceipa   producción: ceipa.finantia.ai, Microsoft 365, base PostgreSQL, sin disco (despliegue sin corte)
+#                    y solo se actualiza a mano (Manual Deploy) cuando Diego lo aprueba.
+#   finantia-pruebas pruebas: pruebas.finantia.ai, clave de pruebas, base en disco; recibe cada cambio de la rama.
 services:
   - type: web
     name: finantia-pruebas
@@ -11,8 +14,6 @@ services:
     # Dominios propios (GoDaddy: CNAME pruebas → finantia-pruebas.onrender.com).
     domains:
       - pruebas.finantia.ai
-      # Finantia de CEIPA con Microsoft 365 (GoDaddy: CNAME ceipa → finantia-pruebas.onrender.com)
-      - ceipa.finantia.ai
     disk:
       name: datos
       mountPath: /datos
@@ -23,10 +24,52 @@ services:
       # Activa la carga de la nómina por cargo (cifrada). Quitarla la apaga y deja ilegibles las cargas.
       - key: FINANTIA_LLAVE_NOMINA
         generateValue: true
-      # Microsoft 365 (Entra ID). Se cargan a mano en Render › Environment; con los dos primeros el sitio
-      # deja la clave de pruebas y entra con Microsoft por ceipa.finantia.ai:
-      #   ENTRA_TENANT_ID              Id. de directorio (inquilino) del registro en Entra
-      #   ENTRA_CLIENT_ID              Id. de aplicación (cliente)
-      #   ENTRA_REDIRECT_URI           https://ceipa.finantia.ai/ (la única redirección SPA registrada;
-      #                                pruebas.finantia.ai pasa a esa dirección)
-      #   FINANTIA_SUPERUSUARIO_INICIAL  correo de Microsoft 365 del rector (queda como superusuario)
+      # Copia de una sola vez de esta base a la de producción al separarlas (servidor/db/copiar.js).
+      # Deja una marca en producción y no se repite. Borrarla en Render › Environment tras la copia.
+      - key: FINANTIA_COPIAR_A
+        fromDatabase:
+          name: finantia-db
+          property: connectionString
+
+  - type: web
+    name: finantia-ceipa
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    plan: starter
+    region: virginia
+    branch: claude/project-thread-gz3hbg
+    autoDeploy: false          # se publica con Manual Deploy, cuando Diego aprueba
+    healthCheckPath: /api/salud
+    # GoDaddy: CNAME ceipa → finantia-ceipa.onrender.com
+    domains:
+      - ceipa.finantia.ai
+    envVars:
+      - key: FINANTIA_MODO_PRUEBAS
+        value: "0"
+      - key: DATABASE_URL
+        fromDatabase:
+          name: finantia-db
+          property: connectionString
+      # La misma llave que pruebas: las cargas de nómina copiadas siguen legibles.
+      - key: FINANTIA_LLAVE_NOMINA
+        fromService:
+          type: web
+          name: finantia-pruebas
+          envVarKey: FINANTIA_LLAVE_NOMINA
+      # Microsoft 365 de CEIPA (registro de la aplicación en Entra; los Id. no son secretos)
+      - key: ENTRA_TENANT_ID
+        value: 71d3a24e-4f62-4dea-9b25-73fe3906000e
+      - key: ENTRA_CLIENT_ID
+        value: d18551fa-117d-445e-a95b-59b0655a1613
+      - key: ENTRA_REDIRECT_URI
+        value: https://ceipa.finantia.ai/
+      # ANTHROPIC_API_KEY (asistente de Preguntas) se carga a mano en Render › Environment.
+
+databases:
+  - name: finantia-db
+    databaseName: finantia
+    user: finantia
+    plan: basic-256mb
+    region: virginia
+    postgresMajorVersion: "16"
+    ipAllowList: []            # solo la red privada de Render

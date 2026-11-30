@@ -28,6 +28,8 @@ function perfil(a) {
 
 export function rutasApi(db, auth, asistente, nomina) {
   const rutas = [
+    /* Para el chequeo de salud de Render: el servicio responde y llega a la base */
+    ruta('GET', '/api/salud', async () => { await db.query('SELECT 1'); return { ok: true }; }, { publica: true }),
     ruta('GET', '/api/config', () => (auth.modo === 'entra' ? { modo: 'entra', tenant: auth.tenant, clientId: auth.clientId, inactividadMin: auth.inactividadMin, redirectUri: auth.redirectUri } : { modo: auth.modo }), { publica: true }),
     ruta('POST', '/api/ingreso', ({ actor }) => perfil(actor), { registrarIngreso: true }),
     ruta('GET', '/api/yo', ({ actor }) => perfil(actor)),

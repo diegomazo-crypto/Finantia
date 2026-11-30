@@ -40,6 +40,18 @@ if (process.env.FINANTIA_DEMO === '1') {
     db = desdePGlite(new PGlite(process.env.FINANTIA_DIR_DATOS || './datos-servidor'));
   }
   await migrar(db);
+  /* Separación de producción: con FINANTIA_COPIAR_A (dirección de la base de producción) copia esta base
+     allá una sola vez. Si falla, el sitio de pruebas sigue arrancando y lo dice en el registro. */
+  if (process.env.FINANTIA_COPIAR_A) {
+    let destino;
+    try {
+      const { copiarBase } = await import('../db/copiar.js');
+      destino = await conectar(process.env.FINANTIA_COPIAR_A);
+      const r = await copiarBase(db, destino);
+      console.log(r.omitido ? 'Copia a producción: ya se había hecho; no se repite' : `Copia a producción hecha: ${r.tablas} tablas, ${r.filas} filas`);
+    } catch (e) { console.error('Copia a producción falló: ' + e.message); }
+    finally { await destino?.cerrar().catch(() => {}); }
+  }
   /* Sin FINANTIA_LLAVE_NOMINA, el sitio de pruebas usa una llave propia guardada junto a los datos (se crea la primera vez) */
   if (!process.env.FINANTIA_LLAVE_NOMINA) {
     const fs = await import('node:fs'), { join } = await import('node:path');

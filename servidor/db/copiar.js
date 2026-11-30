@@ -1,0 +1,82 @@
+/**
+ * Copia de una sola vez de toda la base de Finantia a otra (p. ej. del disco del sitio de pruebas,
+ * PGlite, a PostgreSQL de producción). Se usa al separar producción de pruebas.
+ *
+ * - Migra el destino a la misma versión antes de copiar.
+ * - Copia las tablas en orden de dependencias (llaves foráneas) y ajusta los contadores de id.
+ * - Se hace una sola vez: deja una marca en la tabla `traspaso` del destino y, si ya existe, no hace nada.
+ *   Lo que hubiera en el destino antes de la copia (p. ej. el superusuario inicial) se reemplaza.
+ * - Todo va en una transacción: o se copia completo o el destino queda como estaba.
+ */
+import { migrar } from './conexion.js';
+
+const LOTE = 200;
+
+async function tablas(db) {
+  const r = await db.query(`SELECT table_name AS t FROM information_schema.tables
+    WHERE table_schema = 'public' AND table_type = 'BASE TABLE' AND table_name NOT IN ('migracion', 'traspaso') ORDER BY 1`);
+  return r.rows.map(x => x.t);
+}
+
+/* Orden en que cada tabla va después de las que referencia */
+async function ordenar(db, lista) {
+  const r = await db.query(`SELECT tc.table_name AS hija, ccu.table_name AS madre
+    FROM information_schema.table_constraints tc
+    JOIN information_schema.constraint_column_usage ccu ON ccu.constraint_name = tc.constraint_name AND ccu.table_schema = tc.table_schema
+    WHERE tc.constraint_type = 'FOREIGN KEY' AND tc.table_schema = 'public'`);
+  const dep = new Map(lista.map(t => [t, new Set()]));
+  for (const { hija, madre } of r.rows) if (hija !== madre && dep.has(hija) && dep.has(madre)) dep.get(hija).add(madre);
+  const orden = [], hecho = new Set();
+  const visitar = (t, camino = new Set()) => {
+    if (hecho.has(t)) return;
+    if (camino.has(t)) throw new Error('Dependencia circular entre tablas: ' + t);
+    camino.add(t);
+    for (const m of dep.get(t)) visitar(m, camino);
+    camino.delete(t); hecho.add(t); orden.push(t);
+  };
+  lista.forEach(t => visitar(t));
+  return orden;
+}
+
+const id = t => '"' + t.replace(/"/g, '""') + '"';
+
+/**
+ * @returns {{ omitido: true } | { tablas: number, filas: number, detalle: Record<string, number> }}
+ */
+export async function copiarBase(origen, destino) {
+  await migrar(destino);
+  const lista = await tablas(origen);
+  const enDestino = new Set(await tablas(destino));
+  const faltan = lista.filter(t => !enDestino.has(t));
+  if (faltan.length) throw new Error('El destino no tiene las tablas: ' + faltan.join(', '));
+  const orden = await ordenar(origen, lista);
+  return destino.tx(async t => {
+    await t.query('SELECT pg_advisory_xact_lock(727002)');
+    await t.query('CREATE TABLE IF NOT EXISTS traspaso (hecho_en timestamptz NOT NULL DEFAULT now(), tablas int NOT NULL, filas int NOT NULL)');
+    if ((await t.query('SELECT 1 FROM traspaso LIMIT 1')).rows.length) return { omitido: true };
+    await t.exec('TRUNCATE ' + orden.map(id).join(', ') + ' RESTART IDENTITY CASCADE');
+    const detalle = {};
+    let filas = 0;
+    for (const tabla of orden) {
+      let n = 0;
+      for (let desde = 0; ; desde += LOTE) {
+        /* json conserva jsonb, fechas y bytea (\x…) y json_populate_recordset los vuelve a su tipo */
+        const r = await origen.query(`SELECT coalesce(json_agg(x), '[]'::json)::text AS j FROM (SELECT * FROM ${id(tabla)} ORDER BY 1 LIMIT ${LOTE} OFFSET ${desde}) x`);
+        const j = r.rows[0].j, k = JSON.parse(j).length;
+        if (!k) break;
+        await t.query(`INSERT INTO ${id(tabla)} OVERRIDING SYSTEM VALUE SELECT * FROM json_populate_recordset(NULL::${id(tabla)}, $1::json)`, [j]);
+        n += k;
+        if (k < LOTE) break;
+      }
+      detalle[tabla] = n; filas += n;
+      /* contadores de las columnas serial / identity */
+      const s = await t.query(`SELECT column_name AS c, pg_get_serial_sequence($1, column_name) AS sec FROM information_schema.columns
+        WHERE table_schema = 'public' AND table_name = $2`, [id(tabla), tabla]);
+      for (const { c, sec } of s.rows) if (sec) {
+        await t.query(`SELECT setval($1, coalesce((SELECT max(${id(c)}) FROM ${id(tabla)}), 0) + 1, false)`, [sec]);
+      }
+    }
+    await t.query('INSERT INTO traspaso (tablas, filas) VALUES ($1, $2)', [orden.length, filas]);
+    return { tablas: orden.length, filas, detalle };
+  });
+}
