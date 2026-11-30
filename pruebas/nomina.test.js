@@ -298,6 +298,11 @@ describe('Plan de nómina por persona (como el Excel v21)', () => {
     assert.equal(doc('vac').factor, 1);
     const mas = planNomina(P, { ...op, personasPorProceso: { 'Docentes TC': 4 } }).procesos.find(g => g.proceso === 'Docentes TC');
     assert.equal(mas.factor, 1.5, '4 personas − 1 vacante excluida = 3 sobre 2 con salario');
+    /* tiempo completo adicional = (costo del plan en la línea de TC − costo de quien continúa) ÷ costo de quien continúa */
+    const tc = planNomina(P, op).tcExtra;
+    assert.ok(Math.abs(tc[0] - 24 / 37.8) < 1e-9, 'el nuevo vale 24/37,8 de un TC que continúa');
+    assert.deepEqual(tc.slice(1), [0, 0, 0, 0, 0, 0]);
+    assert.ok(Math.abs(planNomina(P, { ...op, personasPorProceso: { 'Docentes TC': 4 } }).tcExtra[0] - (61.8 * 1.5 - 37.8) / 37.8) < 1e-9, 'subir personas en el proceso suma tiempo completo');
   });
 
   test('se sube por la API, se aplica a la versión y la versión se recalcula; quitarlo la devuelve a los datos base', async () => {

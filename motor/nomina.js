@@ -28,6 +28,7 @@ export const MODOS = [
   ['ambos', 'Vacantes y cargos nuevos']
 ];
 const FILA0 = 5; /* Nomina_Asignacion: la línea 0 del modelo está en la fila 5 */
+export const LINEA_TC = 3; /* Base2026: «Docentes tiempo completo (nómina)» */
 
 const vacio = x => x == null || x === '';
 
@@ -52,9 +53,9 @@ export const smmlv2027 = smModerado => SMMLV_2026 * (1 + smModerado);
 /**
  * @param {object[]} personas  filas del plan (s26, s27, factor, bolsa, fila, unidad, peso, proceso, rubro, cargo…)
  * @param {object} op  { REP, nLineas, sm27, mes, modo = 'plan', personasPorProceso = {} }
- * @returns {{ personas, procesos, LP, total, totalPlan }}
+ * @returns {{ personas, procesos, LP, tcExtra, total, totalPlan }}  tcExtra: TC adicionales por unidad (equivalentes)
  */
-export function planNomina(personas, { REP, nLineas, sm27, mes = 4, modo = 'plan', personasPorProceso = {} }) {
+export function planNomina(personas, { REP, nLineas, sm27, mes = 4, modo = 'plan', personasPorProceso = {}, lineaTC = LINEA_TC }) {
   const exV = modo === 'plan' || modo === 'cont', exN = modo === 'cont' || modo === 'vac';
   const P = personas.map(p => ({ ...p, clase: clase(p), costo: costoAnual(p, { sm27, mes }) }));
   const porProc = new Map();
@@ -84,8 +85,19 @@ export function planNomina(personas, { REP, nLineas, sm27, mes = 4, modo = 'plan
     else LP[li][UNIDADES.indexOf(p.unidad)] += p.costoAjustado;
   }
   const procesos = [...porProc.values()];
+  /* Profesores de tiempo completo adicionales por unidad, en equivalentes: (costo del plan en la línea de docentes
+     de tiempo completo − costo de quienes continúan) ÷ costo promedio de un profesor que continúa. */
+  const tcExtra = [0, 0, 0, 0, 0, 0, 0], cont = [0, 0, 0, 0, 0, 0, 0];
+  let cCont = 0, wCont = 0;
+  for (const p of P) {
+    if (p.fila - FILA0 !== lineaTC || p.clase !== 'Continúa') continue;
+    cCont += p.costo; wCont += p.peso ?? 1;
+    if (p.unidad === 'REPARTO') REP[lineaTC].forEach((s, j) => (cont[j] += p.costo * s)); else cont[UNIDADES.indexOf(p.unidad)] += p.costo;
+  }
+  const prom = wCont ? cCont / wCont : 0;
+  if (prom && LP[lineaTC]) LP[lineaTC].forEach((v, j) => (tcExtra[j] = Math.max(0, (v - cont[j]) / prom)));
   return {
-    personas: P, procesos, LP,
+    personas: P, procesos, LP, tcExtra,
     total: procesos.reduce((s, g) => s + g.costo, 0),
     totalPlan: procesos.reduce((s, g) => s + g.costoPlan, 0)
   };

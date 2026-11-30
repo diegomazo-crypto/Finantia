@@ -38,6 +38,7 @@ export function metasBase() {
  * @param {number[][]} [entradas.LP]  nómina plan por línea × unidad (por defecto datos.LP, plan del equipo)
  * @param {number} [entradas.esicVentas]  ventas de pregrado ESIC (COP)
  * @param {number} [entradas.esicPct]     participación de CEIPA en esas ventas
+ * @param {number[]} [entradas.tcExtra]   TC adicionales por unidad (por defecto, los de entradas.nominaPlan)
  */
 export function crearModelo(datos, entradas = {}) {
   const H = datos.H, L = datos.L;
@@ -45,10 +46,12 @@ export function crearModelo(datos, entradas = {}) {
   const metas = entradas.metas || metasBase();
   const esic = (entradas.esicVentas != null ? entradas.esicVentas : FIXED.esic.ventas) * (entradas.esicPct != null ? entradas.esicPct : FIXED.esic.pct);
   const planUnits = [0, 1, 2, 3, 4, 5, 6].map(i => sum(LP.map(v => v[i])));
+  /* TC adicionales por unidad: del plan de nómina aplicado a la versión; sin él, los del plan del equipo (Excel v21) */
+  const tcExtra = entradas.tcExtra || (entradas.nominaPlan && entradas.nominaPlan.tcExtra) || FIXED.tcExtraPlan;
   const params = {};
   ESCS.forEach(e => (params[e] = Object.assign(clone(DEFAULTS[e]), (entradas.params || {})[e] || {})));
   /** Presupuesto 2027 de los parámetros p con las entradas fijadas; o = choques u overrides de compute(). */
-  const run = (p, o) => compute(p, H, Object.assign({ metas, planUnits, esic }, o || {}));
+  const run = (p, o) => compute(p, H, Object.assign({ metas, planUnits, esic, tcExtra }, o || {}));
   const b26 = base2026(H);
 
   /** Calcula un escenario completo. */
@@ -66,7 +69,7 @@ export function crearModelo(datos, entradas = {}) {
   }
 
   return {
-    datos, params, metas, LP, esic, planUnits, run, base2026: b26,
+    datos, params, metas, LP, esic, planUnits, tcExtra, run, base2026: b26,
     pyg2026: () => pyg(params.Moderado, H, L, null),
     escenario,
     todos: () => Object.fromEntries(ESCS.map(e => [e, escenario(e)]))

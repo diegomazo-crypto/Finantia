@@ -479,7 +479,7 @@ export function crearNomina({ llave = null, env = process.env } = {}) {
     for (const p of Object.keys(personas)) if (!procesos.has(p)) falla(DATOS_INVALIDOS, `Proceso desconocido: ${p}`);
     const sm = version.supuestos?.params?.Moderado?.sm ?? DEFAULTS.Moderado.sm;
     const plan = planNomina(c.contenido.personas, { REP: datos.REP, nLineas: datos.LP.length, sm27: smmlv2027(sm), modo, personasPorProceso: personas });
-    return fijarNominaVersion(db, actor, versionId, { LP: plan.LP, nominaPlan: { cargaId: Number(c.r.id), huella: c.r.huella, modo, personas, total: plan.total } });
+    return fijarNominaVersion(db, actor, versionId, { LP: plan.LP, nominaPlan: { cargaId: Number(c.r.id), huella: c.r.huella, modo, personas, total: plan.total, tcExtra: plan.tcExtra.map(x => Math.round(x * 100) / 100) } });
   }
 
   /** Retira la carga y borra su contenido cifrado (solo quedan los totales en la bitácora). */

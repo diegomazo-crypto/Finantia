@@ -30,6 +30,12 @@ export function effNew(p, MQ) {
 export const TOPE = p => Object.assign({}, GMAX, Object.fromEntries(Object.entries((p && p.tope) || {}).filter(([, v]) => v)));
 export const GRP = (() => { const o = {}; SEGS.forEach(([m, t, J, E]) => { const k = m + '_' + t; o[k] = o[k] || { J: 0, E: 0 }; o[k].J += J; o[k].E += E; }); Object.keys(o).forEach(k => (o[k] = o[k].E / o[k].J)); return o; })();
 /* factor sobre la cátedra: los grupos con profesor de planta se mantienen y la cátedra absorbe el cambio en el número de grupos */
+/** Costo de cátedra por grupo dictado por cátedra en una sede (precios 2026), de la programación 2027 (SEGS). */
+export function costoGrupoCatedra(sede, vert) {
+  let c = 0, g = 0;
+  SEGS.forEach(([m, , J, , pt, cv, cn]) => { if ((sede === 'baq') !== (m === 'baq')) return; const x = vert ? cv : cn; if (!x) return; c += x; g += J * (1 - pt); });
+  return g ? c / g : 0;
+}
 export function grpFactor(p, sede, vert) {
   const g = p.grp || {}; let a = 0, b = 0;
   SEGS.forEach(([m, t, J, E, pt, cv, cn]) => { if ((sede === 'baq') !== (m === 'baq')) return; const c = vert ? cv : cn; if (!c) return; const k = m + '_' + t, S = Math.min(g[k] || GRP[k], TOPE(p)[m]), r = GRP[k] / S, P = J * pt;
@@ -40,8 +46,10 @@ export function grpFactor(p, sede, vert) {
  * Presupuesto 2027 de un escenario por unidad.
  * @param {object} p  parámetros del escenario (ver DEFAULTS)
  * @param {object} H  base 2026E por código y unidad (datos/base2026.json → H)
- * @param {object} [opts] {metas, planUnits, esic, dVol, dDesc, smOverride}
+ * @param {object} [opts] {metas, planUnits, esic, dVol, dDesc, smOverride, tcExtra}
  *   metas: nuevos por intake; planUnits: nómina plan por unidad (suma de LP);
+ *   tcExtra: profesores de tiempo completo adicionales por unidad según el plan de nómina (ver planNomina);
+ *   con p.gruposTC, cada uno dicta esos grupos al año que dejan de ir a cátedra (Pregrado y Barranquilla);
  *   esic: participación ESIC en COP; dVol/dDesc/smOverride: choques de sensibilidad.
  * @returns {{units: object[], tot: object}}
  */
@@ -59,8 +67,15 @@ export function compute(p, H, opts = {}) {
   const volMod = i => FIXED.volShare[i] * (FIXED.shareNew[i] * (1 + dNm[i]) + (1 - FIXED.shareNew[i]) * (1 + dOldOf(pm)[i])) + 1 - FIXED.volShare[i];
   const Dc = FIXED.doc;
   const mentors = (p.vert ? Dc.teams_sab * V.hours * V.rate * (1 + mentInc) : 0) * vol[0] / volMod(0);
-  const docSab = (p.vert ? Dc.catV_sab : Dc.catNV_sab) * (1 + cat) * vol[0] / volMod(0) * grpFactor(p, 'sab', p.vert) + mentors;
-  const docBaq = Dc.cat_baq * (1 + cat) * vol[6] / volMod(6) * grpFactor(p, 'baq', 1);
+  const catSab = (p.vert ? Dc.catV_sab : Dc.catNV_sab) * (1 + cat) * vol[0] / volMod(0) * grpFactor(p, 'sab', p.vert);
+  const catBaq = Dc.cat_baq * (1 + cat) * vol[6] / volMod(6) * grpFactor(p, 'baq', 1);
+  /* Tiempo completo adicional: los grupos que asume salen de la cátedra programada (sin bajar de cero) */
+  const tcX = opts.tcExtra || [], gTC = p.gruposTC || 0;
+  const ahorroTC = [0, 0, 0, 0, 0, 0, 0];
+  ahorroTC[0] = Math.min(catSab, (tcX[0] || 0) * gTC * costoGrupoCatedra('sab', p.vert) * (1 + cat));
+  ahorroTC[6] = Math.min(catBaq, (tcX[6] || 0) * gTC * costoGrupoCatedra('baq', 1) * (1 + cat));
+  const docSab = catSab - ahorroTC[0] + mentors;
+  const docBaq = catBaq - ahorroTC[6];
   const cin27 = FIXED.cintanaUSD[0] * p.trm[0];
   const fxTot = sum(H.FX);
   const u = [];
@@ -77,7 +92,10 @@ export function compute(p, H, opts = {}) {
     let C = H.C[i] * (1 + cat) * vol[i];
     if (i === 0) C = Math.max(0, H.C[0] - Dc.catSab26) * (1 + cat) * vol[0] + docSab;
     if (i === 6) C = Math.max(0, H.C[6] - Dc.catBaq26) * (1 + cat) * vol[6] + docBaq;
-    C *= 1 + ((p.catAdj && p.catAdj[i]) || 0);
+    const adj = 1 + ((p.catAdj && p.catAdj[i]) || 0);
+    C *= adj;
+    /* cátedra programada por grupos (se reparte por periodo académico) y mentores de Vértice, con el ajuste de la unidad */
+    const Cprog = i === 0 ? docSab * adj : i === 6 ? docBaq * adj : 0, Cment = i === 0 ? mentors * adj : 0;
     const Vv = (H.V[i] * vol[i] + H.VN[i] * volN[i]) * (1 + ipc);
     const VI = H.VI[i] * nf;
     const FX = fxTot ? H.FX[i] / fxTot * cin27 : 0;
@@ -86,11 +104,12 @@ export function compute(p, H, opts = {}) {
     const TC = N + C + Vv + VI + FX + F;
     const EBITDA = NET + OI - TC;
     const RN = EBITDA - DA;
-    u.push({ IB, DS, NET, OI, N, C, V: Vv, VI, FX, F, TC, EBITDA, DA, RN, desc: d, vol: vol[i], volN: volN[i], nf, cin27 });
+    u.push({ IB, DS, NET, OI, N, C, V: Vv, VI, FX, F, TC, EBITDA, DA, RN, desc: d, vol: vol[i], volN: volN[i], nf, cin27, Cprog, Cment, ahorroTC: ahorroTC[i] * adj, tcExtra: tcX[i] || 0 });
   }
   const tot = {};
   ['IB', 'DS', 'NET', 'OI', 'N', 'C', 'V', 'VI', 'FX', 'F', 'TC', 'EBITDA', 'DA', 'RN'].forEach(k => (tot[k] = sum(u.map(x => x[k]))));
   tot.mentors = mentors;
+  tot.ahorroTC = sum(u.map(x => x.ahorroTC));
   return { units: u, tot };
 }
 

@@ -196,8 +196,29 @@ function vCpsPeriodo(c, { datos, g26, x, n, escenario }) {
         : fs.map(f => fila(esc(f.nombre), f.valores, 'det')).join(''));
     }).join('')}
     ${fila('Total costo de prestación', T, 'total')}
-    </tbody></table></div>`;
+    </tbody></table></div>
+    ${unidadCps < 0 ? '' : tablaPeriodoAcad(motor.cpsPorPeriodoAcademico(datos, x, unidadCps), fila, GR)}`;
   c.querySelectorAll('[data-cu]').forEach(a => a.onclick = ev => { ev.preventDefault(); unidadCps = Number(a.dataset.cu); vCpsPeriodo(c, { datos, g26, x, n, escenario }); });
+}
+
+/* Costo de prestación 2027 de la unidad por periodo académico (solo Pregrado y Barranquilla tienen programación por periodo). */
+function tablaPeriodoAcad(r, fila, GR) {
+  if (!r) return `<h3>Por periodo académico 2027</h3><p class="nota">Esta unidad no tiene programación de grupos por periodo académico. Solo Pregrado y Barranquilla la tienen (archivo de grupos 2027).</p>`;
+  const A = r.periodos, T = r.total, tot = v => v.reduce((a, b) => a + b, 0);
+  const filaT = (n, v, cl) => fila(n, [...v, tot(v)], cl);
+  return `<h3>Por periodo académico 2027</h3>
+    <p class="nota">La cátedra se reparte con los grupos programados en cada periodo (archivo de grupos 2027), según el costo por grupo de cada jornada. La nómina de planta y los demás costos se pagan todo el año y se reparten por igual entre los cinco periodos, como si duraran lo mismo. Millones de pesos.</p>
+    <div class="tabla-cont"><table><thead><tr><th>Concepto</th>${A.map(a => `<th>${a}</th>`).join('')}<th>Total 2027</th></tr></thead><tbody>
+    <tr class="det"><td>Grupos programados</td>${r.gruposPeriodo.map(g => `<td>${nf0.format(g)}</td>`).join('')}<td>${nf0.format(tot(r.gruposPeriodo))}</td></tr>
+    ${GR.map(([g, t]) => {
+      const fs = r.filas.filter(f => f.grupo === g); if (!fs.length) return '';
+      return filaT(t, r.grupos[g], 'sub') + (g === 'catedra'
+        ? (r.mentores.some(y => y) ? filaT('de la cual, mentores de Vértice', r.mentores, 'det') : '')
+        : fs.map(f => filaT(esc(f.nombre), f.valores, 'det')).join(''));
+    }).join('')}
+    ${filaT('Total costo de prestación', T, 'total')}
+    <tr><td>Cátedra como % del costo del periodo</td>${r.grupos.catedra.map((y, k) => `<td>${P(T[k] ? y / T[k] : null)}</td>`).join('')}<td>${P(tot(T) ? tot(r.grupos.catedra) / tot(T) : null)}</td></tr>
+    </tbody></table></div>`;
 }
 
 /* =========================================================
@@ -214,6 +235,9 @@ export async function vCosto(c, v, escenario, ctx) {
   const r0 = modelo.run({ ...p, vert: 0 }), r1 = modelo.run({ ...p, vert: 1 });
   const o = optimizarProgramacion(modelo.run, p);
   const tope = TOPE(p);
+  /* Tiempo completo adicional: profesores del plan de nómina y ahorro en la cátedra de cada sede */
+  const gTC = p.gruposTC || 0, rx = modelo.run(p), r8 = modelo.run({ ...p, gruposTC: 8 }), tcVert = gTC !== 8;
+  const TCS = [[0, 'sab', p.vert], [6, 'baq', 1]].map(([i, sd, vt]) => ({ n: n[i], tc: modelo.tcExtra[i] || 0, cpg: motor.costoGrupoCatedra(sd, vt) * (1 + p.ipc), ahorro: rx.units[i].ahorroTC, ahorro8: r8.units[i].ahorroTC }));
   const aplicada = Object.values(p.grp || {}).some(x => x);
   /* Palancas por separado: cada una se aplica o se quita sola; el impacto es el de esa palanca con las demás como están. */
   const COM = ['pres_c', 'virt_c', 'baq_c'], ESP = ['pres_e', 'virt_e', 'baq_e'];
@@ -238,6 +262,16 @@ export async function vCosto(c, v, escenario, ctx) {
       </tbody></table></div></div>
 
     <div class="tarjeta" id="cps-periodo"></div>
+
+    <div class="tarjeta"><h2>Profesores de tiempo completo adicionales · ${escenario}</h2>
+      <p class="nota">Cada profesor de tiempo completo que se suma en Nómina puede dictar grupos que hoy van a cátedra. Aquí se fija cuántos grupos al año asume cada uno; esos grupos se restan de la cátedra de su sede al costo promedio de un grupo de cátedra. Los profesores adicionales salen del plan de nómina de la versión, en equivalentes de tiempo completo, frente a quienes continúan. Aplica a los tres escenarios.</p>
+      <div class="tabla-cont"><table><thead><tr><th>Sede</th><th>Tiempo completo adicionales</th><th>Costo de cátedra por grupo ${v.ejercicio}</th><th>Grupos que dejan la cátedra</th><th>Ahorro de cátedra</th>${tcVert ? '<th>Con 8 grupos (regla Vértice)</th>' : ''}</tr></thead><tbody>
+      ${TCS.map(t => `<tr><td>${t.n}</td><td>${nf1.format(t.tc)}</td><td>$${nf1.format(t.cpg / 1e6)} M</td><td>${nf1.format(t.tc * gTC)}</td><td class="${cls(t.ahorro)}">${M(t.ahorro)}</td>${tcVert ? `<td>${M(t.ahorro8)}</td>` : ''}</tr>`).join('')}
+      <tr class="total"><td>Total</td><td>${nf1.format(TCS.reduce((a, t) => a + t.tc, 0))}</td><td></td><td>${nf1.format(TCS.reduce((a, t) => a + t.tc, 0) * gTC)}</td><td class="${cls(TCS.reduce((a, t) => a + t.ahorro, 0))}">${M(TCS.reduce((a, t) => a + t.ahorro, 0))}</td>${tcVert ? `<td>${M(TCS.reduce((a, t) => a + t.ahorro8, 0))}</td>` : ''}</tr>
+      </tbody></table></div>
+      <form class="formfila" id="grupos-tc"><label class="campo">Grupos al año que asume cada tiempo completo adicional${ed ? `<input class="inp-num" type="number" min="0" max="40" step="1" name="g" value="${gTC}">` : `<b>${gTC}</b>`}</label>
+        ${ed ? '<button class="btn" type="submit">Guardar</button>' : ''}</form>
+      <p class="nota">Solo Pregrado y Barranquilla tienen costo de cátedra por grupo (programación 2027); en las demás unidades el tiempo completo adicional no cambia la cátedra. El ahorro no puede pasar de la cátedra programada de la sede.</p></div>
 
     <div class="rejilla">
     <div class="tarjeta"><h2>Pregrado Sabaneta: tradicional frente a Vértice</h2>
@@ -283,6 +317,11 @@ export async function vCosto(c, v, escenario, ctx) {
   vCpsPeriodo($('#cps-periodo'), { datos, g26: modelo.pyg2026(), x: modelo.escenario(escenario), n, escenario });
 
   if (!ed) return;
+  $('#grupos-tc').onsubmit = e => {
+    e.preventDefault(); const g = Number(new FormData(e.target).get('g'));
+    if (!Number.isInteger(g) || g < 0 || g > 40) return accion(() => Promise.reject(new Error('Los grupos van de 0 a 40 al año')));
+    guardar(v, { params: Object.fromEntries(ESCS.map(x => [x, { gruposTC: g }])) }, 'Grupos por tiempo completo guardados y versión recalculada', ctx);
+  };
   $('#topes').onsubmit = e => {
     e.preventDefault(); const f = new FormData(e.target), t = {};
     for (const k of ['pres', 'virt', 'baq']) { const x = Number(f.get(k)); if (!Number.isInteger(x) || x < 5 || x > 200) return accion(() => Promise.reject(new Error('Los topes van de 5 a 200 estudiantes'))); t[k] = x; }
