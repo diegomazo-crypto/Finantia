@@ -8,9 +8,11 @@ services:
     region: virginia
     branch: claude/project-thread-gz3hbg
     autoDeploy: true
-    # Dominio propio (GoDaddy: CNAME pruebas → finantia-pruebas.onrender.com). www.finantia.ai queda para producción.
+    # Dominios propios (GoDaddy: CNAME pruebas → finantia-pruebas.onrender.com).
     domains:
       - pruebas.finantia.ai
+      # Finantia de CEIPA con Microsoft 365 (GoDaddy: CNAME ceipa → finantia-pruebas.onrender.com)
+      - ceipa.finantia.ai
     disk:
       name: datos
       mountPath: /datos
