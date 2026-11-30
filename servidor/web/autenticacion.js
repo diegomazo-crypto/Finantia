@@ -57,7 +57,9 @@ function configurarEntra(env) {
     async verificar(token) {
       const { payload } = await jwtVerify(token, jwks, { issuer: `https://login.microsoftonline.com/${tenant}/v2.0`, audience: clientId, algorithms: ['RS256'] });
       if (payload.tid && payload.tid !== tenant) throw new Error('Token de otro inquilino');
-      return { oid: payload.oid, correo: payload.preferred_username || payload.email || payload.upn, nombre: payload.name };
+      /* el usuario de Microsoft (UPN) puede ser distinto del correo con que se dio de alta: se prueban los dos */
+      const correos = [...new Set([payload.preferred_username, payload.email, payload.upn].filter(Boolean).map(x => String(x).trim().toLowerCase()))];
+      return { oid: payload.oid, correo: correos[0], correos, nombre: payload.name };
     }
   };
 }

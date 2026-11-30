@@ -85,6 +85,8 @@ describe('Ingreso con Microsoft 365', () => {
     assert.equal(a.id, ids.vis);
     assert.equal((await ingresar(db, { oid: 'oid-vis', correo: 'cambio@ceipa.edu.co' })).id, ids.vis, 'luego entra por el oid');
     await rechaza(ingresar(db, { oid: 'oid-otro', correo: 'visualiza@ceipa.edu.co' }), 'NO_AUTORIZADO');
+    /* usuario de Microsoft (UPN) distinto del correo con que se dio de alta: entra por el correo del token */
+    assert.equal((await ingresar(db, { oid: 'oid-ap1', correo: 'a1.alias@ceipa.edu.co', correos: ['a1.alias@ceipa.edu.co', 'Aprueba1@ceipa.edu.co'] })).id, ids.ap1);
   });
 
   test('un usuario desactivado no entra ni puede nada', async () => {
