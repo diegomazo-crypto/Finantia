@@ -71,6 +71,14 @@ function columna(ref) {
   return c - 1;
 }
 
+/** Nombres de las hojas del libro, en orden. */
+export async function nombresHojas(b, inflar) {
+  if (!esZip(b)) malo('no es un .xlsx');
+  const libro = await extraer(b, directorio(b), 'xl/workbook.xml', inflar);
+  if (!libro) malo('no trae xl/workbook.xml; ¿es un .xls antiguo?');
+  return [...libro.matchAll(/<sheet\b[^>]*>/g)].map(m => attr(m[0], 'name'));
+}
+
 /** Ubica la hoja pedida y lee los textos compartidos. */
 async function ubicarHoja(b, inflar, hojas, elegir, maxB) {
   if (!esZip(b)) malo('no es un .xlsx');

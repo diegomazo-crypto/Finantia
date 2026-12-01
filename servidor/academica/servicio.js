@@ -17,7 +17,7 @@ import { modeloDe } from '../presupuesto/servicio.js';
 import { cpsPorPeriodo } from '../../motor/cps.js';
 import { registrar } from '../admin/bitacora.js';
 import { falla, DATOS_INVALIDOS, NO_ENCONTRADO } from '../errores.js';
-import { leerXlsx, recorrerXlsx, esZip } from '../presupuesto/xlsx.js';
+import { leerXlsx, recorrerXlsx, nombresHojas, esZip } from '../presupuesto/xlsx.js';
 import { leerCsv } from '../presupuesto/nomina.js';
 import { DEFAULTS } from '../../motor/parametros.js';
 import { construirBase, aObjetos, planeacionAcademica, resumenPorPeriodo, SUPUESTOS_ACADEMICOS, PARAMETROS_ASIGNACION, JORNADAS, explicarCostos, supuestosMedidos } from '../../motor/academica/index.js';
@@ -48,20 +48,29 @@ async function filasDe(nombre, bytes, op = {}) {
  * que usa el motor. Devuelve un arreglo de objetos con la marca `conSede` si trae la sede del estudiante.
  */
 async function leerHistorial(nombre, bytes) {
-  const out = []; let idx = null, h = 0;
+  let out = [], idx = null, h = 0;
+  const OTRA = Symbol('otra hoja');
   const alFila = f => {
     if (!idx) {
       const n = f.map(norm);
       if (n.includes('documento') && n.includes('codigo')) idx = COLS_HISTORIAL.map(c => [c, n.indexOf(norm(c))]).filter(x => x[1] >= 0);
-      else if (++h > 10) falla(DATOS_INVALIDOS, 'El historial no trae la fila de encabezados con DOCUMENTO y CODIGO');
+      else if (++h > 30) throw OTRA;
       return;
     }
     const o = {}; for (const [c, i] of idx) o[c] = f[i]; out.push(o);
   };
+  const inflar = (d, max) => inflateRawSync(d, { maxOutputLength: max });
+  let hojas = [];
   if (/\.xlsx$/i.test(nombre) || esZip(bytes)) {
-    await recorrerXlsx(bytes, (d, max) => inflateRawSync(d, { maxOutputLength: max }), d => Readable.from([d]).pipe(createInflateRaw()), { alFila });
-  } else (await filasDe(nombre, bytes)).forEach(alFila);
-  if (!idx) falla(DATOS_INVALIDOS, 'El historial no trae la fila de encabezados con DOCUMENTO y CODIGO');
+    /* la hoja con los encabezados DOCUMENTO y CODIGO, aunque no sea la primera del libro */
+    hojas = await nombresHojas(bytes, inflar);
+    for (const hoja of hojas) {
+      out = []; idx = null; h = 0;
+      try { await recorrerXlsx(bytes, inflar, d => Readable.from([d]).pipe(createInflateRaw()), { hojas: [hoja], alFila }); } catch (e) { if (e !== OTRA) throw e; }
+      if (idx) break;
+    }
+  } else { try { (await filasDe(nombre, bytes)).forEach(alFila); } catch (e) { if (e !== OTRA) throw e; } }
+  if (!idx) falla(DATOS_INVALIDOS, `El archivo de historia académica «${nombreArchivo(nombre)}» no trae una hoja con los encabezados DOCUMENTO y CODIGO${hojas.length ? ` (hojas revisadas: ${hojas.join(', ')})` : ''}. ¿Quedó otro archivo en ese campo?`);
   const faltan = ['DOCUMENTO', 'PROGRAMA', 'NIVEL', 'ESTADO', 'CODIGO', 'PERIODO_NOTA', 'TIPO_NOTA'].filter(c => !idx.some(x => x[0] === c));
   if (faltan.length) falla(DATOS_INVALIDOS, `Al historial le faltan las columnas: ${faltan.join(', ')}`);
   out.conSede = ['SEDE', 'MODALIDAD', 'JORNADA'].every(c => idx.some(x => x[0] === c));

@@ -192,6 +192,7 @@ describe('Servicio de planeación académica', () => {
     await assert.rejects(AC.subirBase(db, vis, arch), e => e.codigo === 'NO_AUTORIZADO');
     await assert.rejects(AC.subirBase(db, su, arch.slice(0, 2)), /SEDE, MODALIDAD y JORNADA/);
     await assert.rejects(AC.subirBase(db, su, [arch[0]]), /Faltan archivos: planes/);
+    await assert.rejects(AC.subirBase(db, su, [archivo('historial', 'otro.csv', PLANES), arch[1]]), /«otro.csv» no trae una hoja con los encabezados DOCUMENTO y CODIGO/);
     await assert.rejects(AC.subirBase(db, su, [arch[0], archivo('planes', 'p.csv', [{ X: 1 }]), arch[2]]), /columnas|NUCLEO/);
     const r = await AC.subirBase(db, su, arch);
     assert.equal(r.resumen.estudiantes, 160); assert.equal(r.resumen.periodoActual, '2026-05');
