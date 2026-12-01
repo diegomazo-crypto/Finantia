@@ -73,6 +73,7 @@ th:first-child, td:first-child { text-align: left; position: sticky; left: 0; ba
 thead th { font-size: 11px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); font-weight: 600 }
 tr.sub td { font-weight: 600; background: var(--sunk) }
 tr.sub td:first-child { background: var(--sunk) }
+th.pct, td.pct { color: var(--muted); font-size: 12px; padding-left: 2px; border-right: 1px solid var(--line) }
 tr.total td { font-weight: 600; border-top: 2px solid var(--ink) }
 tr.det td:first-child { padding-left: 24px; color: var(--muted) }
 td.neg { color: var(--neg) } td.pos { color: var(--pos) }
