@@ -150,6 +150,13 @@ function validarSupuestos(s) {
   }
   for (const c of ['pausa', 'recuperacion']) if (s[c] != null && !tasa(s[c])) falla(DATOS_INVALIDOS, `Valor inválido en ${c}`);
   for (const c of ['price', 'ipc', 'crecimiento']) if (s[c] != null && !(typeof s[c] === 'number' && s[c] > -0.5 && s[c] < 1)) falla(DATOS_INVALIDOS, `Valor inválido en ${c}`);
+  if (s.valorFacturado != null) {
+    if (typeof s.valorFacturado !== 'object' || Array.isArray(s.valorFacturado)) falla(DATOS_INVALIDOS, 'Valor facturado inválido');
+    for (const [u, x] of Object.entries(s.valorFacturado)) {
+      if (!['Sabaneta', 'Barranquilla'].includes(u)) falla(DATOS_INVALIDOS, `Unidad desconocida: ${u}`);
+      if (x != null && !(typeof x === 'number' && x >= 100000 && x <= 100000000)) falla(DATOS_INVALIDOS, `Valor facturado inválido para ${u}`);
+    }
+  }
   if (s.replicas != null && !(Number.isInteger(s.replicas) && s.replicas >= 1 && s.replicas <= 60)) falla(DATOS_INVALIDOS, 'Las réplicas van de 1 a 60');
   if (s.ventana != null && !(Number.isInteger(s.ventana) && s.ventana >= 1 && s.ventana <= 6)) falla(DATOS_INVALIDOS, 'La ventana va de 1 a 6 núcleos');
   if (s.metas != null) for (const u of Object.keys(s.metas)) {
