@@ -52,6 +52,19 @@ if (process.env.FINANTIA_DEMO === '1') {
     } catch (e) { console.error('Copia a producción falló: ' + e.message); }
     finally { await destino?.cerrar().catch(() => {}); }
   }
+  /* Copia de Ejecución a producción: con FINANTIA_COPIAR_EJECUCION_A (dirección de la base de producción) copia los
+     meses del año FINANTIA_COPIAR_EJECUCION_ANIO (por defecto 2026), con sus terceros cifrados. Reemplaza esos meses allá;
+     repetirla no duplica nada. Después se borra la variable. */
+  if (process.env.FINANTIA_COPIAR_EJECUCION_A) {
+    let destino;
+    try {
+      const { copiarEjecucion } = await import('../db/copiar.js');
+      destino = await conectar(process.env.FINANTIA_COPIAR_EJECUCION_A);
+      const r = await copiarEjecucion(db, destino, Number(process.env.FINANTIA_COPIAR_EJECUCION_ANIO || 2026));
+      console.log(`Copia de Ejecución a producción hecha: meses ${r.meses.join(', ') || 'ninguno'}`);
+    } catch (e) { console.error('Copia de Ejecución a producción falló: ' + e.message); }
+    finally { await destino?.cerrar().catch(() => {}); }
+  }
   /* Sin FINANTIA_LLAVE_NOMINA, el sitio de pruebas usa una llave propia guardada junto a los datos (se crea la primera vez) */
   if (!process.env.FINANTIA_LLAVE_NOMINA) {
     const fs = await import('node:fs'), { join } = await import('node:path');

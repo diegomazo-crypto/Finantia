@@ -80,3 +80,30 @@ export async function copiarBase(origen, destino) {
     return { tablas: orden.length, filas, detalle };
   });
 }
+
+/**
+ * Copia los meses de Ejecución de un año (con sus terceros cifrados) de esta base a otra, p. ej. de pruebas
+ * a producción. Reemplaza los meses que ya existan en el destino (mismo año y mes) y deja los demás.
+ * Los terceros van cifrados con FINANTIA_LLAVE_NOMINA, que debe ser la misma en ambos sitios.
+ * Quien carga en el destino es su primer superusuario activo; queda en la bitácora.
+ * @returns {{ meses: number[] }}
+ */
+export async function copiarEjecucion(origen, destino, anio) {
+  await migrar(destino);
+  const r = await origen.query(`SELECT coalesce(json_agg(x ORDER BY x.mes), '[]'::json)::text AS j FROM (
+    SELECT anio, mes, nombre, huella, forma, con_cc, filas, cargado_en, terceros, terceros_iv, terceros_etiqueta, n_terceros
+    FROM ejecucion_mes WHERE anio = $1) x`, [anio]);
+  const j = r.rows[0].j, meses = JSON.parse(j).map(x => x.mes);
+  if (!meses.length) return { meses };
+  return destino.tx(async t => {
+    const su = (await t.query('SELECT id FROM usuario WHERE es_superusuario AND activo ORDER BY id LIMIT 1')).rows[0];
+    if (!su) throw new Error('El destino no tiene un superusuario activo');
+    await t.query('DELETE FROM ejecucion_mes WHERE anio = $1 AND mes = ANY($2::int[])', [anio, meses]);
+    await t.query(`INSERT INTO ejecucion_mes (anio, mes, nombre, huella, forma, con_cc, filas, cargado_en, terceros, terceros_iv, terceros_etiqueta, n_terceros, cargado_por)
+      SELECT anio, mes, nombre, huella, forma, con_cc, filas, now(), terceros, terceros_iv, terceros_etiqueta, n_terceros, $2
+      FROM json_populate_recordset(NULL::ejecucion_mes, $1::json)`, [j, su.id]);
+    await t.query(`INSERT INTO bitacora (usuario_id, modulo, accion, entidad, entidad_id, despues, detalle)
+      VALUES ($1, 'EJECUCION', 'SUBIR_BALANCE', 'ejecucion_mes', $2, $3::jsonb, 'Copiado desde el sitio de pruebas')`, [su.id, String(anio), JSON.stringify({ anio, meses })]);
+    return { meses };
+  });
+}
