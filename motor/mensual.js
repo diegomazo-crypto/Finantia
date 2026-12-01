@@ -34,7 +34,7 @@ export function mensualPyG(datos, g) {
     const o = { IB: 0, DS: 0 };
     g.units.forEach((x, i) => { o.IB += x.IB * S[U[i]][m]; o.DS += x.DS * S[U[i]][m]; });
     BLOCKS.forEach(b => { const n = g.tot['n_' + b] || 0; o[b] = n * S.NOM[m] + (g.tot[b] - n) * S.COS[m]; });
-    o.NET = o.IB - o.DS; o.CD = o.PRESTACION + o.ADM_ACADEMICA + o.UNIDADES + o.VENTAS; o.MB = o.NET - o.CD;
+    o.NET = o.IB - o.DS; o.CD = o.PRESTACION + o.ADM_ACADEMICA + o.UNIDADES; o.MD = o.NET - o.CD; o.MB = o.MD - o.VENTAS;
     o.GO = o.TECNOLOGIA + o.CORPORATIVO + o.ADMINISTRATIVOS + o.DIRECCION; o.RO = o.MB - o.GO;
     o.RN = o.RO + o.OTROS_INGRESOS - o.BANCARIOS - o.DA - o.OTROS_GASTOS; o.EBITDA = o.RN + o.DA; acc += o.RN; o.ACC = acc;
     mm.push(o);

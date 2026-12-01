@@ -14,7 +14,7 @@ const MESES_L = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio',
 const MES_C = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
 const COLOR = { verde: 'En línea', amarillo: 'Alerta', rojo: 'Desviación', azul: 'Baja ejecución', gris: 'Sin movimiento' };
 const sem = (c, txt = true) => `<span class="sem ${c}" title="${COLOR[c] || ''}"></span>${txt ? `<span class="sem-t">${COLOR[c] || ''}</span>` : ''}`;
-const TOTALES = new Set(['NET', 'MB', 'RO', 'RN']);
+const TOTALES = new Set(['NET', 'MD', 'MB', 'RO', 'RN']);
 /** % de ejecución, salvo en resultados con presupuesto negativo o cero (ahí se lee la diferencia). */
 const pctTxt = r => (r.pct == null || (r.tipo === 'ingreso' && (r.ppto <= 0 || r.real < 0)) ? '—' : P(r.pct));
 

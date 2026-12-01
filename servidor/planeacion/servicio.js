@@ -14,6 +14,7 @@ import { registrar } from '../admin/bitacora.js';
 import { falla, NO_ENCONTRADO, DATOS_INVALIDOS } from '../errores.js';
 import { modeloDe } from '../presupuesto/servicio.js';
 import { project, ESCS } from '../../motor/index.js';
+import { resumenVigente } from '../../motor/presupuesto.js';
 import { supuestosPlaneacion, proforma } from '../../motor/planeacion.js';
 
 const M = 'PLANEACION';
@@ -44,7 +45,7 @@ export async function flujoDeCaja(db, actor, { ejercicio = null, versionId = nul
   if (!v) return { ejercicios: anios, ejercicio: anio, versiones, version: null };
   const res = {};
   for (const r of (await db.query('SELECT escenario, resumen, calculado_en FROM resultado WHERE version_id = $1', [v.id])).rows)
-    res[r.escenario] = { ...(typeof r.resumen === 'string' ? JSON.parse(r.resumen) : r.resumen), calculadoEn: r.calculado_en };
+    res[r.escenario] = { ...resumenVigente(typeof r.resumen === 'string' ? JSON.parse(r.resumen) : r.resumen), calculadoEn: r.calculado_en };
   return { ejercicios: anios, ejercicio: anio, versiones, version: { ...v, ejercicio: anio, resultados: soloFlujo(res) } };
 }
 
@@ -98,7 +99,7 @@ export async function proyeccionProforma(db, actor, { ejercicio = null, versionI
   if (!v) return { ejercicio: anio, version: null, supuestos: sup, actualizadoEn };
   const res = {};
   for (const r of (await db.query('SELECT escenario, resumen FROM resultado WHERE version_id = $1', [v.id])).rows)
-    res[r.escenario] = typeof r.resumen === 'string' ? JSON.parse(r.resumen) : r.resumen;
+    res[r.escenario] = resumenVigente(typeof r.resumen === 'string' ? JSON.parse(r.resumen) : r.resumen);
   const esc = ESCS.includes(escenario) ? escenario : (v.escenario_oficial || 'Moderado');
   const escenarios = {};
   for (const e of ESCS) if (res[e]?.proyeccion) escenarios[e] = proforma(res[e].proyeccion, sup, res[e].caja?.meses?.[0]?.SI ?? 0);

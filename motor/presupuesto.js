@@ -182,7 +182,7 @@ export function pyg(p, H, L, r, opts = {}) {
       if (code === 'IB') o.IB += y; else if (code === 'DS') o.DS += y; else { o[blk] = (o[blk] || 0) + y; if (code === 'N' || code === 'C') o['n_' + blk] += y; }
     });
     Object.defineProperty(o, 'ln', { value: ln, enumerable: false });
-    o.NET = o.IB - o.DS; o.CD = o.PRESTACION + o.ADM_ACADEMICA + o.UNIDADES + o.VENTAS; o.MB = o.NET - o.CD;
+    o.NET = o.IB - o.DS; o.CD = o.PRESTACION + o.ADM_ACADEMICA + o.UNIDADES; o.MD = o.NET - o.CD; o.MB = o.MD - o.VENTAS;
     o.GO = o.TECNOLOGIA + o.CORPORATIVO + o.ADMINISTRATIVOS + o.DIRECCION; o.RO = o.MB - o.GO;
     o.RN = o.RO + o.OTROS_INGRESOS - o.BANCARIOS - o.DA - o.OTROS_GASTOS; o.EBITDA = o.RN + o.DA;
     out.push(o);
@@ -200,3 +200,24 @@ export function base2026(H) {
   return { IB, DS, NET, OI, N, C, V, VI, FX, F, TC, EBITDA, DA, RN: EBITDA - DA };
 }
 
+
+/**
+ * Estructura vigente del estado de resultados (dic. 2026): los costos directos ya no incluyen ventas;
+ * margen directo = ingreso neto − costos directos; margen bruto = margen directo − ventas (no cambia).
+ * Pasa a esa estructura un EERR guardado antes del cambio (sin MD). Devuelve el mismo objeto.
+ */
+export function eerrVigente(o) {
+  if (o && typeof o === 'object' && o.MD == null && o.CD != null && o.VENTAS != null && o.NET != null) {
+    o.CD = o.CD - o.VENTAS; o.MD = o.NET - o.CD;
+  }
+  return o;
+}
+
+/** Aplica eerrVigente al resumen guardado de un escenario (total, unidades y meses). */
+export function resumenVigente(x) {
+  if (!x) return x;
+  eerrVigente(x.eerr);
+  (x.eerrUnidades || []).forEach(eerrVigente);
+  (x.mensual || []).forEach(eerrVigente);
+  return x;
+}

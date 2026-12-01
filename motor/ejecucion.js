@@ -21,18 +21,19 @@ export const signoBalance = codigo => (INGRESO.has(codigo) ? -1 : 1);
 
 /** Rubros del estado de resultados CEIPA y cómo se arman con los bloques de las líneas. */
 export const RUBROS = [
-  ['IB', 'Ingresos brutos', 'ingreso'], ['DS', 'Descuentos', 'gasto'], ['NET', 'Ingresos netos', 'ingreso', 'total'],
-  ['PRESTACION', '4.1 Prestación de servicios', 'gasto'], ['ADM_ACADEMICA', '4.2 Administración académica', 'gasto'],
-  ['UNIDADES', '4.3 Unidades de negocio', 'gasto'], ['VENTAS', '4.4 Ventas', 'gasto'], ['CD', '4. Costos directos', 'gasto', 'sub'],
-  ['MB', '5. Margen bruto', 'ingreso', 'total'],
-  ['TECNOLOGIA', '6.1 Tecnología', 'gasto'], ['CORPORATIVO', '6.2 Corporativo', 'gasto'], ['ADMINISTRATIVOS', '6.3 Administrativo', 'gasto'],
-  ['DIRECCION', '6.4 Dirección institucional', 'gasto'], ['GO', '6. Gastos de operación', 'gasto', 'sub'],
-  ['RO', '7. Resultado de operación', 'ingreso', 'total'],
-  ['OTROS_INGRESOS', '8. Otros ingresos', 'ingreso'], ['BANCARIOS', '9. Gastos bancarios e impuestos asumidos', 'gasto'],
-  ['DA', '10. Depreciación y amortización', 'gasto'], ['OTROS_GASTOS', '11. Otros gastos', 'gasto'],
-  ['RN', '12. Resultado neto', 'ingreso', 'total']
+  ['IB', 'Ingreso bruto', 'ingreso'], ['DS', 'Descuentos y becas', 'gasto'], ['NET', 'Ingreso neto', 'ingreso', 'total'],
+  ['PRESTACION', 'Costo de prestación del servicio', 'gasto'], ['ADM_ACADEMICA', 'Administración académica', 'gasto'],
+  ['UNIDADES', 'Unidades de negocio', 'gasto'], ['CD', 'Costos directos', 'gasto', 'sub'],
+  ['MD', 'Margen directo', 'ingreso', 'total'], ['VENTAS', 'Ventas', 'gasto'],
+  ['MB', 'Margen bruto', 'ingreso', 'total'],
+  ['TECNOLOGIA', 'Tecnología', 'gasto'], ['CORPORATIVO', 'Corporativo', 'gasto'], ['ADMINISTRATIVOS', 'Administrativos', 'gasto'],
+  ['DIRECCION', 'Dirección', 'gasto'], ['GO', 'Gastos de operación', 'gasto', 'sub'],
+  ['RO', 'Resultado operacional', 'ingreso', 'total'],
+  ['OTROS_INGRESOS', 'Otros ingresos', 'ingreso'], ['BANCARIOS', 'Gastos bancarios e impuestos asumidos', 'gasto'],
+  ['DA', 'Depreciación y amortización', 'gasto'], ['OTROS_GASTOS', 'Otros gastos', 'gasto'],
+  ['RN', 'Resultado neto', 'ingreso', 'total']
 ];
-const CD = ['PRESTACION', 'ADM_ACADEMICA', 'UNIDADES', 'VENTAS'], GO = ['TECNOLOGIA', 'CORPORATIVO', 'ADMINISTRATIVOS', 'DIRECCION'];
+const CD = ['PRESTACION', 'ADM_ACADEMICA', 'UNIDADES'], GO = ['TECNOLOGIA', 'CORPORATIVO', 'ADMINISTRATIVOS', 'DIRECCION'];
 
 /** Rubro de una línea: los ingresos brutos y descuentos van aparte; el resto por su bloque. */
 export const rubroDeLinea = ([bloque, codigo]) => (bloque === 'INGRESOS' ? codigo : bloque);
@@ -43,7 +44,8 @@ export function porRubro(L, v) {
   L.forEach((l, li) => { r[rubroDeLinea(l)] += v[li] || 0; });
   r.NET = r.IB - r.DS;
   r.CD = CD.reduce((s, k) => s + r[k], 0);
-  r.MB = r.NET - r.CD;
+  r.MD = r.NET - r.CD;
+  r.MB = r.MD - r.VENTAS;
   r.GO = GO.reduce((s, k) => s + r[k], 0);
   r.RO = r.MB - r.GO;
   r.RN = r.RO + r.OTROS_INGRESOS - r.BANCARIOS - r.DA - r.OTROS_GASTOS;

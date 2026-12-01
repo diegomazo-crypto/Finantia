@@ -12,6 +12,7 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { crearModelo, DEFAULTS, ESCS, FIXED, lineasMensuales } from '../../motor/index.js';
+import { resumenVigente } from '../../motor/presupuesto.js';
 import { exigir, veDetalleSensible } from '../admin/permisos.js';
 import { registrar } from '../admin/bitacora.js';
 import { falla, DATOS_INVALIDOS, NO_ENCONTRADO, ESTADO_INVALIDO, NO_AUTORIZADO } from '../errores.js';
@@ -345,7 +346,7 @@ export async function obtenerVersion(db, actor, versionId) {
   const v = await leerVersion(db, versionId);
   const res = {};
   for (const r of (await db.query('SELECT escenario, resumen, motor_version, calculado_en FROM resultado WHERE version_id = $1', [v.id])).rows)
-    res[r.escenario] = { ...(typeof r.resumen === 'string' ? JSON.parse(r.resumen) : r.resumen), motorVersion: r.motor_version, calculadoEn: r.calculado_en };
+    res[r.escenario] = { ...resumenVigente(typeof r.resumen === 'string' ? JSON.parse(r.resumen) : r.resumen), motorVersion: r.motor_version, calculadoEn: r.calculado_en };
   const decisiones = (await db.query(`SELECT d.ronda, d.decision, d.observaciones, d.fecha, u.nombre FROM decision_aprobacion d JOIN usuario u ON u.id = d.usuario_id WHERE d.version_id = $1 ORDER BY d.id`, [v.id])).rows;
   return { ...v, resultados: res, decisiones };
 }
