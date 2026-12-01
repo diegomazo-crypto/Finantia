@@ -366,8 +366,12 @@ async function vUnidades(c, v, escenario) {
   const totK = k => todas ? r.eerr[k] : sumar(i => UA[i][k]);
   const max = Math.max(...U.map(u => Math.abs(u.EBITDA)), 1);
   /* Cifras en millones o en % del ingreso neto de cada unidad (y del total) */
-  const enPct = almacen.leer('finantia.unidadesPct') === '1', netos = [...U.map(u => u.NET), totK('NET')];
-  const celda = (x, j) => enPct ? `<td class="${cls(x)}">${pctIng(x, netos[j])}</td>` : `<td class="${cls(x)}">${Mn(x)}</td>`;
+  /* Vista: '2' millones y % (por defecto), '0' solo millones, '1' solo % */
+  const modo = ['0', '1', '2'].includes(almacen.leer('finantia.unidadesPct')) ? almacen.leer('finantia.unidadesPct') : '2';
+  const enPct = modo === '1', ambos = modo === '2', netos = [...U.map(u => u.NET), totK('NET')];
+  const celda = (x, j) => enPct ? `<td class="${cls(x)}">${pctIng(x, netos[j])}</td>`
+    : `<td class="${cls(x)}">${Mn(x)}</td>` + (ambos ? `<td class="pct">${pctIng(x, netos[j])}</td>` : '');
+  const thPct = ambos ? '<th class="pct">%</th>' : '';
   const xsDe = li => [...sel.map(i => G.units[i].ln[li] || 0), todas ? G.tot.ln[li] || 0 : sumar(i => G.units[i].ln[li])];
   const filas = (de, ls, d) => ls.map(li => ({ li, xs: xsDe(li) })).filter(x => hayValor(x.xs))
     .sort((a, z) => Math.abs(z.xs[z.xs.length - 1]) - Math.abs(a.xs[a.xs.length - 1]))
@@ -382,14 +386,14 @@ async function vUnidades(c, v, escenario) {
     return grupo('gN', 'Nómina', nom) + grupo('gC', 'Costos y gastos', cos);
   };
   const tTot = todas ? 'Total' : 'Total elegidas';
-  c.innerHTML = `<div class="tarjeta"><h2>Estado de resultados por unidad · ${escenario}</h2><p class="nota">${enPct ? `Cada rubro como % del ingreso neto de la unidad (en ${tTot}, del ingreso neto ${todas ? 'de CEIPA' : 'de las unidades elegidas'}).` : 'Millones de pesos.'}${todas ? '' : ' El total suma solo las unidades elegidas.'}${D ? ' Toque un rubro para ver sus líneas del presupuesto en cada unidad.' : ''}</p>
+  c.innerHTML = `<div class="tarjeta"><h2>Estado de resultados por unidad · ${escenario}</h2><p class="nota">${enPct || ambos ? `${ambos ? 'Millones de pesos y, al lado, ' : ''}cada rubro como % del ingreso neto de la unidad (en ${tTot}, del ingreso neto ${todas ? 'de CEIPA' : 'de las unidades elegidas'}).` : 'Millones de pesos.'}${todas ? '' : ' El total suma solo las unidades elegidas.'}${D ? ' Toque un rubro para ver sus líneas del presupuesto en cada unidad.' : ''}</p>
     <fieldset class="sel-unidades"><legend>Unidades en el análisis</legend>
       ${nA.map((x, i) => `<label class="chip"><input type="checkbox" data-uni="${i}" ${sel.includes(i) ? 'checked' : ''}> ${esc(x)}</label>`).join('')}
       <button class="btn" type="button" id="uni-todas" ${todas ? 'disabled' : ''}>Todas</button></fieldset>
-    <div class="fila-drill"><label>Cifras <select id="unidades-pct"><option value="0" ${enPct ? '' : 'selected'}>Millones de pesos</option><option value="1" ${enPct ? 'selected' : ''}>% del ingreso neto</option></select></label></div>
-    <div class="tabla-cont"><table id="t-unidades"><thead><tr><th>Rubro</th>${n.map(x => `<th>${esc(x)}</th>`).join('')}<th>${tTot}</th></tr></thead><tbody>
+    <div class="fila-drill"><label>Cifras <select id="unidades-pct">${[['2', 'Millones y % del ingreso neto'], ['0', 'Solo millones de pesos'], ['1', 'Solo % del ingreso neto']].map(([k, t]) => `<option value="${k}" ${modo === k ? 'selected' : ''}>${t}</option>`).join('')}</select></label></div>
+    <div class="tabla-cont"><table id="t-unidades"><thead><tr><th>Rubro</th>${n.map(x => `<th>${esc(x)}</th>${thPct}`).join('')}<th>${tTot}</th>${thPct}</tr></thead><tbody>
     ${EERR.map(([k, t, tipo]) => { const h = lineas(k, tipo); return `<tr class="${tipo}"><td>${h ? botonAbrir(k, t) : t}</td>${[...U.map(u => u[k]), totK(k)].map(celda).join('')}</tr>${h}`; }).join('')}
-    ${enPct ? '' : `<tr><td>Margen EBITDA</td>${U.map(u => `<td>${P(u.NET ? u.EBITDA / u.NET : null)}</td>`).join('')}<td>${P(totK('NET') ? totK('EBITDA') / totK('NET') : null)}</td></tr>`}
+    ${enPct || ambos ? '' : `<tr><td>Margen EBITDA</td>${U.map(u => `<td>${P(u.NET ? u.EBITDA / u.NET : null)}</td>`).join('')}<td>${P(totK('NET') ? totK('EBITDA') / totK('NET') : null)}</td></tr>`}
     </tbody></table></div></div>
     <div class="rejilla">
     <div class="tarjeta"><h3>EBITDA por unidad</h3><div class="barras">
