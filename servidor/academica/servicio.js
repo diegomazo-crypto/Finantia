@@ -20,20 +20,20 @@ import { falla, DATOS_INVALIDOS, NO_ENCONTRADO } from '../errores.js';
 import { leerXlsx, recorrerXlsx, nombresHojas, esZip } from '../presupuesto/xlsx.js';
 import { leerCsv } from '../presupuesto/nomina.js';
 import { DEFAULTS } from '../../motor/parametros.js';
-import { construirBase, aObjetos, planeacionAcademica, resumenPorPeriodo, SUPUESTOS_ACADEMICOS, PARAMETROS_ASIGNACION, JORNADAS, explicarCostos, supuestosMedidos, TRAMOS_FUERA } from '../../motor/academica/index.js';
+import { construirBase, aObjetos, planeacionAcademica, resumenPorPeriodo, SUPUESTOS_ACADEMICOS, PARAMETROS_ASIGNACION, JORNADAS, explicarCostos, supuestosMedidos, TRAMOS_FUERA, SUBNIVELES, SUPUESTOS_POSGRADO } from '../../motor/academica/index.js';
 
 const M = 'ACADEMICA';
 export const TAMANO_MAXIMO = 60 * 1024 * 1024;
 const ROLES = ['historial', 'planes', 'listado'];
 const OBLIGATORIOS = ['historial', 'planes'];
 /* columnas del historial que usa el motor (el resto, como el nombre, no se lee) */
-const COLS_HISTORIAL = ['DOCUMENTO', 'PROGRAMA', 'NIVEL', 'ESTADO', 'SEDE', 'MODALIDAD', 'JORNADA', 'CODIGO', 'PERIODO_NOTA', 'TIPO_NOTA', 'NRO_MATRICULA', 'VALOR_MATRICULA', 'VALOR_NETO', 'FECHA_RETIRO'];
+const COLS_HISTORIAL = ['DOCUMENTO', 'PROGRAMA', 'NIVEL', 'ESTADO', 'SEDE', 'MODALIDAD', 'JORNADA', 'CODIGO', 'PERIODO_NOTA', 'TIPO_NOTA', 'NRO_MATRICULA', 'VALOR_MATRICULA', 'VALOR_NETO', 'FECHA_RETIRO', 'SUBNIVEL'];
 const json = x => (typeof x === 'string' ? JSON.parse(x) : x);
 const norm = x => String(x ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '');
 const nombreArchivo = n => String(n || '').normalize('NFC').replace(/[\\/\x00-\x1f"<>|:*?]/g, '_').trim().slice(0, 180) || 'archivo';
 
 /** Supuestos económicos por defecto: precio e IPC del escenario Moderado del presupuesto. */
-export const SUPUESTOS_POR_DEFECTO = { ...SUPUESTOS_ACADEMICOS, price: DEFAULTS.Moderado.price, ipc: DEFAULTS.Moderado.ipc };
+export const SUPUESTOS_POR_DEFECTO = { ...SUPUESTOS_ACADEMICOS, price: DEFAULTS.Moderado.price, ipc: DEFAULTS.Moderado.ipc, posgrado: SUPUESTOS_POSGRADO };
 
 async function filasDe(nombre, bytes, op = {}) {
   if (/\.xlsx$/i.test(nombre) || esZip(bytes)) return leerXlsx(bytes, (d, max) => inflateRawSync(d, { maxOutputLength: max }), op);
@@ -150,6 +150,20 @@ function validarSupuestos(s) {
   }
   for (const c of ['pausa', 'recuperacion']) if (s[c] != null && !tasa(s[c])) falla(DATOS_INVALIDOS, `Valor inválido en ${c}`);
   for (const c of ['price', 'ipc', 'crecimiento']) if (s[c] != null && !(typeof s[c] === 'number' && s[c] > -0.5 && s[c] < 1)) falla(DATOS_INVALIDOS, `Valor inválido en ${c}`);
+  if (s.posgrado != null) {
+    const P = s.posgrado;
+    if (typeof P !== 'object' || Array.isArray(P)) falla(DATOS_INVALIDOS, 'Supuestos de posgrado inválidos');
+    for (const k of Object.keys(P)) if (![...SUBNIVELES, 'recuperacion', 'tope', 'minimo'].includes(k)) falla(DATOS_INVALIDOS, `Supuesto de posgrado desconocido: ${k}`);
+    if (P.recuperacion != null && !tasa(P.recuperacion)) falla(DATOS_INVALIDOS, 'Valor inválido en recuperación de posgrado');
+    for (const c of ['tope', 'minimo']) if (P[c] != null && !(Number.isInteger(P[c]) && P[c] >= 1 && P[c] <= 500)) falla(DATOS_INVALIDOS, `Valor inválido en ${c} de posgrado`);
+    const ent = (x, max) => typeof x === 'number' && x >= 0 && x <= max;
+    for (const sub of SUBNIVELES) if (P[sub] != null) {
+      const q = P[sub];
+      for (const c of ['metas', 'nucleosNuevos']) if (q[c] != null && !(Array.isArray(q[c]) && q[c].length >= 1 && q[c].length <= 4 && q[c].every(x => ent(x, c === 'metas' ? 10000 : 40)))) falla(DATOS_INVALIDOS, `Valor inválido en ${c} de ${sub}`);
+      for (const c of ['enCurso', 'maxAnio']) if (q[c] != null && !ent(q[c], 40)) falla(DATOS_INVALIDOS, `Valor inválido en ${c} de ${sub}`);
+      if (q.desercion != null && !tasa(q.desercion)) falla(DATOS_INVALIDOS, `Valor inválido en deserción de ${sub}`);
+    }
+  }
   if (s.regresoPorTiempo != null) {
     if (typeof s.regresoPorTiempo !== 'object' || Array.isArray(s.regresoPorTiempo)) falla(DATOS_INVALIDOS, 'Regreso por tiempo inválido');
     for (const [t, x] of Object.entries(s.regresoPorTiempo)) {
@@ -217,7 +231,7 @@ function calcular(baseId, base, entradas) {
       anioObjetivo: P.anioObjetivo, periodos: P.periodos, rango: P.rango, replicas: s.replicas,
       porPeriodo: resumenPorPeriodo(P), estados: P.estados, programacion: P.programacion, alternas: P.alternas,
       asignacion: { resumen: r.asignacion.resumen, porTipo: Object.values(porTipo), fte: r.asignacion.fte, mentorEst: r.asignacion.mentorEst },
-      ingreso: r.ingreso, price: s.price, ipc: s.ipc,
+      ingreso: r.ingreso, posgrado: r.posgrado, price: s.price, ipc: s.ipc,
       costos: explicarCostos(s.ipc, { ...PARAMETROS_ASIGNACION, ...entradas.asignacion, vertice: { ...PARAMETROS_ASIGNACION.vertice, ...entradas.asignacion.vertice } }),
       parametrosAsignacion: { ...PARAMETROS_ASIGNACION, ...entradas.asignacion, tradicional: { ...PARAMETROS_ASIGNACION.tradicional, ...entradas.asignacion.tradicional }, vertice: { ...PARAMETROS_ASIGNACION.vertice, ...entradas.asignacion.vertice } }
     });

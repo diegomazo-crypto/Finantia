@@ -15,7 +15,7 @@ import { inflateRawSync, createInflateRaw } from 'node:zlib';
 import { Readable } from 'node:stream';
 import { leerXlsx, recorrerXlsx } from '../servidor/presupuesto/xlsx.js';
 import { libroXlsx } from '../web/xlsx.js';
-import { construirBase, periodoNota, periodoDeFecha, tramoFuera, jornadaGrupo, jornadaEstudiante, tasasDesdeHistoria, supuestosMedidos, SUPUESTOS_ACADEMICOS, proyectar, asignar, tiemposCompletos, ingresoPregrado, planeacionAcademica, generador } from '../motor/academica/index.js';
+import { construirBase, periodoNota, periodoDeFecha, tramoFuera, proyectarPosgrado, jornadaGrupo, jornadaEstudiante, tasasDesdeHistoria, supuestosMedidos, SUPUESTOS_ACADEMICOS, proyectar, asignar, tiemposCompletos, ingresoPregrado, planeacionAcademica, generador } from '../motor/academica/index.js';
 
 /* ---------- datos inventados: dos carreras de 10 núcleos con 3 comunes ---------- */
 const COMUNES = ['MATEMATICAS', 'ETICA', 'INGLES'];
@@ -205,6 +205,37 @@ describe('Proyección, asignación e ingreso', () => {
     assert.equal(te('2027-1', 'noVuelven'), 0, 'escalonado: quien no vuelve sigue en reserva');
     const Q1 = proyectar(soloReserva, { ...S0, recuperacion: 1 });
     assert.equal(Q1.estados.filter(e => e.periodo === '2027-1').reduce((s, e) => s + e.matriculados, 0), n);
+  });
+});
+
+describe('Especializaciones y maestrías', () => {
+  const PL = [];
+  for (let k = 0; k < 9; k++) PL.push({ NIVEL: 'POSGRADO', SUBNIVEL: 'ESPECIALIZACION', PROGRAMA: 900, NOMBRE_PROGRAMA: 'ESPECIALIZACION DE PRUEBA', PENSUM: 1, PERIODO: 1 + Math.floor(k / 3), NUCLEO: `E${k}`, NOMBRE: `NUCLEO E${k}` });
+  for (let k = 0; k < 16; k++) PL.push({ NIVEL: 'POSGRADO', SUBNIVEL: 'MAESTRIA', PROGRAMA: 901, NOMBRE_PROGRAMA: 'MAESTRIA DE PRUEBA', PENSUM: 1, PERIODO: 1 + Math.floor(k / 4), NUCLEO: `M${k}`, NOMBRE: `NUCLEO M${k}` });
+  const H = [];
+  const est = (i, sub, prog, pref, aprobados, estado = 'MATRICULADO', sede = 'SABANETA') => { for (let a = 0; a < aprobados; a++) H.push({ DOCUMENTO: `70000${1000 + i}`, PROGRAMA: prog, NIVEL: 'POSGRADO', SUBNIVEL: sub, ESTADO: estado,
+    SEDE: sede, MODALIDAD: 'PRESENCIAL', JORNADA: 'NOCTURNA', CODIGO: `${pref}${a}`, PERIODO_NOTA: `1531-3 - 2026`, TIPO_NOTA: 'CALIFICACION NORMAL', NRO_MATRICULA: 5000 + i, VALOR_MATRICULA: 12000000, VALOR_NETO: 9000000 }); };
+  for (let i = 0; i < 20; i++) est(i, 'ESPECIALIZACION', 900, 'E', 3);            /* les faltan 6: 3 del bloque en curso y 3 en el año siguiente */
+  for (let i = 20; i < 30; i++) est(i, 'MAESTRIA', 901, 'M', 4, 'MATRICULADO', 'VIRTUAL BARRANQUILLA'); /* les faltan 12 */
+  est(30, 'ESPECIALIZACION', 900, 'E', 2, 'RETIRADO');
+  const B = construirBase({ historial: [...HISTC, ...H], planes: [...PLANES, ...PL] });
+  test('base: estudiantes vigentes, núcleos que faltan y valor por núcleo del año', () => {
+    assert.equal(B.posgrado.anio, '2026'); assert.equal(B.posgrado.estudiantes.length, 30);
+    assert.ok(B.posgrado.estudiantes.filter(e => e.sub === 'ESPECIALIZACION').every(e => e.pend === 6 && e.nuevo && e.unidad === 'Sabaneta'));
+    assert.ok(B.posgrado.estudiantes.filter(e => e.sub === 'MAESTRIA').every(e => e.pend === 12 && e.unidad === 'Barranquilla'));
+    assert.ok(Math.abs(B.posgrado.precios.valores.ESPECIALIZACION.bruto - 21 * 12000000 / 62) < 1e-6, 'incluye la matrícula del retirado'); assert.equal(B.posgrado.precios.valores.MAESTRIA.neto, 2250000);
+    assert.ok(!/70000\d{4}/.test(JSON.stringify(B.posgrado)));
+  });
+  test('proyección: continúan + nuevos, grupos e ingreso con precio', () => {
+    const S = { ESPECIALIZACION: { metas: [10, 0], nucleosNuevos: [9, 6], desercion: 0 }, MAESTRIA: { metas: [0, 0], desercion: 0 } };
+    const R = proyectarPosgrado(B.posgrado, S, { price: 0.1, nombresProg: B.nombresProg });
+    const e = R.porSubnivel.ESPECIALIZACION, m = R.porSubnivel.MAESTRIA;
+    assert.equal(e.estNucleo, 20 * 3 + 10 * 9); assert.equal(m.estNucleo, 10 * 8);
+    const v = B.posgrado.precios.valores.ESPECIALIZACION;
+    assert.ok(Math.abs(e.bruto - 150 * v.bruto * 1.1) < 1e-3); assert.ok(Math.abs(e.neto - 150 * v.neto * 1.1) < 1e-3);
+    const c = R.filas.find(f => f.sub === 'ESPECIALIZACION' && f.cohorte === 'Continúan');
+    assert.equal(c.grupos, 3); assert.equal(c.programa, 'ESPECIALIZACION DE PRUEBA');
+    assert.ok(R.porUnidad['MAESTRIA|Barranquilla'].neto > 0);
   });
 });
 

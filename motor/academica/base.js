@@ -65,11 +65,12 @@ export function leerPlanes(planes) {
   const filas = planes.map((r, i) => ({ nivel: S(r.NIVEL).toUpperCase(), prog: N(r.PROGRAMA), nomProg: S(r.NOMBRE_PROGRAMA), pensum: N(r.PENSUM),
     per: N(r.PERIODO) || 0, cod: S(r.NUCLEO), nombre: S(r.NOMBRE).toUpperCase(), orden: N(r.ORDEN), i })).filter(r => r.prog != null && r.cod);
   filas.sort((a, b) => a.prog - b.prog || a.pensum - b.pensum || a.per - b.per || (a.orden ?? 1e9) - (b.orden ?? 1e9) || a.i - b.i);
-  const planes_ = {}, nombres = {}, niveles = {}, carreras = {};
+  const planes_ = {}, nombres = {}, niveles = {}, carreras = {}, nombresProg = {};
   for (const r of filas) {
     (planes_[`${r.prog}|${r.pensum}`] ||= []).push(r.cod);
     if (!(r.cod in nombres)) nombres[r.cod] = r.nombre;
     niveles[r.prog] = r.nivel;
+    if (r.nomProg && !(r.prog in nombresProg)) nombresProg[r.prog] = r.nomProg.replace(/\s+/g, ' ').trim();
     if (r.nivel === 'PREGRADO') (carreras[r.nombre] ||= new Set()).add(r.nomProg);
   }
   const comunes = Object.keys(carreras).filter(k => carreras[k].size > 1).sort();
@@ -78,7 +79,7 @@ export function leerPlanes(planes) {
   for (const r of filas) if (r.nivel === 'PREGRADO' && r.per) anioPlan[r.nombre] = Math.min(anioPlan[r.nombre] ?? 99, r.per);
   const porProg = {};
   for (const k of Object.keys(planes_)) (porProg[Number(k.split('|')[0])] ||= []).push(k);
-  return { planes: planes_, nombres, niveles, comunes, anioPlan, porProg };
+  return { planes: planes_, nombres, niveles, comunes, anioPlan, porProg, nombresProg };
 }
 
 const rangoEstado = e => (e.startsWith('MATRICULADO') ? 0 : e.startsWith('RETIRADO') ? 3 : e.includes('RESERVA') ? 1 : 2);
@@ -98,7 +99,7 @@ export function construirBase({ historial, planes, listado = null, periodoListad
     e.progs.add(N(r.PROGRAMA));
     if (rango < e.rango) {
       const sede = S(r.SEDE).toUpperCase();
-      Object.assign(e, { rango, prog: N(r.PROGRAMA), nivel: S(r.NIVEL).toUpperCase(), estado, perRetiro: periodoDeFecha(r.FECHA_RETIRO),
+      Object.assign(e, { rango, prog: N(r.PROGRAMA), nivel: S(r.NIVEL).toUpperCase(), subnivel: S(r.SUBNIVEL).toUpperCase(), modalidad: S(r.MODALIDAD).toUpperCase(), estado, perRetiro: periodoDeFecha(r.FECHA_RETIRO),
         seg: sede ? `${sede}|${jornadaEstudiante(sede, r.MODALIDAD, r.JORNADA)}` : null, perfil: sede ? `${sede}|${S(r.MODALIDAD).toUpperCase()}|${S(r.JORNADA).toUpperCase()}` : null });
     }
     e.cods.add(S(r.CODIGO));
@@ -162,6 +163,17 @@ export function construirBase({ historial, planes, listado = null, periodoListad
     estudiantes.push({ prog: e.prog, estado: activo ? 'MATRICULADO' : 'RESERVA', pend, first, enCurso: e.normales.includes(ultimo), mix,
       ...(activo ? {} : { fuera: ult ? Math.max(1, periodosEntre(ult, ultimo)) : null }) });
   }
+  /* posgrado: estudiantes vigentes (matriculados y en reserva) con los núcleos que les faltan; año de ingreso = el de su primera nota */
+  const posgrado = [];
+  let anioPos = '';
+  for (const e of porDoc.values()) if (e.nivel === 'POSGRADO') for (const p of e.normales) if (p.slice(0, 4) > anioPos) anioPos = p.slice(0, 4);
+  for (const e of porDoc.values()) {
+    if (e.nivel !== 'POSGRADO' || retirado(e) || !['ESPECIALIZACION', 'MAESTRIA'].includes(e.subnivel)) continue;
+    const pend = faltantes(e); if (!pend || !pend.length) continue;
+    const ingreso = e.normales.length ? e.normales.reduce((a, b) => (a < b ? a : b)).slice(0, 4) : null;
+    posgrado.push({ sub: e.subnivel, prog: e.prog, unidad: unidadDeSede(e.seg ? e.seg.split('|')[0] : ''), modalidad: e.modalidad === 'VIRTUAL' ? 'Virtual' : 'Presencial',
+      estado: e.estado.startsWith('MATRICULADO') ? 'MATRICULADO' : 'RESERVA', pend: pend.length, nuevo: ingreso === anioPos });
+  }
   const segDe = doc => seg.get(doc) || porDoc.get(doc)?.seg || null;
   const tl = tasasHistoricas({ listado: lis, porDoc, P, periodoListado: periodoListado || `${ultimo.slice(0, 4)}-01`, periodoActual: ultimo });
   const th = retirados ? tasasDesdeHistoria({ porDoc, periodoActual: ultimo }) : null;
@@ -171,7 +183,8 @@ export function construirBase({ historial, planes, listado = null, periodoListad
   const { porProg, ...planesSinIndice } = P;
   return { estudiantes, ...planesSinIndice, mixProg, tasas,
     precios: precios(historial, segDe, mixProg, ultimo), periodoActual: ultimo,
-    resumen: { estudiantes: estudiantes.length, historial: porDoc.size, listado: lis.length, retirados, graduados } };
+    posgrado: { anio: anioPos, estudiantes: posgrado, precios: preciosPosgrado(historial, anioPos) },
+    resumen: { posgrado: posgrado.length, estudiantes: estudiantes.length, historial: porDoc.size, listado: lis.length, retirados, graduados } };
 }
 
 /** Periodos de 8 semanas entre dos periodos 'AAAA-MM' (5 por año). */
@@ -316,6 +329,27 @@ function precios(historial, segDe, mixProg, anio) {
   }
   const out = {}; for (const k in acc) out[k] = { n: acc[k].n, bruto: acc[k].b / acc[k].n, neto: acc[k].ne / acc[k].n };
   return { anio: y, valores: out };
+}
+
+/**
+ * Valor por núcleo cursado de posgrado (bruto y neto), por subnivel|unidad y subnivel, del año más reciente de posgrado:
+ * suma del valor de las matrículas (cada NRO_MATRICULA una vez) ÷ núcleos con nota normal de esas matrículas.
+ */
+function preciosPosgrado(historial, anio) {
+  const mats = new Map(), acc = {};
+  for (const r of historial) {
+    if (S(r.NIVEL).toUpperCase() !== 'POSGRADO' || S(r.TIPO_NOTA).toUpperCase() !== 'CALIFICACION NORMAL') continue;
+    const p = periodoNota(r.PERIODO_NOTA); if (!p || p.slice(0, 4) !== anio) continue;
+    const nm = N(r.NRO_MATRICULA), b = N(r.VALOR_MATRICULA), ne = N(r.VALOR_NETO); if (nm == null || b == null || ne == null) continue;
+    const sub = S(r.SUBNIVEL).toUpperCase(), u = unidadDeSede(r.SEDE);
+    const keys = [`${sub}|${u}`, sub];
+    let m = mats.get(nm);
+    if (!m) { mats.set(nm, m = true); for (const k of keys) { const a = (acc[k] ||= { n: 0, nuc: 0, b: 0, ne: 0 }); a.n++; a.b += b; a.ne += ne; } }
+    for (const k of keys) acc[k].nuc++;
+  }
+  const out = {};
+  for (const k in acc) { const a = acc[k]; out[k] = { matriculas: a.n, nucleos: a.nuc, bruto: a.b / a.nuc, neto: a.ne / a.nuc }; }
+  return { anio, valores: out };
 }
 
 /** Filas de una hoja (la primera con encabezados) → objetos {encabezado: valor}. Busca la fila de encabezados entre las 10 primeras. */
