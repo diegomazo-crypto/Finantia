@@ -5,7 +5,7 @@
  * (sin datos personales), asigna los tiempos completos con el modelo tradicional y con Vértice, y calcula
  * el ingreso de matrículas. Las entradas (base, planta docente, supuestos y parámetros) se recargan aquí.
  */
-import { $, M, P, accion, api, app, esc, fecha, modulo, nf0, nf1 } from './comun.js';
+import { $, M, Mn, P, accion, api, app, esc, fecha, modulo, nf0, nf1 } from './comun.js';
 import { libroXlsx } from './xlsx.js';
 import { vCalculo } from './academica_calculo.js';
 
@@ -113,13 +113,80 @@ function vTC(c, r, d) {
 }
 
 /* ------------------------------------------------------------------ ingreso */
+/* Pesos sin decimales: valores por matrícula */
+const pesos = v => (v == null || !isFinite(v) ? '—' : '$' + nf0.format(Math.round(v)));
+const UNIDADES = ['Sabaneta', 'Barranquilla'];
+const JOR_C = { ...JOR_N, BD: 'Nodo diurna', BN: 'Nodo nocturna' };
+
+/* Barras horizontales en SVG (sin estilos en línea, por la CSP). filas: [{ etiqueta, partes: [{ v, clase }], texto }] */
+function barrasH(filas, { ancho = 760, alto = 34, izq = 190, der = 210 } = {}) {
+  const max = Math.max(1, ...filas.map(f => f.partes.reduce((a, p) => a + p.v, 0)));
+  const W = ancho, H = filas.length * alto + 8, esc_ = v => (v / max) * (W - izq - der);
+  return `<div class="tabla-cont"><svg class="grafico barrash" viewBox="0 0 ${W} ${H}" role="img" aria-label="Gráfico de barras">
+    ${filas.map((f, i) => { let x = izq; const y = 4 + i * alto;
+      return `<text class="tick" x="${izq - 8}" y="${y + alto / 2 + 4}" text-anchor="end">${esc(f.etiqueta)}</text>
+        ${f.partes.map(p => { const w = esc_(p.v), r = `<rect class="${p.clase}" x="${x}" y="${y + 6}" width="${Math.max(0, w)}" height="${alto - 12}" rx="3"/>`; x += w; return r; }).join('')}
+        <text class="final" x="${x + 8}" y="${y + alto / 2 + 4}">${f.texto}</text>`; }).join('')}
+  </svg></div>`;
+}
+
+/* Columnas apiladas por periodo (Sabaneta y Barranquilla) con el total encima */
+function columnasPeriodo(per) {
+  const W = 760, H = 260, L = 62, R = 14, T = 24, B = 28, n = per.length, bw = (W - L - R) / n;
+  const tot = per.map(p => p.Sabaneta + p.Barranquilla), hi0 = Math.max(1, ...tot);
+  const paso = (() => { const r = hi0 / 4, e = 10 ** Math.floor(Math.log10(r)), f = r / e; return (f <= 1 ? 1 : f <= 2 ? 2 : f <= 5 ? 5 : 10) * e; })();
+  const hi = Math.ceil(hi0 / paso) * paso, y = v => T + (hi - v) / hi * (H - T - B);
+  const marcas = []; for (let t = 0; t <= hi + paso / 2; t += paso) marcas.push(t);
+  return `<div class="tabla-cont"><svg class="grafico" viewBox="0 0 ${W} ${H}" role="img" aria-label="Ingreso neto por periodo">
+    ${marcas.map(t => `<line class="${t ? 'eje' : 'eje cero'}" x1="${L}" x2="${W - R}" y1="${y(t)}" y2="${y(t)}"/><text class="tick" x="${L - 6}" y="${y(t) + 4}" text-anchor="end">${Mn(t)}</text>`).join('')}
+    ${per.map((p, i) => { const x = L + i * bw + bw * 0.22, w = bw * 0.56;
+      return `<rect class="s1" x="${x}" y="${y(p.Sabaneta)}" width="${w}" height="${y(0) - y(p.Sabaneta)}" rx="2"/>
+        <rect class="s2" x="${x}" y="${y(tot[i])}" width="${w}" height="${y(p.Sabaneta) - y(tot[i])}" rx="2"/>
+        <text class="final" x="${x + w / 2}" y="${y(tot[i]) - 6}" text-anchor="middle">${M(tot[i])}</text>
+        <text class="tick" x="${x + w / 2}" y="${H - 8}" text-anchor="middle">Periodo ${esc(p.periodo.split('-')[1])}</text>`; }).join('')}
+  </svg></div>`;
+}
+
 function vIngreso(c, r) {
-  const U = r.ingreso.porUnidad, A = r.anioObjetivo;
+  const U = r.ingreso.porUnidad, A = r.anioObjetivo, F = r.ingreso.filas;
+  const T = UNIDADES.reduce((o, u) => { const x = U[u] || {}; for (const k of ['matriculados', 'bruto', 'descuentos', 'neto']) o[k] += x[k] || 0; return o; }, { matriculados: 0, bruto: 0, descuentos: 0, neto: 0 });
+  /* por periodo y por unidad · jornada (sumando los periodos) */
+  const per = {}, uj = {};
+  for (const f of F) {
+    (per[f.periodo] ||= { periodo: f.periodo, Sabaneta: 0, Barranquilla: 0 })[f.unidad] += f.neto;
+    const o = (uj[`${f.unidad}|${f.jornada}`] ||= { unidad: f.unidad, jornada: f.jornada, matriculados: 0, bruto: 0, descuentos: 0, neto: 0, fuente: f.fuente });
+    o.matriculados += f.matriculados; o.bruto += f.bruto; o.descuentos += f.descuentos; o.neto += f.neto;
+  }
+  const periodos = Object.values(per).sort((a, b) => Number(a.periodo.split('-')[1]) - Number(b.periodo.split('-')[1]));
+  const grupos = Object.values(uj).filter(x => x.matriculados >= 1).sort((a, b) => b.neto - a.neto);
+  const kpi = (t, v, sub = '') => `<div class="kpi"><small>${t}</small><b>${v}</b>${sub ? `<small>${sub}</small>` : ''}</div>`;
   c.innerHTML = `<div class="tarjeta"><h2>Ingreso de matrículas de pregrado ${A}</h2>
-    ${tabla(['Unidad', 'Matrículas', 'Ingreso bruto', 'Descuentos', 'Ingreso neto'], Object.entries(U).map(([u, x]) => fila([u, n0(x.matriculados), M(x.bruto), M(x.descuentos), M(x.neto)])))}
-    <p class="nota">Valor por matrícula = promedio del último año del historial por unidad y jornada del estudiante (con menos de 30 matrículas, el de la unidad) × (1 + ${P(r.price)}). Descuento = el de ese promedio. Solo matrículas de núcleo: no incluye derechos pecuniarios, ESIC ni otros ingresos; la virtual de un estudiante de Barranquilla va a Barranquilla.</p></div>
-    <div class="tarjeta"><h2>Por periodo y jornada</h2>
-    ${tabla(['Periodo · unidad · jornada', 'Matrículas', 'Valor', 'Descuento', 'Fuente del valor', 'Ingreso neto'], r.ingreso.filas.map(f => fila([`${f.periodo} · ${f.unidad} · ${f.jornada}`, n0(f.matriculados), n0(f.valor), P(f.descuento), f.fuente, M(f.neto)])))}</div>`;
+    <div class="kpis">
+      ${kpi('Ingreso neto', M(T.neto), `bruto ${M(T.bruto)} menos descuentos ${M(T.descuentos)}`)}
+      ${UNIDADES.filter(u => U[u]).map(u => kpi(`Ingreso neto ${u}`, M(U[u].neto), `${P(U[u].neto / T.neto)} del total`)).join('')}
+      ${kpi('Matrículas de núcleo', n0(T.matriculados), 'un estudiante en un núcleo, en un periodo')}
+      ${kpi('Valor neto por matrícula', pesos(T.neto / T.matriculados), `bruto ${pesos(T.bruto / T.matriculados)}`)}
+      ${kpi('Descuento promedio', P(T.descuentos / T.bruto))}
+    </div>
+    <h3>De bruto a neto por unidad</h3>
+    ${barrasH(UNIDADES.filter(u => U[u]).map(u => ({ etiqueta: u, partes: [{ v: U[u].neto, clase: 'neto' }, { v: U[u].descuentos, clase: 'desc' }], texto: `${M(U[u].neto)} neto · ${P(U[u].descuentos / U[u].bruto)} de descuento` })), { alto: 44 })}
+    <div class="leyenda"><span><b class="neto"></b>Ingreso neto</span><span><b class="desc"></b>Descuentos (la barra completa es el ingreso bruto)</span></div>
+    <p class="nota">Solo matrículas de núcleo de pregrado: no incluye derechos pecuniarios, ESIC ni otros ingresos. La virtual de un estudiante de Barranquilla va a Barranquilla.</p></div>
+
+    <div class="tarjeta"><h2>Ingreso neto por periodo</h2>
+    <p class="nota">Los cinco periodos de 8 semanas de ${A}. Millones de pesos; encima de cada columna, el total del periodo.</p>
+    ${columnasPeriodo(periodos)}
+    <div class="leyenda"><span><b class="s1"></b>Sabaneta</span><span><b class="s2"></b>Barranquilla</span></div></div>
+
+    <div class="tarjeta"><h2>De dónde sale el ingreso: unidad y jornada</h2>
+    <p class="nota">Ingreso neto del año por jornada del estudiante. Al lado: ingreso neto · matrículas de núcleo × valor neto de cada una. La gráfica omite las combinaciones con menos de 30 matrículas; la tabla las trae todas.</p>
+    ${barrasH(grupos.filter(g => g.matriculados >= 30).map(g => ({ etiqueta: `${g.unidad} · ${JOR_C[g.jornada]}`, partes: [{ v: g.neto, clase: g.unidad === 'Sabaneta' ? 's1' : 's2' }], texto: `${M(g.neto)} · ${n0(g.matriculados)} × ${pesos(g.neto / g.matriculados)}` })), { izq: 250, der: 250 })}
+    ${tabla(['Unidad · jornada', 'Matrículas de núcleo', 'Valor bruto por matrícula', 'Descuento', 'Valor neto por matrícula', 'Ingreso neto', '% del total'],
+      grupos.map(g => fila([`${g.unidad} · ${JOR_C[g.jornada]}`, n0(g.matriculados), pesos(g.bruto / g.matriculados), P(g.descuentos / g.bruto), pesos(g.neto / g.matriculados), M(g.neto), P(g.neto / T.neto)])),
+      fila(['Total', n0(T.matriculados), pesos(T.bruto / T.matriculados), P(T.descuentos / T.bruto), pesos(T.neto / T.matriculados), M(T.neto), '100%'], 'total'))}
+    <p class="nota">Cómo se calcula: valor por matrícula = promedio del último año por unidad y jornada (si hay menos de 30 matrículas, el de la unidad) × (1 + ${P(r.price)}). El descuento es el de ese mismo promedio. Ingreso = matrículas proyectadas × valor. El paso a paso está en «Cómo se calcula».</p>
+    <details><summary>Detalle por periodo, unidad y jornada</summary>
+    ${tabla(['Periodo · unidad · jornada', 'Matrículas', 'Valor', 'Descuento', 'Fuente del valor', 'Ingreso neto'], F.filter(f => f.matriculados >= 0.5).map(f => fila([`${f.periodo} · ${f.unidad} · ${f.jornada}`, n0(f.matriculados), pesos(f.valor), P(f.descuento), f.fuente, M(f.neto)])))}</details></div>`;
 }
 
 /* ------------------------------------------------------------------ supuestos y archivos */
