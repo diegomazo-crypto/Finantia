@@ -236,8 +236,14 @@ export async function vCosto(c, v, escenario, ctx) {
   const o = optimizarProgramacion(modelo.run, p);
   const tope = TOPE(p);
   /* Tiempo completo adicional: profesores del plan de nómina y ahorro en la cátedra de cada sede */
-  const gTC = p.gruposTC || 0, rx = modelo.run(p), r8 = modelo.run({ ...p, gruposTC: 8 }), tcVert = gTC !== 8;
-  const TCS = [[0, 'sab', p.vert], [6, 'baq', 1]].map(([i, sd, vt]) => ({ n: n[i], tc: modelo.tcExtra[i] || 0, cpg: motor.costoGrupoCatedra(sd, vt) * (1 + p.ipc), ahorro: rx.units[i].ahorroTC, ahorro8: r8.units[i].ahorroTC }));
+  const REGLA = { gruposTC: 8, gruposTCVdia: 5, nucleosTCVnoche: 5 };
+  const gTC = p.gruposTC || 0, gVd = p.gruposTCVdia || 0, gVn = p.nucleosTCVnoche || 0, rx = modelo.run(p), rR = modelo.run({ ...p, ...REGLA });
+  const difRegla = gTC !== REGLA.gruposTC || (p.vert && (gVd !== REGLA.gruposTCVdia || gVn !== REGLA.nucleosTCVnoche));
+  const cpu = x => '$' + nf1.format(x * (1 + p.ipc) / 1e6) + ' M';
+  const TCS = [[0, !!p.vert], [6, false]].map(([i, vt]) => ({ n: n[i], tc: modelo.tcExtra[i] || 0, vt,
+    regla: vt ? `Vértice: ${gVd} grupos del día (${cpu(motor.costoGrupoDia())} c/u) y ${gVn} núcleos de la noche en lugar de mentores (${cpu(motor.mentorPorNucleoNoche())} c/u)`
+      : `Modelo normal: ${gTC} grupos al año (${cpu(motor.costoGrupoCatedra(i === 6 ? 'baq' : 'sab', i === 6 ? 1 : 0))} c/u)`,
+    ahorro: rx.units[i].ahorroTC, ahorroR: rR.units[i].ahorroTC }));
   const aplicada = Object.values(p.grp || {}).some(x => x);
   /* Palancas por separado: cada una se aplica o se quita sola; el impacto es el de esa palanca con las demás como están. */
   const COM = ['pres_c', 'virt_c', 'baq_c'], ESP = ['pres_e', 'virt_e', 'baq_e'];
@@ -264,14 +270,17 @@ export async function vCosto(c, v, escenario, ctx) {
     <div class="tarjeta" id="cps-periodo"></div>
 
     <div class="tarjeta"><h2>Profesores de tiempo completo adicionales · ${escenario}</h2>
-      <p class="nota">Cada profesor de tiempo completo que se suma en Nómina puede dictar grupos que hoy van a cátedra. Aquí se fija cuántos grupos al año asume cada uno; esos grupos se restan de la cátedra de su sede al costo promedio de un grupo de cátedra. Los profesores adicionales salen del plan de nómina de la versión, en equivalentes de tiempo completo, frente a quienes continúan. Aplica a los tres escenarios.</p>
-      <div class="tabla-cont"><table><thead><tr><th>Sede</th><th>Tiempo completo adicionales</th><th>Costo de cátedra por grupo ${v.ejercicio}</th><th>Grupos que dejan la cátedra</th><th>Ahorro de cátedra</th>${tcVert ? '<th>Con 8 grupos (regla Vértice)</th>' : ''}</tr></thead><tbody>
-      ${TCS.map(t => `<tr><td>${t.n}</td><td>${nf1.format(t.tc)}</td><td>$${nf1.format(t.cpg / 1e6)} M</td><td>${nf1.format(t.tc * gTC)}</td><td class="${cls(t.ahorro)}">${M(t.ahorro)}</td>${tcVert ? `<td>${M(t.ahorro8)}</td>` : ''}</tr>`).join('')}
-      <tr class="total"><td>Total</td><td>${nf1.format(TCS.reduce((a, t) => a + t.tc, 0))}</td><td></td><td>${nf1.format(TCS.reduce((a, t) => a + t.tc, 0) * gTC)}</td><td class="${cls(TCS.reduce((a, t) => a + t.ahorro, 0))}">${M(TCS.reduce((a, t) => a + t.ahorro, 0))}</td>${tcVert ? `<td>${M(TCS.reduce((a, t) => a + t.ahorro8, 0))}</td>` : ''}</tr>
+      <p class="nota">Cada profesor de tiempo completo que se suma en Nómina asume cursos que hoy se pagan por cátedra (o, en Vértice, a mentores). Regla de la Rectoría: en el modelo normal, 8 grupos al año; en Vértice, un grupo del día y el liderazgo de un núcleo de la noche en cada periodo académico (5 y 5 al año). Los valores aplican a los tres escenarios. Millones de pesos de ${v.ejercicio}.</p>
+      <div class="tabla-cont"><table><thead><tr><th>Sede</th><th>Tiempo completo adicionales</th><th>Qué asume cada uno</th><th>Ahorro</th>${difRegla ? '<th>Con la regla de la Rectoría</th>' : ''}</tr></thead><tbody>
+      ${TCS.map(t => `<tr><td>${t.n}</td><td>${nf1.format(t.tc)}</td><td class="izq">${t.regla}</td><td class="${cls(t.ahorro)}">${M(t.ahorro)}</td>${difRegla ? `<td>${M(t.ahorroR)}</td>` : ''}</tr>`).join('')}
+      <tr class="total"><td>Total</td><td>${nf1.format(TCS.reduce((a, t) => a + t.tc, 0))}</td><td></td><td class="${cls(TCS.reduce((a, t) => a + t.ahorro, 0))}">${M(TCS.reduce((a, t) => a + t.ahorro, 0))}</td>${difRegla ? `<td>${M(TCS.reduce((a, t) => a + t.ahorroR, 0))}</td>` : ''}</tr>
       </tbody></table></div>
-      <form class="formfila" id="grupos-tc"><label class="campo">Grupos al año que asume cada tiempo completo adicional${ed ? `<input class="inp-num" type="number" min="0" max="40" step="1" name="g" value="${gTC}">` : `<b>${gTC}</b>`}</label>
-        ${ed ? '<button class="btn" type="submit">Guardar</button>' : ''}</form>
-      <p class="nota">Solo Pregrado y Barranquilla tienen costo de cátedra por grupo (programación 2027); en las demás unidades el tiempo completo adicional no cambia la cátedra. El ahorro no puede pasar de la cátedra programada de la sede.</p></div>
+      <form class="formfila" id="grupos-tc">
+        <label class="campo">Modelo normal: grupos al año${ed ? `<input class="inp-num" type="number" min="0" max="40" step="1" name="g" value="${gTC}">` : ` <b>${gTC}</b>`}</label>
+        <label class="campo">Vértice: grupos del día al año${ed ? `<input class="inp-num" type="number" min="0" max="40" step="1" name="vd" value="${gVd}">` : ` <b>${gVd}</b>`}</label>
+        <label class="campo">Vértice: núcleos de la noche al año${ed ? `<input class="inp-num" type="number" min="0" max="40" step="1" name="vn" value="${gVn}">` : ` <b>${gVn}</b>`}</label>
+        ${ed ? `<button class="btn" type="submit">Guardar</button>${difRegla ? ' <button class="btn primario" type="button" id="regla-tc">Aplicar la regla de la Rectoría (8 · 5 · 5)</button>' : ''}` : ''}</form>
+      <p class="nota">Solo Pregrado y Barranquilla tienen costo de cátedra por grupo (programación 2027); en las demás unidades el tiempo completo adicional no cambia la cátedra. Pregrado usa la regla de Vértice cuando el escenario tiene Vértice activo; Barranquilla, la del modelo normal. El ahorro no pasa de la cátedra programada ni del pago de mentores. Supuesto: el pago de mentores de un núcleo de la noche se reparte por estudiantes entre los núcleos comunes de Sabaneta.</p></div>
 
     <div class="rejilla">
     <div class="tarjeta"><h2>Pregrado Sabaneta: tradicional frente a Vértice</h2>
@@ -317,11 +326,13 @@ export async function vCosto(c, v, escenario, ctx) {
   vCpsPeriodo($('#cps-periodo'), { datos, g26: modelo.pyg2026(), x: modelo.escenario(escenario), n, escenario });
 
   if (!ed) return;
+  const guardarTC = x => guardar(v, { params: Object.fromEntries(ESCS.map(e => [e, x])) }, 'Profesores de tiempo completo guardados y versión recalculada', ctx);
   $('#grupos-tc').onsubmit = e => {
-    e.preventDefault(); const g = Number(new FormData(e.target).get('g'));
-    if (!Number.isInteger(g) || g < 0 || g > 40) return accion(() => Promise.reject(new Error('Los grupos van de 0 a 40 al año')));
-    guardar(v, { params: Object.fromEntries(ESCS.map(x => [x, { gruposTC: g }])) }, 'Grupos por tiempo completo guardados y versión recalculada', ctx);
+    e.preventDefault(); const f = new FormData(e.target), x = { gruposTC: Number(f.get('g')), gruposTCVdia: Number(f.get('vd')), nucleosTCVnoche: Number(f.get('vn')) };
+    if (Object.values(x).some(g => !Number.isInteger(g) || g < 0 || g > 40)) return accion(() => Promise.reject(new Error('Los grupos y núcleos van de 0 a 40 al año')));
+    guardarTC(x);
   };
+  const bR = $('#regla-tc'); if (bR) bR.onclick = () => guardarTC(REGLA);
   $('#topes').onsubmit = e => {
     e.preventDefault(); const f = new FormData(e.target), t = {};
     for (const k of ['pres', 'virt', 'baq']) { const x = Number(f.get(k)); if (!Number.isInteger(x) || x < 5 || x > 200) return accion(() => Promise.reject(new Error('Los topes van de 5 a 200 estudiantes'))); t[k] = x; }

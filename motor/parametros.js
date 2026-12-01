@@ -58,21 +58,21 @@ export const FIXED = {
 
 export const DEFAULTS = {
   Pesimista: {
-    price: 0.063, ipc: 0.066, sm: 0.12, cump: 0.80, cumpURE: 0.80, vert: 1, dpp: 0.02, grp: {}, catAdj: [0, 0, 0, 0, 0, 0, 0], gruposTC: 0,
+    price: 0.063, ipc: 0.066, sm: 0.12, cump: 0.80, cumpURE: 0.80, vert: 1, dpp: 0.02, grp: {}, catAdj: [0, 0, 0, 0, 0, 0, 0], gruposTC: 0, gruposTCVdia: 0, nucleosTCVnoche: 0,
     dNew: [-0.08, -0.10, -0.15, -0.10, -0.20, -0.30, -0.10],
     des: [0.186053369026599, 0.126, 0.107, 0.145, 0.0, 0.0, 0.159866101069716], descU: null,
     trm: [4300, 4400, 4500, 4600, 4700],
     lr: { ipc: [0.055, 0.05, 0.045, 0.04], sm: [0.10, 0.09, 0.08, 0.07], g: [-0.02, -0.01, 0, 0], dd: [0.005, 0.005, 0, 0] }
   },
   Moderado: {
-    price: 0.063, ipc: 0.063, sm: 0.095, cump: 1.0, cumpURE: 1.0, vert: 1, dpp: 0, grp: {}, catAdj: [0, 0, 0, 0, 0, 0, 0], gruposTC: 0,
+    price: 0.063, ipc: 0.063, sm: 0.095, cump: 1.0, cumpURE: 1.0, vert: 1, dpp: 0, grp: {}, catAdj: [0, 0, 0, 0, 0, 0, 0], gruposTC: 0, gruposTCVdia: 0, nucleosTCVnoche: 0,
     dNew: [0, 0, 0, 0, 0, 0.03, 0],
     des: [0.159053369026599, 0.0892, 0.06, 0.1, 0.0, 0.0, 0.132866101069716], descU: null,
     trm: [4000, 4100, 4200, 4300, 4400],
     lr: { ipc: [0.045, 0.04, 0.035, 0.035], sm: [0.075, 0.07, 0.065, 0.06], g: [0.02, 0.02, 0.02, 0.02], dd: [0, 0, 0, 0] }
   },
   Optimista: {
-    price: 0.063, ipc: 0.060, sm: 0.07, cump: 1.10, cumpURE: 1.10, vert: 1, dpp: -0.02, grp: {}, catAdj: [0, 0, 0, 0, 0, 0, 0], gruposTC: 0,
+    price: 0.063, ipc: 0.060, sm: 0.07, cump: 1.10, cumpURE: 1.10, vert: 1, dpp: -0.02, grp: {}, catAdj: [0, 0, 0, 0, 0, 0, 0], gruposTC: 0, gruposTCVdia: 0, nucleosTCVnoche: 0,
     dNew: [0.06, 0.08, 0.10, 0.08, 0.15, 0.20, 0.06],
     des: [0.141053369026599, 0.0708, 0.0412, 0.082, 0.0, 0.0, 0.114866101069716], descU: null,
     trm: [3800, 3850, 3900, 3950, 4000],

@@ -4,7 +4,7 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { crearModelo, ESCS, FIXED, PERIODOS_ACAD, costoGrupoCatedra, cpsPorPeriodo, cpsPorPeriodoAcademico, sum } from '../motor/index.js';
+import { crearModelo, ESCS, FIXED, PERIODOS_ACAD, costoGrupoCatedra, costoGrupoDia, cpsPorPeriodo, cpsPorPeriodoAcademico, sum } from '../motor/index.js';
 import { datos } from './comun.js';
 
 const modelo = crearModelo(datos);
@@ -50,15 +50,27 @@ test('por periodo académico cuadra con el costo de prestación 2027 de Pregrado
   assert.equal(sum(PERIODOS_ACAD.nombres.map((_, k) => sum(Object.values(PERIODOS_ACAD.grupos).map(g => g[k])))), 808);
 });
 
-test('los tiempos completos adicionales restan grupos de la cátedra, sin bajar de cero', () => {
-  const p = modelo.params.Moderado;
-  const r0 = modelo.run(p), r8 = modelo.run({ ...p, gruposTC: 8 });
-  const esperado = FIXED.tcExtraPlan[0] * 8 * costoGrupoCatedra('sab', p.vert) * (1 + p.ipc);
-  cerca(r0.units[0].C - r8.units[0].C, esperado, 'ahorro Pregrado');
-  cerca(r8.tot.ahorroTC, esperado, 'ahorro total');
+test('tiempo completo adicional: modelo normal (grupos al año) y Vértice (grupos del día y núcleos de la noche)', () => {
+  const p = modelo.params.Moderado, tc = FIXED.tcExtraPlan[0];
+  assert.equal(p.vert, 1);
+  const r0 = modelo.run(p);
   assert.equal(r0.tot.ahorroTC, 0);
-  const rMax = modelo.run({ ...p, gruposTC: 40 }, { tcExtra: [500, 0, 0, 0, 0, 0, 500] });
-  assert.ok(rMax.units[0].C >= rMax.units[0].Cment - 1 && rMax.units[6].C >= 0);
-  /* con gruposTC = 0 el modelo no cambia (cuadre con el Excel) */
-  assert.equal(modelo.run({ ...p, gruposTC: 0 }, { tcExtra: [10, 0, 0, 0, 0, 0, 10] }).tot.RN, r0.tot.RN);
+  /* con Vértice, Pregrado no usa gruposTC: solo Barranquilla (sin TC adicionales en el plan) */
+  const r8 = modelo.run({ ...p, gruposTC: 8 });
+  assert.equal(r8.units[0].ahorroTC, 0);
+  /* Vértice: grupos del día salen de la cátedra; núcleos de la noche salen de los mentores */
+  const rv = modelo.run({ ...p, gruposTCVdia: 5, nucleosTCVnoche: 5 });
+  const dia = tc * 5 * costoGrupoDia() * (1 + p.ipc);
+  cerca(r0.units[0].C - rv.units[0].C, rv.units[0].ahorroTC, 'el costo baja en lo ahorrado');
+  assert.ok(rv.units[0].ahorroTC > dia && r0.tot.mentors - rv.tot.mentors > 0);
+  cerca(rv.units[0].ahorroTC - (r0.tot.mentors - rv.tot.mentors), dia, 'grupos del día');
+  cerca(r0.units[0].Cment - rv.units[0].Cment, (r0.tot.mentors - rv.tot.mentors) * r0.units[0].Cment / r0.tot.mentors, 'mentores por unidad');
+  /* modelo normal (sin Vértice): 8 grupos al costo de la cátedra tradicional */
+  const pn = { ...p, vert: 0 }, n0 = modelo.run(pn), n8 = modelo.run({ ...pn, gruposTC: 8, gruposTCVdia: 5, nucleosTCVnoche: 5 });
+  cerca(n0.units[0].C - n8.units[0].C, tc * 8 * costoGrupoCatedra('sab', 0) * (1 + p.ipc), 'modelo normal');
+  /* sin bajar de cero */
+  const rMax = modelo.run({ ...p, gruposTC: 40, gruposTCVdia: 40, nucleosTCVnoche: 40 }, { tcExtra: [500, 0, 0, 0, 0, 0, 500] });
+  assert.ok(rMax.units[0].C >= -1 && rMax.units[6].C >= 0 && rMax.tot.mentors >= 0);
+  /* en cero el modelo no cambia (cuadre con el Excel) */
+  assert.equal(modelo.run(p, { tcExtra: [10, 0, 0, 0, 0, 0, 10] }).tot.RN, r0.tot.RN);
 });

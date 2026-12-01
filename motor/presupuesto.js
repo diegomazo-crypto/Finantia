@@ -5,7 +5,7 @@
  * Lógica copiada de Finantia Admon 1.0 sin cambios de fórmula; solo se convirtió
  * en módulo. Las pruebas en pruebas/ verifican que cuadra con el Excel v21.
  */
-import { FIXED, DEFAULTS, SEGS, GMAX } from './parametros.js';
+import { FIXED, DEFAULTS, SEGS, GMAX, PERIODOS_ACAD } from './parametros.js';
 
 export const sum = a => a.reduce((x, y) => x + y, 0);
 export function nomK() { const m = FIXED.nomInc.mes; return { k: (13 - m) / 12, arr: 12 / ((m - 1) / (1 + FIXED.nomInc.inc26) + 13 - m) }; }
@@ -35,6 +35,20 @@ export function costoGrupoCatedra(sede, vert) {
   let c = 0, g = 0;
   SEGS.forEach(([m, , J, , pt, cv, cn]) => { if ((sede === 'baq') !== (m === 'baq')) return; const x = vert ? cv : cn; if (!x) return; c += x; g += J * (1 - pt); });
   return g ? c / g : 0;
+}
+/** Vértice: costo de cátedra por grupo del día con cátedra en Sabaneta (específicos presenciales de jornada diurna, precios 2026). */
+export function costoGrupoDia() {
+  let c = 0, g = 0;
+  SEGS.forEach(([m, , J, , pt, cv], k) => { if (m !== 'pres' || PERIODOS_ACAD.segs[k] !== 'PD' || !cv) return; c += cv; g += J * (1 - pt); });
+  return g ? c / g : 0;
+}
+/** Vértice: pago de mentores de un núcleo de la noche (precios 2026). Los mentores se reparten entre los núcleos comunes
+    de Sabaneta (sin cátedra con Vértice) según sus estudiantes. */
+export function mentorPorNucleoNoche() {
+  const total = FIXED.doc.teams_sab * FIXED.vertice.hours * FIXED.vertice.rate;
+  let E = 0, En = 0, Jn = 0;
+  SEGS.forEach(([m, t, J, Es, , cv], k) => { if (m === 'baq' || t !== 'c' || cv) return; E += Es; if (PERIODOS_ACAD.segs[k] === 'PN') { En += Es; Jn += J; } });
+  return E && Jn ? total * En / E / Jn : 0;
 }
 export function grpFactor(p, sede, vert) {
   const g = p.grp || {}; let a = 0, b = 0;
@@ -72,9 +86,17 @@ export function compute(p, H, opts = {}) {
   /* Tiempo completo adicional: los grupos que asume salen de la cátedra programada (sin bajar de cero) */
   const tcX = opts.tcExtra || [], gTC = p.gruposTC || 0;
   const ahorroTC = [0, 0, 0, 0, 0, 0, 0];
-  ahorroTC[0] = Math.min(catSab, (tcX[0] || 0) * gTC * costoGrupoCatedra('sab', p.vert) * (1 + cat));
+  /* Modelo normal: gruposTC grupos al año por profesor. Pregrado con Vértice: grupos del día que deja la cátedra
+     (gruposTCVdia) y núcleos de la noche que lidera en lugar de los mentores (nucleosTCVnoche). */
+  let ahorroMent = 0;
+  if (p.vert) {
+    const dia = Math.min(catSab, (tcX[0] || 0) * (p.gruposTCVdia || 0) * costoGrupoDia() * (1 + cat));
+    ahorroMent = Math.min(mentors, (tcX[0] || 0) * (p.nucleosTCVnoche || 0) * mentorPorNucleoNoche() * (1 + mentInc) * vol[0] / volMod(0));
+    ahorroTC[0] = dia + ahorroMent;
+  } else ahorroTC[0] = Math.min(catSab, (tcX[0] || 0) * gTC * costoGrupoCatedra('sab', 0) * (1 + cat));
   ahorroTC[6] = Math.min(catBaq, (tcX[6] || 0) * gTC * costoGrupoCatedra('baq', 1) * (1 + cat));
-  const docSab = catSab - ahorroTC[0] + mentors;
+  const mentNet = mentors - ahorroMent;
+  const docSab = catSab - (ahorroTC[0] - ahorroMent) + mentNet;
   const docBaq = catBaq - ahorroTC[6];
   const cin27 = FIXED.cintanaUSD[0] * p.trm[0];
   const fxTot = sum(H.FX);
@@ -95,7 +117,7 @@ export function compute(p, H, opts = {}) {
     const adj = 1 + ((p.catAdj && p.catAdj[i]) || 0);
     C *= adj;
     /* cátedra programada por grupos (se reparte por periodo académico) y mentores de Vértice, con el ajuste de la unidad */
-    const Cprog = i === 0 ? docSab * adj : i === 6 ? docBaq * adj : 0, Cment = i === 0 ? mentors * adj : 0;
+    const Cprog = i === 0 ? docSab * adj : i === 6 ? docBaq * adj : 0, Cment = i === 0 ? mentNet * adj : 0;
     const Vv = (H.V[i] * vol[i] + H.VN[i] * volN[i]) * (1 + ipc);
     const VI = H.VI[i] * nf;
     const FX = fxTot ? H.FX[i] / fxTot * cin27 : 0;
@@ -108,7 +130,7 @@ export function compute(p, H, opts = {}) {
   }
   const tot = {};
   ['IB', 'DS', 'NET', 'OI', 'N', 'C', 'V', 'VI', 'FX', 'F', 'TC', 'EBITDA', 'DA', 'RN'].forEach(k => (tot[k] = sum(u.map(x => x[k]))));
-  tot.mentors = mentors;
+  tot.mentors = mentNet;
   tot.ahorroTC = sum(u.map(x => x.ahorroTC));
   return { units: u, tot };
 }
