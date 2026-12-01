@@ -12,7 +12,7 @@ const tabla = (cab, filas, pie = '') => `<div class="tabla-cont"><table><thead><
 const fila = (celdas, clase = '', izq = [0]) => `<tr class="${clase}">${celdas.map((c, i) => `<td class="${izq.includes(i) ? 'izq' : ''}">${c}</td>`).join('')}</tr>`;
 const caja = (titulo, formula, cuerpo) => `<div class="tarjeta"><h2>${titulo}</h2><p><b>${formula}</b></p>${cuerpo}</div>`;
 
-export function vCalculo(c, r) {
+export function vCalculo(c, r, d = {}) {
   const A = r.anioObjetivo, pa = r.parametrosAsignacion, K = r.costos, m = K.mentores, V = pa.vertice;
 
   /* 1. Ingreso: matrículas del año por unidad y jornada */
@@ -65,7 +65,28 @@ export function vCalculo(c, r) {
     tabla(['Modelo · sede · jornada · tipo', 'Estudiantes', 'Grupos', 'Con TC', 'Con cátedra', 'Costo por grupo', 'Cátedra', 'Liderados por TC', 'Mentores', 'Cátedra + mentores'],
       pt.map(x => fila([`${x.modelo} · ${esc(x.sede)} · ${x.jornada} · ${x.tipo}${x.mentor ? ' (mentores)' : ''}`, n0(x.estudiantes), n0(x.grupos), n0(x.planta), x.mentor ? '0 (mentores)' : n0(x.catedraGrupos), x.mentor ? 'sin cátedra' : pesos(x.costoGrupo), M(x.catedra), n0(x.lideradosTC), M(x.mentores), M(x.catedra + x.mentores)])),
       ['Tradicional', 'Vértice'].map(totM).join('')) +
-    `<p class="nota">Costo de prestación del servicio = cátedra + mentores + planta (TC) + otros costos de prestación. La planta y los otros costos son iguales en los dos modelos y salen del presupuesto (nómina por cargo); aquí no se muestran para no exponer salarios. Por eso la comparación entre modelos es la de cátedra + mentores.</p>`);
+    `<p class="nota">Costo de prestación del servicio = cátedra + mentores + planta (TC) + otros costos de prestación. La planta y los otros costos son iguales en los dos modelos y salen del presupuesto; ${d.prestacion ? 'se suman en el paso 5' : 'se ven en el paso 5 solo con acceso al detalle sensible'}.</p>`);
 
-  c.innerHTML = ingreso + asignacion + costos + docencia;
+  /* 5. Costo de prestación completo (solo con el detalle sensible) */
+  let completo = '';
+  const pr = d.prestacion;
+  if (pr) {
+    const filas = [];
+    for (const sede of ['Sabaneta', 'Barranquilla']) {
+      const u = pr.unidades[sede]; if (!u) continue;
+      const otros = sum(u.otros, o => o.valor);
+      for (const mo of ['Tradicional', 'Vértice']) {
+        const x = r.asignacion.resumen.find(y => y.modelo === mo && y.sede === sede); if (!x) continue;
+        const total = x.catedra + x.mentores + u.catedraNoProgramada + u.planta + otros;
+        filas.push(fila([`${mo} · ${sede}`, M(x.catedra), M(x.mentores), M(u.catedraNoProgramada), M(u.planta), M(otros), M(total), M(u.cpsPresupuesto), M(total - u.cpsPresupuesto)]));
+      }
+    }
+    const det = ['Sabaneta', 'Barranquilla'].filter(s2 => pr.unidades[s2]).map(s2 => `${s2}: ${pr.unidades[s2].otros.map(o => `${esc(o.nombre)} ${M(o.valor)}`).join(' · ') || 'sin otros costos'}`).join('<br>');
+    completo = caja(`5. Costo de prestación completo ${A}`, 'Cátedra proyectada + mentores + cátedra no programada + planta + otros costos = costo de prestación',
+      `<p class="nota">Planta, cátedra no programada y otros costos: totales por unidad del presupuesto, escenario Moderado, versión V${esc(pr.version.numero)} «${esc(pr.version.nombre)}» (${pr.version.estado === 'APROBADA' ? 'aprobada' : 'la más reciente'}). Son iguales en los dos modelos. Visible solo con acceso al detalle sensible.</p>
+      ${tabla(['Modelo · sede', 'Cátedra proyectada', 'Mentores', 'Cátedra no programada', 'Planta', 'Otros costos', 'Costo de prestación', 'En el presupuesto', 'Diferencia'], filas)}
+      <p class="nota"><b>Cátedra no programada</b>: la del presupuesto que no sale de la programación de grupos (cátedra total − cátedra programada). <b>Planta</b>: nómina del bloque de prestación del servicio. <b>Otros costos</b> por línea del presupuesto:<br>${det}</p>
+      <p class="nota">La virtual (V) se carga a Sabaneta, como en el presupuesto. «En el presupuesto» es el costo de prestación de la unidad en esa versión (incluye la cátedra con Vértice que calculó el presupuesto).</p>`);
+  }
+  c.innerHTML = ingreso + asignacion + costos + docencia + completo;
 }

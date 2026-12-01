@@ -143,6 +143,8 @@ describe('Servicio de planeación académica', () => {
     assert.equal(e.resultado.asignacion.fte.Sabaneta, 5);
     assert.ok(e.resultado.asignacion.resumen.find(x => x.modelo === 'Tradicional' && x.sede === 'Sabaneta').planta <= 30);
     assert.equal(e.resultado.anioObjetivo, 2027);
+    assert.ok(!('prestacion' in e), 'sin detalle sensible no ve planta ni otros costos del presupuesto');
+    assert.equal((await AC.estado(db, su)).prestacion, null, 'sin versión del presupuesto 2027 no hay costos que sumar');
     const bit = (await db.query(`SELECT accion FROM bitacora WHERE modulo = 'ACADEMICA' ORDER BY id`)).rows.map(r => r.accion);
     assert.deepEqual(bit, ['CARGAR_BASE_ACADEMICA', 'CARGAR_PLANTA_ACADEMICA', 'EDITAR_SUPUESTOS_ACADEMICOS', 'EDITAR_SUPUESTOS_ACADEMICOS']);
   });

@@ -43,7 +43,7 @@ export async function pantallaAcademica() {
   if (est.vista === 'programacion') return vProgramacion(c, r);
   if (est.vista === 'tc') return vTC(c, r, d);
   if (est.vista === 'ingreso') return vIngreso(c, r);
-  if (est.vista === 'calculo') return vCalculo(c, r);
+  if (est.vista === 'calculo') return vCalculo(c, r, d);
   return vResumen(c, r);
 }
 

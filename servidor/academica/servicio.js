@@ -11,7 +11,9 @@
  * Permisos (módulo ACADEMICA): ver con 'ver'; subir y editar con 'editar'.
  */
 import { inflateRawSync } from 'node:zlib';
-import { exigir } from '../admin/permisos.js';
+import { exigir, veDetalleSensible } from '../admin/permisos.js';
+import { modeloDe } from '../presupuesto/servicio.js';
+import { cpsPorPeriodo } from '../../motor/cps.js';
 import { registrar } from '../admin/bitacora.js';
 import { falla, DATOS_INVALIDOS, NO_ENCONTRADO } from '../errores.js';
 import { leerXlsx, esZip } from '../presupuesto/xlsx.js';
@@ -170,6 +172,27 @@ function calcular(baseId, base, entradas) {
   return cache.get(clave);
 }
 
+/**
+ * Lo que la planeación académica no recalcula del costo de prestación, tomado del presupuesto (escenario Moderado)
+ * del año objetivo: planta (nómina de prestación), cátedra no programada y otros costos, en totales por unidad.
+ * Versión: la aprobada del ejercicio; si no hay, la de número más alto. Solo con el detalle sensible.
+ */
+export async function prestacionPresupuesto(db, anio) {
+  const v = (await db.query(`SELECT id, numero, nombre, estado, datos_base_id, supuestos FROM version WHERE ejercicio = $1 ORDER BY (estado = 'APROBADA') DESC, numero DESC LIMIT 1`, [anio])).rows[0];
+  if (!v) return null;
+  const { datos, modelo } = await modeloDe(db, { ...v, supuestos: json(v.supuestos) });
+  const x = modelo.escenario('Moderado'), g26 = modelo.pyg2026();
+  const unidades = {};
+  for (const [nombre, u] of [['Sabaneta', 0], ['Barranquilla', 6]]) {
+    const r = x.presupuesto.units[u], c = cpsPorPeriodo(datos, g26, x, u);
+    unidades[nombre] = {
+      planta: c.grupos.planta[1], catedraNoProgramada: r.C - r.Cprog, catedraPresupuesto: c.grupos.catedra[1], mentoresPresupuesto: r.Cment,
+      otros: c.filas.filter(f => f.grupo === 'otros').map(f => ({ nombre: f.nombre, valor: f.valores[1] })), cpsPresupuesto: c.total[1]
+    };
+  }
+  return { version: { id: Number(v.id), numero: v.numero, nombre: v.nombre, estado: v.estado }, escenario: 'Moderado', unidades };
+}
+
 /** Todo lo de la pantalla: bases cargadas, entradas y el resultado de la base elegida (o la última). */
 export async function estado(db, actor, { baseId = null } = {}) {
   exigir(actor, M, 'ver');
@@ -188,5 +211,6 @@ export async function estado(db, actor, { baseId = null } = {}) {
   const base = json(b.contenido);
   out.base = { id: Number(b.id), periodoActual: base.periodoActual, tasas: base.tasas, precios: base.precios, resumen: bases.find(x => x.id === Number(b.id))?.resumen };
   out.resultado = calcular(Number(b.id), base, entradas);
+  if (veDetalleSensible(actor, M)) out.prestacion = await prestacionPresupuesto(db, out.resultado.anioObjetivo).catch(() => null);
   return out;
 }
