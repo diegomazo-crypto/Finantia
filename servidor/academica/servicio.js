@@ -20,7 +20,7 @@ import { falla, DATOS_INVALIDOS, NO_ENCONTRADO } from '../errores.js';
 import { leerXlsx, recorrerXlsx, nombresHojas, esZip } from '../presupuesto/xlsx.js';
 import { leerCsv } from '../presupuesto/nomina.js';
 import { DEFAULTS } from '../../motor/parametros.js';
-import { construirBase, aObjetos, planeacionAcademica, resumenPorPeriodo, SUPUESTOS_ACADEMICOS, PARAMETROS_ASIGNACION, JORNADAS, explicarCostos, supuestosMedidos, TRAMOS_FUERA, SUBNIVELES, TIPOS_POSGRADO, SUPUESTOS_POSGRADO } from '../../motor/academica/index.js';
+import { construirBase, aObjetos, planeacionAcademica, resumenPorPeriodo, SUPUESTOS_ACADEMICOS, PARAMETROS_ASIGNACION, JORNADAS, explicarCostos, supuestosMedidos, TRAMOS_FUERA, SUBNIVELES, TIPOS_POSGRADO, SUPUESTOS_POSGRADO, CALENDARIO_PREGRADO } from '../../motor/academica/index.js';
 
 const M = 'ACADEMICA';
 export const TAMANO_MAXIMO = 60 * 1024 * 1024;
@@ -33,7 +33,7 @@ const norm = x => String(x ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLow
 const nombreArchivo = n => String(n || '').normalize('NFC').replace(/[\\/\x00-\x1f"<>|:*?]/g, '_').trim().slice(0, 180) || 'archivo';
 
 /** Supuestos económicos por defecto: precio e IPC del escenario Moderado del presupuesto. */
-export const SUPUESTOS_POR_DEFECTO = { ...SUPUESTOS_ACADEMICOS, price: DEFAULTS.Moderado.price, ipc: DEFAULTS.Moderado.ipc, posgrado: SUPUESTOS_POSGRADO };
+export const SUPUESTOS_POR_DEFECTO = { ...SUPUESTOS_ACADEMICOS, price: DEFAULTS.Moderado.price, ipc: DEFAULTS.Moderado.ipc, posgrado: SUPUESTOS_POSGRADO, calendario: CALENDARIO_PREGRADO };
 
 async function filasDe(nombre, bytes, op = {}) {
   if (/\.xlsx$/i.test(nombre) || esZip(bytes)) return leerXlsx(bytes, (d, max) => inflateRawSync(d, { maxOutputLength: max }), op);
@@ -141,6 +141,7 @@ export async function subirPlanta(db, actor, { nombre, contenido }) {
   return { filas: planta.length };
 }
 
+const FECHA = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
 function validarSupuestos(s) {
   const tasa = x => typeof x === 'number' && x >= 0 && x <= 1;
   for (const c of ['desercion', 'perdida', 'tope', 'minimo']) if (s[c] != null) for (const j of Object.keys(s[c])) {
@@ -163,11 +164,21 @@ function validarSupuestos(s) {
     for (const c of ['continuan', 'nuevas']) if (P[c] != null) {
       if (!Array.isArray(P[c]) || P[c].length > 20) falla(DATOS_INVALIDOS, `Cohortes inválidas en ${c}`);
       for (const q of P[c]) {
-        if (!q || !TIPOS_POSGRADO.includes(q.tipo) || !ent(q.bloques, 6)) falla(DATOS_INVALIDOS, `Cohorte inválida en ${c}`);
+        const okB = Array.isArray(q?.bloques) ? q.bloques.length <= 6 && q.bloques.every(x => x && FECHA.test(String(x.fecha)) && typeof x.nombre === 'string' && x.nombre.length <= 40) : ent(q?.bloques, 6);
+        if (!q || !TIPOS_POSGRADO.includes(q.tipo) || !okB) falla(DATOS_INVALIDOS, `Cohorte inválida en ${c}`);
+        if (q.inicio != null && q.inicio !== '' && !FECHA.test(String(q.inicio))) falla(DATOS_INVALIDOS, 'Fecha de inicio inválida');
+        if (q.nombre != null && !(typeof q.nombre === 'string' && q.nombre.length <= 80)) falla(DATOS_INVALIDOS, `Cohorte inválida en ${c}`);
         if (c === 'continuan' && !/^\d{4}$/.test(String(q.ingreso))) falla(DATOS_INVALIDOS, 'Año de ingreso inválido');
         if (c === 'nuevas' && !(ent(q.metas, 10000) && ent(q.nucleos, 40) && typeof q.nombre === 'string' && q.nombre.length <= 80)) falla(DATOS_INVALIDOS, 'Cohorte nueva inválida');
       }
     }
+  }
+  if (s.calendario != null) {
+    const C = s.calendario;
+    if (typeof C !== 'object' || Array.isArray(C) || !Array.isArray(C.periodos) || C.periodos.length > 10) falla(DATOS_INVALIDOS, 'Calendario inválido');
+    for (const k of Object.keys(C)) if (!['resolucion', 'periodos'].includes(k)) falla(DATOS_INVALIDOS, `Calendario: campo desconocido ${k}`);
+    if (C.resolucion != null && !(typeof C.resolucion === 'string' && C.resolucion.length <= 120)) falla(DATOS_INVALIDOS, 'Calendario inválido');
+    for (const q of C.periodos) if (!q || !/^\d{4}-\d$/.test(String(q.periodo)) || !FECHA.test(String(q.inicio)) || !FECHA.test(String(q.fin)) || q.fin < q.inicio) falla(DATOS_INVALIDOS, 'Fechas de periodo inválidas en el calendario');
   }
   if (s.regresoPorTiempo != null) {
     if (typeof s.regresoPorTiempo !== 'object' || Array.isArray(s.regresoPorTiempo)) falla(DATOS_INVALIDOS, 'Regreso por tiempo inválido');

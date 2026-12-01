@@ -1,9 +1,10 @@
 /**
  * Especializaciones, MBA y maestrías: proyección por cohortes del año objetivo con el calendario académico
- * (Resolución 016 de 2026 del Consejo Académico para 2027).
+ * (Resolución 016 de 2026 del Consejo Académico para 2027), cargado con fechas y editable.
  *
  * Posgrado se matricula y factura por bloques (especialización: bloque gerencial y bloque específico; MBA y
- * maestrías: bloques 1 a 4). El ingreso del año = estudiantes de cada cohorte × bloques que se liquidan en el año
+ * maestrías: bloques 1 a 4). Cada cohorte trae la fecha de liquidación de cada bloque; los bloques del año objetivo
+ * son los que se liquidan en ese año. El ingreso del año = estudiantes de cada cohorte × bloques del año
  * × valor de un bloque (promedio de las matrículas del año base por tipo y unidad) × (1 + incremento de precio);
  * descuento = el % de ese mismo promedio. Entre un bloque y el siguiente se pierde la deserción por bloque.
  *  - Cohortes que continúan (año de ingreso a la vista en la historia): los bloques del calendario para su tipo y año.
@@ -12,20 +13,31 @@
  * Grupos (docencia del año): núcleos que se dictan en el año. Continúan: mín(faltan − bloque en curso, máximo por año);
  * nuevas: los núcleos de la cohorte en el año. Grupos = núcleos × techo(estudiantes ÷ tope), si hay el mínimo.
  */
+const b = (nombre, fecha) => ({ nombre, fecha });
+export const CALENDARIO_PREGRADO = {
+  resolucion: 'Resolución 016 de 2026 del Consejo Académico',
+  periodos: [
+    { periodo: '2027-1', inicio: '2027-01-26', fin: '2027-03-21' },
+    { periodo: '2027-2', inicio: '2027-04-05', fin: '2027-05-30' },
+    { periodo: '2027-3', inicio: '2027-06-08', fin: '2027-08-01' },
+    { periodo: '2027-4', inicio: '2027-08-09', fin: '2027-10-03' },
+    { periodo: '2027-5', inicio: '2027-10-11', fin: '2027-12-05' }
+  ]
+};
 export const SUPUESTOS_POSGRADO = {
-  /* bloques que se liquidan en el año objetivo según el año de ingreso de la cohorte (las demás: 0) */
+  /* fechas de liquidación de cada bloque (Res. 016 de 2026); cuentan las que caen en el año objetivo */
   continuan: [
-    { tipo: 'ESPECIALIZACION', ingreso: '2026', bloques: 0, nota: 'Bloque específico 2026-2 liquidado en nov-2026' },
-    { tipo: 'MBA', ingreso: '2025', bloques: 0, nota: 'Bloque 4 en dic-2026' },
-    { tipo: 'MBA', ingreso: '2026', bloques: 2, nota: 'Bloques 2 (feb) y 3 (jul)' },
-    { tipo: 'MAESTRIA', ingreso: '2026', bloques: 2, nota: 'Bloques 3 (abr) y 4 (ago)' }
+    { tipo: 'ESPECIALIZACION', ingreso: '2026', nombre: 'Especialización 2026-2', inicio: '', bloques: [b('Específico', '2026-11-13')] },
+    { tipo: 'MBA', ingreso: '2025', nombre: 'MBA 2025-1', inicio: '2025-08-04', bloques: [b('Bloque 4', '2026-11-30')] },
+    { tipo: 'MBA', ingreso: '2026', nombre: 'MBA 2026-1', inicio: '2026-08-10', bloques: [b('Bloque 2', '2027-02-15'), b('Bloque 3', '2027-07-12'), b('Bloque 4', '2028-02-07')] },
+    { tipo: 'MAESTRIA', ingreso: '2026', nombre: 'Maestrías 2026-1', inicio: '2026-08-03', bloques: [b('Bloque 2', '2026-10-12'), b('Bloque 3', '2027-04-05'), b('Bloque 4', '2027-08-02')] }
   ],
   nuevas: [
-    { tipo: 'ESPECIALIZACION', nombre: 'Especialización 2027-1', metas: 264, bloques: 2, nucleos: 9, nota: 'Gerencial feb, específico jun' },
-    { tipo: 'ESPECIALIZACION', nombre: 'Especialización 2027-2', metas: 201, bloques: 2, nucleos: 6, nota: 'Gerencial jul, específico dic' },
-    { tipo: 'MAESTRIA', nombre: 'Maestrías 2027-1', metas: 48, bloques: 3, nucleos: 12, nota: 'Bloques 1 (feb), 2 (may) y 3 (ago)' },
-    { tipo: 'MBA', nombre: 'MBA 2027-1', metas: 9, bloques: 1, nucleos: 4, nota: 'Bloque 1 (ago)' },
-    { tipo: 'MBA', nombre: 'MBA 2027-1 homologación', metas: 0, bloques: 2, nucleos: 8, nota: 'Bloques 1 (ago) y 2 (nov)' }
+    { tipo: 'ESPECIALIZACION', nombre: 'Especialización 2027-1', inicio: '2027-02-22', metas: 264, nucleos: 9, bloques: [b('Gerencial', '2027-02-15'), b('Específico', '2027-06-25')] },
+    { tipo: 'ESPECIALIZACION', nombre: 'Especialización 2027-2', inicio: '2027-07-19', metas: 201, nucleos: 6, bloques: [b('Gerencial', '2027-07-13'), b('Específico', '2027-12-10')] },
+    { tipo: 'MAESTRIA', nombre: 'Maestrías 2027-1', inicio: '2027-03-01', metas: 48, nucleos: 12, bloques: [b('Bloque 1', '2027-02-19'), b('Bloque 2', '2027-05-17'), b('Bloque 3', '2027-08-23'), b('Bloque 4', '2028-02-28')] },
+    { tipo: 'MBA', nombre: 'MBA 2027-1', inicio: '2027-08-09', metas: 9, nucleos: 4, bloques: [b('Bloque 1', '2027-08-01'), b('Bloque 2', '2028-02-21'), b('Bloque 3', '2028-07-24'), b('Bloque 4', '2029-02-12')] },
+    { tipo: 'MBA', nombre: 'MBA 2027-1 homologación', inicio: '2027-08-09', metas: 0, nucleos: 8, bloques: [b('Bloque 1', '2027-08-01'), b('Bloque 2', '2027-11-16'), b('Bloque 3', '2028-02-01')] }
   ],
   desercionBloque: { ESPECIALIZACION: 0.05, MBA: 0.03, MAESTRIA: 0.03 },
   enCurso: { ESPECIALIZACION: 3, MBA: 4, MAESTRIA: 4 },
@@ -34,6 +46,8 @@ export const SUPUESTOS_POSGRADO = {
   tope: 40,
   minimo: 8
 };
+/** Bloques de una cohorte que se liquidan en el año (lista con fechas; un número se toma tal cual). */
+export const bloquesEnAnio = (q, anio) => (Array.isArray(q?.bloques) ? q.bloques.filter(x => String(x?.fecha || '').startsWith(`${anio}-`)).length : Number(q?.bloques) || 0);
 export const SUBNIVELES = ['ESPECIALIZACION', 'MAESTRIA'];
 export const TIPOS_POSGRADO = ['ESPECIALIZACION', 'MBA', 'MAESTRIA'];
 const subDeTipo = t => (t === 'ESPECIALIZACION' ? 'ESPECIALIZACION' : 'MAESTRIA');
@@ -57,7 +71,7 @@ export function proyectarPosgrado(pos, sup = {}, { price = 0, nombresProg = {} }
   const S = supuestosPosgrado(sup), filas = {};
   const fila = (tipo, prog, unidad, modalidad, cohorte) => (filas[[tipo, prog, unidad, modalidad, cohorte].join('|')] ||= { sub: subDeTipo(tipo), tipo, prog, unidad, modalidad, cohorte, estudiantes: 0, bloques: 0, estNucleo: 0 });
   const est = (pos?.estudiantes || []).map(e => ({ ...e, tipo: e.tipo || e.sub }));
-  const cal = {}; for (const c of S.continuan) cal[`${c.tipo}|${c.ingreso}`] = c.bloques;
+  const anio = Number(pos?.anio || 0) + 1, cal = {}; for (const c of S.continuan) cal[`${c.tipo}|${c.ingreso}`] = (cal[`${c.tipo}|${c.ingreso}`] || 0) + bloquesEnAnio(c, anio);
   for (const e of est) {
     const d = S.desercionBloque[e.tipo] ?? 0, q = e.estado === 'MATRICULADO' ? 1 : S.recuperacion;
     const b = cal[`${e.tipo}|${e.ingreso}`] ?? 0;
@@ -74,7 +88,7 @@ export function proyectarPosgrado(pos, sup = {}, { price = 0, nombresProg = {} }
     const tot = Object.values(mix).reduce((a, b) => a + b, 0); if (!tot) continue;
     for (const [k, n0] of Object.entries(mix)) {
       const [prog, unidad, modalidad] = k.split('|'), n = c.metas * n0 / tot, f = fila(c.tipo, Number(prog), unidad, modalidad, c.nombre);
-      f.estudiantes += n; f.bloques += n * bloquesEf(c.bloques, S.desercionBloque[c.tipo] ?? 0); f.estNucleo += n * c.nucleos;
+      f.estudiantes += n; f.bloques += n * bloquesEf(bloquesEnAnio(c, anio), S.desercionBloque[c.tipo] ?? 0); f.estNucleo += n * c.nucleos;
     }
   }
   const porSubnivel = {}, porTipo = {}, porUnidad = {}, out = [];
@@ -92,5 +106,5 @@ export function proyectarPosgrado(pos, sup = {}, { price = 0, nombresProg = {} }
     out.push(f);
   }
   out.sort((a, b) => a.sub.localeCompare(b.sub) || b.neto - a.neto);
-  return { filas: out, porSubnivel, porTipo, porUnidad, supuestos: S, anioBase: pos?.anio || null };
+  return { filas: out, porSubnivel, porTipo, porUnidad, supuestos: S, anioBase: pos?.anio || null, anioObjetivo: anio || null };
 }

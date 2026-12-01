@@ -15,7 +15,7 @@ import { inflateRawSync, createInflateRaw } from 'node:zlib';
 import { Readable } from 'node:stream';
 import { leerXlsx, recorrerXlsx } from '../servidor/presupuesto/xlsx.js';
 import { libroXlsx } from '../web/xlsx.js';
-import { construirBase, periodoNota, periodoDeFecha, tramoFuera, proyectarPosgrado, jornadaGrupo, jornadaEstudiante, tasasDesdeHistoria, supuestosMedidos, SUPUESTOS_ACADEMICOS, proyectar, asignar, tiemposCompletos, ingresoPregrado, planeacionAcademica, generador } from '../motor/academica/index.js';
+import { construirBase, periodoNota, periodoDeFecha, tramoFuera, proyectarPosgrado, bloquesEnAnio, SUPUESTOS_POSGRADO, CALENDARIO_PREGRADO, jornadaGrupo, jornadaEstudiante, tasasDesdeHistoria, supuestosMedidos, SUPUESTOS_ACADEMICOS, proyectar, asignar, tiemposCompletos, ingresoPregrado, planeacionAcademica, generador } from '../motor/academica/index.js';
 
 /* ---------- datos inventados: dos carreras de 10 núcleos con 3 comunes ---------- */
 const COMUNES = ['MATEMATICAS', 'ETICA', 'INGLES'];
@@ -240,6 +240,17 @@ describe('Especializaciones y maestrías', () => {
     assert.equal(c.bruto, 0); assert.equal(c.grupos, 3, 'siguen en clase: 3 núcleos'); assert.equal(c.programa, 'ESPECIALIZACION DE PRUEBA');
     assert.ok(R.porUnidad['MAESTRIA|Barranquilla'].neto > 0);
   });
+  test('calendario con fechas: solo cuentan los bloques que se liquidan en el año objetivo', () => {
+    const q = { tipo: 'MBA', bloques: [{ nombre: 'B1', fecha: '2026-11-30' }, { nombre: 'B2', fecha: '2027-02-15' }, { nombre: 'B3', fecha: '2027-07-12' }, { nombre: 'B4', fecha: '2028-02-07' }] };
+    assert.equal(bloquesEnAnio(q, 2027), 2); assert.equal(bloquesEnAnio(q, 2028), 1); assert.equal(bloquesEnAnio({ bloques: 3 }, 2027), 3);
+    const D = SUPUESTOS_POSGRADO, n = c => bloquesEnAnio(c, 2027);
+    assert.deepEqual(D.continuan.map(n), [0, 0, 2, 2], 'Res. 016: especialización 2026 y MBA 2025 ya liquidaron; MBA y maestrías 2026 liquidan 2 bloques en 2027');
+    assert.deepEqual(D.nuevas.map(n), [2, 2, 3, 1, 2]);
+    assert.equal(CALENDARIO_PREGRADO.periodos.length, 5);
+    const S = { nuevas: [{ tipo: 'ESPECIALIZACION', nombre: 'E 2027-1', metas: 10, nucleos: 9, bloques: [{ nombre: 'Gerencial', fecha: '2027-02-15' }, { nombre: 'Específico', fecha: '2028-01-20' }] }], desercionBloque: { ESPECIALIZACION: 0 } };
+    const R = proyectarPosgrado(B.posgrado, S, {});
+    assert.equal(R.anioObjetivo, 2027); assert.equal(R.porTipo.ESPECIALIZACION.bloques, 10, 'el específico pasa a 2028');
+  });
 });
 
 describe('Servicio de planeación académica', () => {
@@ -283,8 +294,10 @@ describe('Servicio de planeación académica', () => {
     await assert.rejects(AC.guardarEntrada(db, su, 'supuestos', { valorFacturado: { Barranquilla: 5 } }), /facturado/);
     await assert.rejects(AC.guardarEntrada(db, su, 'supuestos', { regresoPorTiempo: { 1: 0.3 } }), /tramo/);
     await assert.rejects(AC.guardarEntrada(db, su, 'supuestos', { posgrado: { nuevas: [{ tipo: 'DOCTORADO', bloques: 1 }] } }), /Cohorte/);
+    await assert.rejects(AC.guardarEntrada(db, su, 'supuestos', { posgrado: { nuevas: [{ tipo: 'MBA', nombre: 'x', metas: 1, nucleos: 1, bloques: [{ nombre: 'B1', fecha: '2027-13-01' }] }] } }), /Cohorte/);
+    await assert.rejects(AC.guardarEntrada(db, su, 'supuestos', { calendario: { periodos: [{ periodo: '2027-1', inicio: '2027-03-21', fin: '2027-01-26' }] } }), /calendario/);
     await assert.rejects(AC.guardarEntrada(db, vis, 'supuestos', {}), e => e.codigo === 'NO_AUTORIZADO');
-    await AC.guardarEntrada(db, su, 'supuestos', SUP);
+    await AC.guardarEntrada(db, su, 'supuestos', { ...SUP, posgrado: SUPUESTOS_POSGRADO, calendario: CALENDARIO_PREGRADO });
     await AC.guardarEntrada(db, su, 'asignacion', { tradicional: { grupos_por_TC_anio: 6 } });
     const e = await AC.estado(db, vis);
     assert.equal(e.entradas.planta.length, 2);

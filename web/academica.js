@@ -240,6 +240,7 @@ function vSupuestos(c, d, mod) {
   const edita = mod?.editar, S = { ...d.porDefecto.supuestos, ...d.entradas.supuestos }, A0 = d.porDefecto.asignacion, Ae = d.entradas.asignacion;
   const T = d.base?.tasas?.por || {}, H = d.base?.tasas?.metodo === 'historia';
   const inp = (id, v, paso = '0.1') => `<input class="inp-num" type="number" step="${paso}" id="${id}" value="${v}" ${edita ? '' : 'disabled'}>`;
+  const inpF = (id, v) => `<input class="inp-fecha" type="date" id="${id}" value="${esc(v || '')}" ${edita ? '' : 'disabled'}>`;
   const pct = v => Math.round(v * 1000) / 10;
   const fte = {}; for (const p of d.entradas.planta) fte[p.sede] = (fte[p.sede] || 0) + ((+p.continuan || 0) + (+p.nuevos || 0)) * (+p.dedicacion || 0);
   c.innerHTML = `
@@ -270,14 +271,23 @@ function vSupuestos(c, d, mod) {
       <h3>Regreso de la reserva según el tiempo por fuera</h3>
       ${(() => { const RM = d.base?.tasas?.regresoPorTiempo || {}, RS = S.regresoPorTiempo || {}; return tabla(['Periodos por fuera', 'Regreso por periodo %', 'Medido', 'Casos'], TRAMOS.map((t, i) => fila([t, inp(`rt-${i}`, RS[t] != null ? pct(RS[t]) : ''), RM[t] ? P(RM[t].regreso) : '—', RM[t] ? n0(RM[t].observaciones) : '—']))); })()}
       <p class="nota">Con estas tasas el regreso es escalonado: cada periodo, quien está en reserva vuelve con la tasa del tiempo que lleva por fuera; si no vuelve, sigue en reserva y lo intenta el periodo siguiente. Los que ya están en reserva siguen así en el periodo en curso. Vacío: se usa la recuperación de una sola vez.</p>
-      <h3>Especializaciones, MBA y maestrías: cohortes y bloques del año</h3>
+      <h3>Calendario académico</h3>
+      ${(() => { const CD = d.porDefecto.supuestos.calendario, CA = S.calendario || CD;
+        return `<p class="nota">Cargado con la ${esc(CA.resolucion || CD.resolucion)}. Las fechas son editables: si el Consejo Académico expide otra resolución, actualícelas aquí y guarde.</p>`
+          + tabla(['Periodo de pregrado (8 semanas)', 'Inicio de clases', 'Fin'], CA.periodos.map((q, i) => fila([esc(q.periodo), inpF(`cp-${i}-a`, q.inicio), inpF(`cp-${i}-b`, q.fin)]))); })()}
+      <p class="nota">Pregrado: la proyección usa cinco periodos de 8 semanas por año; las fechas son de referencia y coinciden con los cinco periodos del calendario.</p>
+      <h3>Especializaciones, MBA y maestrías: cohortes y bloques</h3>
       ${(() => { const D = d.porDefecto.supuestos.posgrado, G = { ...D, ...(S.posgrado || {}) }, C = G.continuan || D.continuan, Nw = G.nuevas || D.nuevas;
         const g = (k, t) => ({ ...D[k], ...(G[k] || {}) })[t];
-        return tabla(['Cohortes que continúan', 'Año de ingreso', 'Bloques que se liquidan en el año', 'Calendario'], C.map((q, i) => fila([TIPO_N[q.tipo], esc(q.ingreso), inp(`pc-${i}`, q.bloques, '1'), esc(q.nota || '')])))
-          + tabla(['Cohortes nuevas', 'Meta de nuevos', 'Bloques en el año', 'Núcleos en el año', 'Calendario'], Nw.map((q, i) => fila([esc(q.nombre), inp(`pn-${i}-m`, q.metas, '1'), inp(`pn-${i}-b`, q.bloques, '1'), inp(`pn-${i}-n`, q.nucleos, '1'), esc(q.nota || '')])))
+        const AO = d.base?.periodoActual ? Number(d.base.periodoActual.slice(0, 4)) + 1 : 2027;
+        const enA = q => (Array.isArray(q.bloques) ? q.bloques.filter(x => String(x.fecha || '').startsWith(AO + '-')).length : +q.bloques || 0);
+        const celdas = (q, pre) => [0, 1, 2, 3].map(j => { const x = Array.isArray(q.bloques) ? q.bloques[j] : null; return x ? `<small>${esc(x.nombre)}</small><br>${inpF(`${pre}-f${j}`, x.fecha)}` : '—'; });
+        const nom = q => esc(q.nombre || `${TIPO_N[q.tipo]} ${q.ingreso || ''}`);
+        return tabla(['Cohortes que continúan', 'Inicio de clases', 'Liquidación 1', 'Liquidación 2', 'Liquidación 3', 'Liquidación 4', `Bloques ${AO}`], C.map((q, i) => fila([nom(q), inpF(`pc-${i}-i`, q.inicio), ...celdas(q, `pc-${i}`), String(enA(q))])))
+          + tabla(['Cohortes nuevas', 'Meta de nuevos', `Núcleos en ${AO}`, 'Inicio de clases', 'Liquidación 1', 'Liquidación 2', 'Liquidación 3', 'Liquidación 4', `Bloques ${AO}`], Nw.map((q, i) => fila([nom(q), inp(`pn-${i}-m`, q.metas, '1'), inp(`pn-${i}-n`, q.nucleos, '1'), inpF(`pn-${i}-i`, q.inicio), ...celdas(q, `pn-${i}`), String(enA(q))])))
           + tabla(['Tipo', 'Deserción entre bloques %', 'Núcleos del bloque en curso', 'Máximo de núcleos por año'], TIPOS.map(t => fila([TIPO_N[t], inp(`pd-${t}`, pct(g('desercionBloque', t))), inp(`pe-${t}`, g('enCurso', t), '1'), inp(`px-${t}`, g('maxAnio', t), '1')])))
           + `<div class="formfila"><label class="campo">Posgrado: regreso de la reserva %${inp('pg-rec', pct(G.recuperacion))}</label><label class="campo">Posgrado: tope de grupo${inp('pg-tope', G.tope, '1')}</label><label class="campo">Posgrado: mínimo para abrir${inp('pg-min', G.minimo, '1')}</label></div>`; })()}
-      <p class="nota">Calendario académico 2027 (Resolución 016 de 2026 del Consejo Académico). El ingreso se cuenta cuando se liquida cada bloque. Metas por defecto: especializaciones 465 (presupuesto, en dos cohortes); maestrías y MBA 57 repartidos con la mezcla de 2026 (por confirmar).</p>
+      <p class="nota">Fechas de liquidación de cada bloque según el calendario académico (fecha límite de pago o cierre de la ventana de liquidación). El ingreso de un bloque cuenta en el año en que se liquida; «Bloques en el año» se recalcula al guardar. Metas por defecto: especializaciones 465 (presupuesto, en dos cohortes); maestrías y MBA 57 repartidos con la mezcla de 2026 (por confirmar).</p>
       <h3>Valor de matrícula: calibración con la facturación</h3>
       ${tabla(['Unidad', 'Bruto por matrícula en el historial', 'Bruto facturado por matrícula (opcional)', 'Ajuste'], ['Sabaneta', 'Barranquilla'].map(u => { const h = d.base?.precios?.valores?.[u]?.bruto, f = S.valorFacturado?.[u]; return fila([u, h ? pesos(h) : '—', inp(`vf-${u}`, f ?? '', '1000'), h && f ? P(f / h - 1) : 'sin ajuste']); }))}
       <p class="nota">Si se escribe el bruto facturado por matrícula (estudiante-periodo) del año base, todos los valores de esa unidad se ajustan en esa proporción; el % de descuento no cambia. Vacío: se usa el historial.</p>
@@ -319,10 +329,12 @@ function vSupuestos(c, d, mod) {
     tope: Object.fromEntries(JOR.map(j => [j, num(`tope-${j}`)])), minimo: Object.fromEntries(JOR.map(j => [j, num(`min-${j}`)])),
     pausa: num('ac-pausa') / 100, recuperacion: num('ac-recup') / 100, ventana: num('ac-ventana'), replicas: num('ac-replicas'), price: num('ac-price') / 100, ipc: num('ac-ipc') / 100,
     metas: Object.fromEntries(['Sabaneta', 'Barranquilla'].map(u => [u, [0, 1, 2, 3, 4].map(i => num(`meta-${u}-${i}`))])),
+    calendario: (() => { const CD = d.porDefecto.supuestos.calendario, CA = S.calendario || CD; return { resolucion: CA.resolucion || CD.resolucion, periodos: CA.periodos.map((q, i) => ({ periodo: q.periodo, inicio: $(`#cp-${i}-a`).value, fin: $(`#cp-${i}-b`).value })) }; })(),
     posgrado: (() => { const D = d.porDefecto.supuestos.posgrado, G = { ...D, ...(S.posgrado || {}) };
+      const fechas = (q, pre) => (Array.isArray(q.bloques) ? q.bloques.map((x, j) => ({ nombre: x.nombre, fecha: $(`#${pre}-f${j}`).value })).filter(x => x.fecha) : q.bloques);
       return { recuperacion: num('pg-rec') / 100, tope: num('pg-tope'), minimo: num('pg-min'),
-        continuan: (G.continuan || D.continuan).map((q, i) => ({ ...q, bloques: num(`pc-${i}`) })),
-        nuevas: (G.nuevas || D.nuevas).map((q, i) => ({ ...q, metas: num(`pn-${i}-m`), bloques: num(`pn-${i}-b`), nucleos: num(`pn-${i}-n`) })),
+        continuan: (G.continuan || D.continuan).map((q, i) => ({ ...q, inicio: $(`#pc-${i}-i`).value, bloques: fechas(q, `pc-${i}`) })),
+        nuevas: (G.nuevas || D.nuevas).map((q, i) => ({ ...q, inicio: $(`#pn-${i}-i`).value, metas: num(`pn-${i}-m`), nucleos: num(`pn-${i}-n`), bloques: fechas(q, `pn-${i}`) })),
         desercionBloque: Object.fromEntries(TIPOS.map(t => [t, num(`pd-${t}`) / 100])), enCurso: Object.fromEntries(TIPOS.map(t => [t, num(`pe-${t}`)])), maxAnio: Object.fromEntries(TIPOS.map(t => [t, num(`px-${t}`)])) }; })(),
     regresoPorTiempo: TRAMOS.every((t, i) => $(`#rt-${i}`).value.trim()) ? Object.fromEntries(TRAMOS.map((t, i) => [t, num(`rt-${i}`) / 100])) : null,
     valorFacturado: Object.fromEntries(['Sabaneta', 'Barranquilla'].map(u => [u, $(`#vf-${u}`).value.trim() ? num(`vf-${u}`) : null]))
