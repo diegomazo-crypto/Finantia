@@ -20,7 +20,7 @@ import { falla, DATOS_INVALIDOS, NO_ENCONTRADO } from '../errores.js';
 import { leerXlsx, recorrerXlsx, nombresHojas, esZip } from '../presupuesto/xlsx.js';
 import { leerCsv } from '../presupuesto/nomina.js';
 import { DEFAULTS } from '../../motor/parametros.js';
-import { construirBase, aObjetos, planeacionAcademica, resumenPorPeriodo, SUPUESTOS_ACADEMICOS, PARAMETROS_ASIGNACION, JORNADAS, explicarCostos, supuestosMedidos, TRAMOS_FUERA, SUBNIVELES, SUPUESTOS_POSGRADO } from '../../motor/academica/index.js';
+import { construirBase, aObjetos, planeacionAcademica, resumenPorPeriodo, SUPUESTOS_ACADEMICOS, PARAMETROS_ASIGNACION, JORNADAS, explicarCostos, supuestosMedidos, TRAMOS_FUERA, SUBNIVELES, TIPOS_POSGRADO, SUPUESTOS_POSGRADO } from '../../motor/academica/index.js';
 
 const M = 'ACADEMICA';
 export const TAMANO_MAXIMO = 60 * 1024 * 1024;
@@ -151,17 +151,22 @@ function validarSupuestos(s) {
   for (const c of ['pausa', 'recuperacion']) if (s[c] != null && !tasa(s[c])) falla(DATOS_INVALIDOS, `Valor inválido en ${c}`);
   for (const c of ['price', 'ipc', 'crecimiento']) if (s[c] != null && !(typeof s[c] === 'number' && s[c] > -0.5 && s[c] < 1)) falla(DATOS_INVALIDOS, `Valor inválido en ${c}`);
   if (s.posgrado != null) {
-    const P = s.posgrado;
+    const P = s.posgrado, ent = (x, max) => typeof x === 'number' && x >= 0 && x <= max;
     if (typeof P !== 'object' || Array.isArray(P)) falla(DATOS_INVALIDOS, 'Supuestos de posgrado inválidos');
-    for (const k of Object.keys(P)) if (![...SUBNIVELES, 'recuperacion', 'tope', 'minimo'].includes(k)) falla(DATOS_INVALIDOS, `Supuesto de posgrado desconocido: ${k}`);
+    for (const k of Object.keys(P)) if (!Object.keys(SUPUESTOS_POSGRADO).includes(k)) falla(DATOS_INVALIDOS, `Supuesto de posgrado desconocido: ${k}`);
     if (P.recuperacion != null && !tasa(P.recuperacion)) falla(DATOS_INVALIDOS, 'Valor inválido en recuperación de posgrado');
     for (const c of ['tope', 'minimo']) if (P[c] != null && !(Number.isInteger(P[c]) && P[c] >= 1 && P[c] <= 500)) falla(DATOS_INVALIDOS, `Valor inválido en ${c} de posgrado`);
-    const ent = (x, max) => typeof x === 'number' && x >= 0 && x <= max;
-    for (const sub of SUBNIVELES) if (P[sub] != null) {
-      const q = P[sub];
-      for (const c of ['metas', 'nucleosNuevos']) if (q[c] != null && !(Array.isArray(q[c]) && q[c].length >= 1 && q[c].length <= 4 && q[c].every(x => ent(x, c === 'metas' ? 10000 : 40)))) falla(DATOS_INVALIDOS, `Valor inválido en ${c} de ${sub}`);
-      for (const c of ['enCurso', 'maxAnio']) if (q[c] != null && !ent(q[c], 40)) falla(DATOS_INVALIDOS, `Valor inválido en ${c} de ${sub}`);
-      if (q.desercion != null && !tasa(q.desercion)) falla(DATOS_INVALIDOS, `Valor inválido en deserción de ${sub}`);
+    for (const c of ['desercionBloque', 'enCurso', 'maxAnio']) if (P[c] != null) for (const [t, x] of Object.entries(P[c])) {
+      if (!TIPOS_POSGRADO.includes(t)) falla(DATOS_INVALIDOS, `Tipo de posgrado desconocido: ${t}`);
+      if (c === 'desercionBloque' ? !tasa(x) : !ent(x, 40)) falla(DATOS_INVALIDOS, `Valor inválido en ${c} ${t}`);
+    }
+    for (const c of ['continuan', 'nuevas']) if (P[c] != null) {
+      if (!Array.isArray(P[c]) || P[c].length > 20) falla(DATOS_INVALIDOS, `Cohortes inválidas en ${c}`);
+      for (const q of P[c]) {
+        if (!q || !TIPOS_POSGRADO.includes(q.tipo) || !ent(q.bloques, 6)) falla(DATOS_INVALIDOS, `Cohorte inválida en ${c}`);
+        if (c === 'continuan' && !/^\d{4}$/.test(String(q.ingreso))) falla(DATOS_INVALIDOS, 'Año de ingreso inválido');
+        if (c === 'nuevas' && !(ent(q.metas, 10000) && ent(q.nucleos, 40) && typeof q.nombre === 'string' && q.nombre.length <= 80)) falla(DATOS_INVALIDOS, 'Cohorte nueva inválida');
+      }
     }
   }
   if (s.regresoPorTiempo != null) {

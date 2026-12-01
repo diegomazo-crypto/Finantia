@@ -226,15 +226,18 @@ describe('Especializaciones y maestrías', () => {
     assert.ok(Math.abs(B.posgrado.precios.valores.ESPECIALIZACION.bruto - 21 * 12000000 / 62) < 1e-6, 'incluye la matrícula del retirado'); assert.equal(B.posgrado.precios.valores.MAESTRIA.neto, 2250000);
     assert.ok(!/70000\d{4}/.test(JSON.stringify(B.posgrado)));
   });
-  test('proyección: continúan + nuevos, grupos e ingreso con precio', () => {
-    const S = { ESPECIALIZACION: { metas: [10, 0], nucleosNuevos: [9, 6], desercion: 0 }, MAESTRIA: { metas: [0, 0], desercion: 0 } };
+  test('proyección: bloques del calendario por cohorte, grupos e ingreso con precio', () => {
+    assert.ok(B.posgrado.estudiantes.every(e => e.ingreso === '2026' && e.tipo === e.sub));
+    const vb = B.posgrado.precios.porBloque;
+    assert.ok(Math.abs(vb.ESPECIALIZACION.bruto - 12000000) < 1e-6 && vb.MAESTRIA.neto === 9000000);
+    const S = { nuevas: [{ tipo: 'ESPECIALIZACION', nombre: 'E 2027-1', metas: 10, bloques: 2, nucleos: 9 }], desercionBloque: { ESPECIALIZACION: 0.1, MAESTRIA: 0 } };
     const R = proyectarPosgrado(B.posgrado, S, { price: 0.1, nombresProg: B.nombresProg });
-    const e = R.porSubnivel.ESPECIALIZACION, m = R.porSubnivel.MAESTRIA;
-    assert.equal(e.estNucleo, 20 * 3 + 10 * 9); assert.equal(m.estNucleo, 10 * 8);
-    const v = B.posgrado.precios.valores.ESPECIALIZACION;
-    assert.ok(Math.abs(e.bruto - 150 * v.bruto * 1.1) < 1e-3); assert.ok(Math.abs(e.neto - 150 * v.neto * 1.1) < 1e-3);
-    const c = R.filas.find(f => f.sub === 'ESPECIALIZACION' && f.cohorte === 'Continúan');
-    assert.equal(c.grupos, 3); assert.equal(c.programa, 'ESPECIALIZACION DE PRUEBA');
+    const e = R.porTipo.ESPECIALIZACION, m = R.porTipo.MAESTRIA;
+    assert.ok(Math.abs(e.bloques - 10 * 1.9) < 1e-9, 'continúan 2026: 0 bloques; nuevos 2 bloques con 10% de deserción entre ellos');
+    assert.equal(m.bloques, 20, 'maestrías 2026: bloques 3 y 4 en el año');
+    assert.ok(Math.abs(e.bruto - 19 * 12000000 * 1.1) < 1e-3); assert.ok(Math.abs(m.neto - 20 * 9000000 * 1.1) < 1e-3);
+    const c = R.filas.find(f => f.sub === 'ESPECIALIZACION' && f.cohorte.startsWith('Continúan'));
+    assert.equal(c.bruto, 0); assert.equal(c.grupos, 3, 'siguen en clase: 3 núcleos'); assert.equal(c.programa, 'ESPECIALIZACION DE PRUEBA');
     assert.ok(R.porUnidad['MAESTRIA|Barranquilla'].neto > 0);
   });
 });
@@ -279,6 +282,7 @@ describe('Servicio de planeación académica', () => {
     await assert.rejects(AC.guardarEntrada(db, su, 'supuestos', { pausa: 2 }), /pausa/);
     await assert.rejects(AC.guardarEntrada(db, su, 'supuestos', { valorFacturado: { Barranquilla: 5 } }), /facturado/);
     await assert.rejects(AC.guardarEntrada(db, su, 'supuestos', { regresoPorTiempo: { 1: 0.3 } }), /tramo/);
+    await assert.rejects(AC.guardarEntrada(db, su, 'supuestos', { posgrado: { nuevas: [{ tipo: 'DOCTORADO', bloques: 1 }] } }), /Cohorte/);
     await assert.rejects(AC.guardarEntrada(db, vis, 'supuestos', {}), e => e.codigo === 'NO_AUTORIZADO');
     await AC.guardarEntrada(db, su, 'supuestos', SUP);
     await AC.guardarEntrada(db, su, 'asignacion', { tradicional: { grupos_por_TC_anio: 6 } });

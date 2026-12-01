@@ -211,22 +211,21 @@ function vIngreso(c, r) {
   activarTips(c);
 }
 
-const SUB_N = { ESPECIALIZACION: 'Especializaciones', MAESTRIA: 'Maestrías' };
+const SUB_N = { ESPECIALIZACION: 'Especializaciones', MAESTRIA: 'Maestrías y MBA' };
+const TIPO_N = { ESPECIALIZACION: 'Especialización', MBA: 'MBA', MAESTRIA: 'Maestrías' }, TIPOS = ['ESPECIALIZACION', 'MBA', 'MAESTRIA'];
 function tarjetaPosgrado(r) {
-  const G = r.posgrado; if (!G || !G.filas.length) return '<div class="tarjeta"><h2>Especializaciones y maestrías</h2><p class="nota">La base cargada no trae estudiantes de posgrado. Vuelva a cargar la historia completa (con NIVEL y SUBNIVEL) para calcularlos.</p></div>';
-  const A = r.anioObjetivo, U = G.porUnidad, subs = Object.keys(SUB_N).filter(k => G.porSubnivel[k]);
-  const S = G.supuestos;
-  return `<div class="tarjeta"><h2>Especializaciones y maestrías ${A}</h2>
-    <div class="kpis">${subs.map(k => `<div class="kpi"><small>Ingreso neto ${SUB_N[k]}</small><b>${M(G.porSubnivel[k].neto)}</b><small>bruto ${M(G.porSubnivel[k].bruto)} · ${n0(G.porSubnivel[k].estNucleo)} núcleos cursados · ${n0(G.porSubnivel[k].grupos)} grupos</small></div>`).join('')}</div>
-    ${barrasH(Object.entries(U).sort(([a], [b]) => a.localeCompare(b)).map(([k, o]) => { const [sub, u] = k.split('|'); return { etiqueta: `${SUB_N[sub]} · ${u}`, texto: M(o.neto), partes: [{ v: o.neto, clase: 'neto', tip: `${SUB_N[sub]} · ${u} · neto ${M(o.neto)} (bruto ${M(o.bruto)})` }, { v: o.descuentos, clase: 'desc', tip: `${SUB_N[sub]} · ${u} · descuentos ${M(o.descuentos)} (${P(o.descuentos / o.bruto)})` }] }; }), { izq: 230 })}
+  const G = r.posgrado; if (!G || !G.filas.length) return '<div class="tarjeta"><h2>Especializaciones, MBA y maestrías</h2><p class="nota">La base cargada no trae estudiantes de posgrado. Vuelva a cargar la historia completa (con NIVEL y SUBNIVEL) para calcularlos.</p></div>';
+  const A = r.anioObjetivo, U = G.porUnidad, T = G.porTipo;
+  const c = {}; for (const f of G.filas) { const o = (c[`${f.tipo}|${f.cohorte}`] ||= { tipo: f.tipo, cohorte: f.cohorte, estudiantes: 0, bloques: 0, estNucleo: 0, grupos: 0, bruto: 0, descuentos: 0, neto: 0 }); for (const k of ['estudiantes', 'bloques', 'estNucleo', 'grupos', 'bruto', 'descuentos', 'neto']) o[k] += f[k]; }
+  return `<div class="tarjeta"><h2>Especializaciones, MBA y maestrías ${A}</h2>
+    <div class="kpis">${TIPOS.filter(k => T[k]).map(k => `<div class="kpi"><small>Ingreso neto ${TIPO_N[k]}</small><b>${M(T[k].neto)}</b><small>${n0(T[k].bloques)} bloques liquidados · bruto ${M(T[k].bruto)} · ${n0(T[k].grupos)} grupos</small></div>`).join('')}</div>
+    ${barrasH(Object.entries(U).sort(([a], [b]) => a.localeCompare(b)).map(([k, o]) => { const [sub, u] = k.split('|'); return { etiqueta: `${SUB_N[sub]} · ${u}`, texto: M(o.neto), partes: [{ v: o.neto, clase: 'neto', tip: `${SUB_N[sub]} · ${u} · neto ${M(o.neto)} (bruto ${M(o.bruto)})` }, { v: o.descuentos, clase: 'desc', tip: `${SUB_N[sub]} · ${u} · descuentos ${M(o.descuentos)} (${P(o.descuentos / o.bruto)})` }] }; }), { izq: 250 })}
     <div class="leyenda"><span><b class="neto"></b>Ingreso neto</span><span><b class="desc"></b>Descuentos</span></div>
-    ${tabla(['Subnivel · cohorte', 'Estudiantes', 'Núcleos cursados', 'Grupos', 'Ingreso bruto', 'Descuento', 'Ingreso neto'], (() => {
-      const c = {}; for (const f of G.filas) { const o = (c[`${f.sub}|${f.cohorte}`] ||= { sub: f.sub, cohorte: f.cohorte, estudiantes: 0, estNucleo: 0, grupos: 0, bruto: 0, descuentos: 0, neto: 0 }); for (const k of ['estudiantes', 'estNucleo', 'grupos', 'bruto', 'descuentos', 'neto']) o[k] += f[k]; }
-      return Object.values(c).filter(o => o.estudiantes >= 0.5).map(o => fila([`${SUB_N[o.sub]} · ${esc(o.cohorte)}`, n0(o.estudiantes), n0(o.estNucleo), n0(o.grupos), M(o.bruto), P(o.descuentos / o.bruto), M(o.neto)]));
-    })())}
-    <p class="nota">Cómo se calcula: la historia de posgrado solo trae notas de ${esc(G.anioBase || '')} (bloques por cohorte), así que es por cohortes. Los que continúan cursan en ${A} lo que les falta, menos el bloque en curso (especialización ${S.ESPECIALIZACION.enCurso}, maestría ${S.MAESTRIA.enCurso} núcleos), con un máximo por año (${S.ESPECIALIZACION.maxAnio} y ${S.MAESTRIA.maxAnio}). Los nuevos: meta por intake × núcleos que cursan en su año de ingreso (especialización ${S.ESPECIALIZACION.nucleosNuevos.join(' y ')}; maestría ${S.MAESTRIA.nucleosNuevos.join(' y ')}). Valor = valor por núcleo de ${esc(G.anioBase || '')} (matrículas ÷ núcleos cursados) × (1 + ${P(r.price)}); descuento el de ese año. El calendario de cohortes está por confirmar: los supuestos se cambian en Supuestos.</p>
+    ${tabla(['Cohorte', 'Estudiantes', 'Bloques liquidados en el año', 'Núcleos dictados', 'Grupos', 'Ingreso bruto', 'Descuento', 'Ingreso neto'],
+      Object.values(c).filter(o => o.estudiantes >= 0.5).map(o => fila([`${TIPO_N[o.tipo]} · ${esc(o.cohorte)}`, n0(o.estudiantes), n0(o.bloques), n0(o.estNucleo), n0(o.grupos), M(o.bruto), o.bruto ? P(o.descuentos / o.bruto) : '—', M(o.neto)])))}
+    <p class="nota">Cómo se calcula, con el calendario académico ${A} (Resolución 016 de 2026): posgrado se liquida por bloques (especialización: gerencial y específico; MBA y maestrías: bloques 1 a 4). Ingreso = estudiantes de cada cohorte × bloques que se liquidan en ${A} × valor promedio de un bloque en ${esc(G.anioBase || '')} por tipo y unidad × (1 + ${P(r.price)}); entre bloques se pierde la deserción por bloque. Una cohorte que continúa con 0 bloques sigue en clase (cuenta en grupos) pero ya pagó. Los grupos cuentan los núcleos que se dictan en el año.</p>
     <details><summary>Detalle por programa</summary>
-    ${tabla(['Programa', 'Unidad · modalidad', 'Cohorte', 'Estudiantes', 'Núcleos', 'Grupos', 'Ingreso neto'], G.filas.filter(f => f.estudiantes >= 0.5).map(f => fila([esc(f.programa), `${f.unidad} · ${f.modalidad}`, esc(f.cohorte), n0(f.estudiantes), n0(f.estNucleo), n0(f.grupos), M(f.neto)])))}
+    ${tabla(['Programa', 'Unidad · modalidad', 'Cohorte', 'Estudiantes', 'Bloques', 'Núcleos', 'Grupos', 'Ingreso neto'], G.filas.filter(f => f.estudiantes >= 0.5).map(f => fila([esc(f.programa), `${f.unidad} · ${f.modalidad}`, esc(f.cohorte), n0(f.estudiantes), n0(f.bloques), n0(f.estNucleo), n0(f.grupos), M(f.neto)])))}
     </details></div>`;
 }
 
@@ -271,12 +270,14 @@ function vSupuestos(c, d, mod) {
       <h3>Regreso de la reserva según el tiempo por fuera</h3>
       ${(() => { const RM = d.base?.tasas?.regresoPorTiempo || {}, RS = S.regresoPorTiempo || {}; return tabla(['Periodos por fuera', 'Regreso por periodo %', 'Medido', 'Casos'], TRAMOS.map((t, i) => fila([t, inp(`rt-${i}`, RS[t] != null ? pct(RS[t]) : ''), RM[t] ? P(RM[t].regreso) : '—', RM[t] ? n0(RM[t].observaciones) : '—']))); })()}
       <p class="nota">Con estas tasas el regreso es escalonado: cada periodo, quien está en reserva vuelve con la tasa del tiempo que lleva por fuera; si no vuelve, sigue en reserva y lo intenta el periodo siguiente. Los que ya están en reserva siguen así en el periodo en curso. Vacío: se usa la recuperación de una sola vez.</p>
-      <h3>Especializaciones y maestrías</h3>
-      ${(() => { const G = { ...d.porDefecto.supuestos.posgrado, ...S.posgrado }; const g = k => ({ ...d.porDefecto.supuestos.posgrado[k], ...(S.posgrado || {})[k] });
-        return tabla(['Subnivel', 'Nuevos intake 1', 'Nuevos intake 2', 'Núcleos en el año de ingreso (intake 1 / 2)', 'Núcleos del bloque en curso', 'Máximo de núcleos por año', 'Deserción anual %'],
-          ['ESPECIALIZACION', 'MAESTRIA'].map(k => { const q = g(k); return fila([SUB_N[k], inp(`pg-${k}-m0`, q.metas[0] ?? 0, '1'), inp(`pg-${k}-m1`, q.metas[1] ?? 0, '1'), `${inp(`pg-${k}-n0`, q.nucleosNuevos[0] ?? 0, '1')} ${inp(`pg-${k}-n1`, q.nucleosNuevos[1] ?? 0, '1')}`, inp(`pg-${k}-cur`, q.enCurso, '1'), inp(`pg-${k}-max`, q.maxAnio, '1'), inp(`pg-${k}-des`, pct(q.desercion))]); }))
+      <h3>Especializaciones, MBA y maestrías: cohortes y bloques del año</h3>
+      ${(() => { const D = d.porDefecto.supuestos.posgrado, G = { ...D, ...(S.posgrado || {}) }, C = G.continuan || D.continuan, Nw = G.nuevas || D.nuevas;
+        const g = (k, t) => ({ ...D[k], ...(G[k] || {}) })[t];
+        return tabla(['Cohortes que continúan', 'Año de ingreso', 'Bloques que se liquidan en el año', 'Calendario'], C.map((q, i) => fila([TIPO_N[q.tipo], esc(q.ingreso), inp(`pc-${i}`, q.bloques, '1'), esc(q.nota || '')])))
+          + tabla(['Cohortes nuevas', 'Meta de nuevos', 'Bloques en el año', 'Núcleos en el año', 'Calendario'], Nw.map((q, i) => fila([esc(q.nombre), inp(`pn-${i}-m`, q.metas, '1'), inp(`pn-${i}-b`, q.bloques, '1'), inp(`pn-${i}-n`, q.nucleos, '1'), esc(q.nota || '')])))
+          + tabla(['Tipo', 'Deserción entre bloques %', 'Núcleos del bloque en curso', 'Máximo de núcleos por año'], TIPOS.map(t => fila([TIPO_N[t], inp(`pd-${t}`, pct(g('desercionBloque', t))), inp(`pe-${t}`, g('enCurso', t), '1'), inp(`px-${t}`, g('maxAnio', t), '1')])))
           + `<div class="formfila"><label class="campo">Posgrado: regreso de la reserva %${inp('pg-rec', pct(G.recuperacion))}</label><label class="campo">Posgrado: tope de grupo${inp('pg-tope', G.tope, '1')}</label><label class="campo">Posgrado: mínimo para abrir${inp('pg-min', G.minimo, '1')}</label></div>`; })()}
-      <p class="nota">Por defecto: metas de nuevos 2027 del presupuesto (especializaciones 465 en dos intakes, maestrías 57). El calendario (cuántos núcleos cursa cada cohorte en el año) está por confirmar con Registro.</p>
+      <p class="nota">Calendario académico 2027 (Resolución 016 de 2026 del Consejo Académico). El ingreso se cuenta cuando se liquida cada bloque. Metas por defecto: especializaciones 465 (presupuesto, en dos cohortes); maestrías y MBA 57 repartidos con la mezcla de 2026 (por confirmar).</p>
       <h3>Valor de matrícula: calibración con la facturación</h3>
       ${tabla(['Unidad', 'Bruto por matrícula en el historial', 'Bruto facturado por matrícula (opcional)', 'Ajuste'], ['Sabaneta', 'Barranquilla'].map(u => { const h = d.base?.precios?.valores?.[u]?.bruto, f = S.valorFacturado?.[u]; return fila([u, h ? pesos(h) : '—', inp(`vf-${u}`, f ?? '', '1000'), h && f ? P(f / h - 1) : 'sin ajuste']); }))}
       <p class="nota">Si se escribe el bruto facturado por matrícula (estudiante-periodo) del año base, todos los valores de esa unidad se ajustan en esa proporción; el % de descuento no cambia. Vacío: se usa el historial.</p>
@@ -318,8 +319,11 @@ function vSupuestos(c, d, mod) {
     tope: Object.fromEntries(JOR.map(j => [j, num(`tope-${j}`)])), minimo: Object.fromEntries(JOR.map(j => [j, num(`min-${j}`)])),
     pausa: num('ac-pausa') / 100, recuperacion: num('ac-recup') / 100, ventana: num('ac-ventana'), replicas: num('ac-replicas'), price: num('ac-price') / 100, ipc: num('ac-ipc') / 100,
     metas: Object.fromEntries(['Sabaneta', 'Barranquilla'].map(u => [u, [0, 1, 2, 3, 4].map(i => num(`meta-${u}-${i}`))])),
-    posgrado: { recuperacion: num('pg-rec') / 100, tope: num('pg-tope'), minimo: num('pg-min'),
-      ...Object.fromEntries(['ESPECIALIZACION', 'MAESTRIA'].map(k => [k, { metas: [num(`pg-${k}-m0`), num(`pg-${k}-m1`)], nucleosNuevos: [num(`pg-${k}-n0`), num(`pg-${k}-n1`)], enCurso: num(`pg-${k}-cur`), maxAnio: num(`pg-${k}-max`), desercion: num(`pg-${k}-des`) / 100 }])) },
+    posgrado: (() => { const D = d.porDefecto.supuestos.posgrado, G = { ...D, ...(S.posgrado || {}) };
+      return { recuperacion: num('pg-rec') / 100, tope: num('pg-tope'), minimo: num('pg-min'),
+        continuan: (G.continuan || D.continuan).map((q, i) => ({ ...q, bloques: num(`pc-${i}`) })),
+        nuevas: (G.nuevas || D.nuevas).map((q, i) => ({ ...q, metas: num(`pn-${i}-m`), bloques: num(`pn-${i}-b`), nucleos: num(`pn-${i}-n`) })),
+        desercionBloque: Object.fromEntries(TIPOS.map(t => [t, num(`pd-${t}`) / 100])), enCurso: Object.fromEntries(TIPOS.map(t => [t, num(`pe-${t}`)])), maxAnio: Object.fromEntries(TIPOS.map(t => [t, num(`px-${t}`)])) }; })(),
     regresoPorTiempo: TRAMOS.every((t, i) => $(`#rt-${i}`).value.trim()) ? Object.fromEntries(TRAMOS.map((t, i) => [t, num(`rt-${i}`) / 100])) : null,
     valorFacturado: Object.fromEntries(['Sabaneta', 'Barranquilla'].map(u => [u, $(`#vf-${u}`).value.trim() ? num(`vf-${u}`) : null]))
   }, 'Supuestos guardados');
