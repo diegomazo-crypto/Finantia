@@ -27,7 +27,7 @@ export const SUPUESTOS_ACADEMICOS = {
   valorFacturado: { Sabaneta: null, Barranquilla: null }, /* bruto facturado por matrícula del año base; si se da, calibra el valor del historial */
   metas: { Sabaneta: [685, 202, 248, 300, 169], Barranquilla: [140, 34, 42, 51, 29] },
   crecimiento: 0,              /* crecimiento anual de las metas después del año objetivo */
-  tope: { PD: 40, PN: 40, HN: 40, HV: 40, V: 60, BD: 30, BN: 30 },
+  tope: { PD: 40, PN: 40, HN: 40, HV: 40, V: 60, BD: 40, BN: 40 },  /* Barranquilla 40: Diego verificó los salones (2026-12-01) */
   minimo: { PD: 12, PN: 12, HN: 12, HV: 12, V: 15, BD: 8, BN: 8 },
   ventana: 3,
   replicas: 30,

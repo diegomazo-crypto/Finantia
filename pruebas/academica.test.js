@@ -168,7 +168,7 @@ describe('Proyección, asignación e ingreso', () => {
     assert.equal(P.periodos[0], '2026-5'); assert.equal(P.periodos.length, 7); assert.equal(P.anioObjetivo, 2027);
     for (const g of P.programacion) {
       assert.ok(Number.isInteger(g.grupos) && g.grupos >= 1);
-      assert.ok(g.estudiantes <= g.grupos * ({ PD: 40, PN: 40, HN: 40, HV: 40, V: 60, BD: 30, BN: 30 })[g.jornada]);
+      assert.ok(g.estudiantes <= g.grupos * ({ PD: 40, PN: 40, HN: 40, HV: 40, V: 60, BD: 40, BN: 40 })[g.jornada]);
       assert.equal(g.tipo, COMUNES.includes(g.nucleo) ? 'Común' : 'Específico');
     }
     assert.ok(P.rango.min <= P.rango.mediana && P.rango.mediana <= P.rango.max);
