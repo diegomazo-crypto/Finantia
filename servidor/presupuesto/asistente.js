@@ -50,7 +50,7 @@ export function contextoVersion(v, base) {
   }]));
   return {
     version: { ejercicio: v.ejercicio, numero: v.numero, nombre: v.nombre, estado: v.estado, escenarioOficial: v.escenario_oficial },
-    claves: 'IB ingreso bruto, DS descuentos y becas, NET ingreso neto, CD costos directos (PRESTACION, ADM_ACADEMICA, UNIDADES, VENTAS), MB margen bruto, GO gastos de operación (TECNOLOGIA, CORPORATIVO, ADMINISTRATIVOS, DIRECCION), RO resultado operacional, OTROS_INGRESOS, BANCARIOS, DA depreciación, OTROS_GASTOS, RN resultado neto, EBITDA; n_X es la nómina dentro del rubro X; FCF flujo libre de caja.',
+    claves: 'IB ingreso bruto, DS descuentos y becas, NET ingreso neto, CD costos directos (PRESTACION, ADM_ACADEMICA, UNIDADES), MD margen directo = NET − CD, VENTAS, MB margen bruto = MD − VENTAS, GO gastos de operación (TECNOLOGIA, CORPORATIVO, ADMINISTRATIVOS, DIRECCION), RO resultado operacional, OTROS_INGRESOS, BANCARIOS, DA depreciación, OTROS_GASTOS, RN resultado neto, EBITDA; n_X es la nómina dentro del rubro X; FCF flujo libre de caja.',
     supuestosCambiados: v.supuestos || {},
     base2026E: { estadoResultados: millObj(base.eerr2026), porUnidad: Object.fromEntries(base.eerr2026Unidades.map((u, i) => [n[i], millObj(u)])) },
     escenarios: esc

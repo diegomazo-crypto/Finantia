@@ -73,6 +73,7 @@ th:first-child, td:first-child { text-align: left; position: sticky; left: 0; ba
 thead th { font-size: 11px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); font-weight: 600 }
 tr.sub td { font-weight: 600; background: var(--sunk) }
 tr.sub td:first-child { background: var(--sunk) }
+th.pct, td.pct { color: var(--muted); font-size: 12px; padding-left: 2px; border-right: 1px solid var(--line) }
 tr.total td { font-weight: 600; border-top: 2px solid var(--ink) }
 tr.det td:first-child { padding-left: 24px; color: var(--muted) }
 td.neg { color: var(--neg) } td.pos { color: var(--pos) }
@@ -161,6 +162,11 @@ tr.hijo td:first-child { color: var(--muted); white-space: normal; min-width: 22
 tr.hijo.n1 td:first-child { padding-left: 40px }
 tr.hijo.n2 td:first-child { padding-left: 64px }
 tr.hijo.n3 td:first-child { padding-left: 88px }
+tr.hijo.n4 td:first-child { padding-left: 112px }
+tr.hijo.n5 td:first-child { padding-left: 136px }
+tr.hijo.tercero td { color: var(--muted) }
+tr.tercero td { color: var(--muted) }
+tr.hijo.n3 .enlace { color: var(--ink) }
 tr.hijo i { font-style: normal; color: var(--muted); font-size: 11px; margin-left: 4px }
 tr.hijo.n2 .enlace { color: var(--ink) }
 .fila-drill select { margin-left: 6px }
@@ -270,3 +276,6 @@ table.ext-rej td, table.ext-rej th { text-align: right; white-space: nowrap } ta
 small.neg { color: var(--neg) }
 table.tasas { width: auto } table.tasas input { width: 9rem }
 tr.clic { cursor: pointer } tr.clic:hover td { background: var(--accent-soft) }
+.sel-unidades { border: 1px solid var(--line); border-radius: var(--r); padding: 8px 12px; margin: 4px 0 12px; display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center }
+.sel-unidades legend { font-size: .85em; padding: 0 4px; color: var(--muted) }
+.sel-unidades .chip { display: inline-flex; gap: 4px; align-items: center; white-space: nowrap; cursor: pointer }

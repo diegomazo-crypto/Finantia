@@ -24,7 +24,7 @@ describe('Casos aleatorios: mismo resultado que el motor 1.0', () => {
     for (const [k, v] of Object.entries(c.out.tot)) cuadra(r.tot[k], v, 1, `caso ${n + 1} · ${k}`);
     c.out.unitsRN.forEach((v, i) => cuadra(r.units[i].RN, v, 1, `caso ${n + 1} · RN ${datos.names[i]}`));
     c.out.unitsC.forEach((v, i) => cuadra(r.units[i].C, v, 1, `caso ${n + 1} · cátedra ${datos.names[i]}`));
-    for (const [k, v] of Object.entries(c.out.pyg)) cuadra(g.tot[k], v, 1, `caso ${n + 1} · EERR ${k}`);
+    for (const [k, v] of Object.entries(c.out.pyg)) cuadra(k === 'CD' ? g.tot.CD + g.tot.VENTAS : g.tot[k], v, 1, `caso ${n + 1} · EERR ${k}`);
     c.out.rows.forEach((row, i) => Object.entries(row).forEach(([k, v]) => v != null && cuadra(pj.rows[i][k], v, k === 'PD' ? 1e-12 : 1, `caso ${n + 1} · ${k} año ${i}`)));
     cuadra(pj.npv, c.out.npv, 1, `caso ${n + 1} · NPV`); cuadra(pj.npvTV, c.out.npvTV, 1, `caso ${n + 1} · NPV+VT`);
   }));

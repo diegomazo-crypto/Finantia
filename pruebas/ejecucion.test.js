@@ -36,7 +36,8 @@ describe('Lectura del balance de prueba', () => {
     const m = b.filas.find(f => f.cuenta === '43051402');
     assert.equal(b.filas.filter(f => f.cuenta.startsWith('4')).length, 1, 'ni 4 ni 4305 ni los terceros');
     assert.equal(m.movimiento, -120e6); assert.equal(m.anterior, -900e6);
-    assert.ok(!JSON.stringify(b.filas).includes('EJEMPLO UNO'), 'no guarda terceros');
+    assert.ok(!JSON.stringify(b.filas).includes('EJEMPLO UNO'), 'las filas no llevan terceros');
+    assert.deepEqual(b.terceros.map(t => [t[2], t[3], t[4]]), [['1.000.000.001-1', 'ESTUDIANTE EJEMPLO UNO', -70e6], ['1.000.000.002-2', 'ESTUDIANTE EJEMPLO DOS', -50e6]]);
   });
   test('sin fila de total: suma los terceros', () => {
     const b = leerBalance([ENC, ['51050601', '', 'SUELDOS', '1-1', 'A', 0, 30, 0, 30], ['51050601', '', 'SUELDOS', '2-2', 'B', 0, 20, 5, 15]]);
@@ -81,6 +82,8 @@ describe('Motor de ejecución', () => {
   });
 });
 
+process.env.FINANTIA_LLAVE_NOMINA ||= (await import('node:crypto')).randomBytes(32).toString('base64');
+
 describe('Servicio de ejecución', () => {
   let db, su, vis;
   before(async () => {
@@ -112,9 +115,55 @@ describe('Servicio de ejecución', () => {
     await assert.rejects(EJ.detalleLinea(db, vis, 2026, { linea: li }), e => e.codigo === 'NO_AUTORIZADO');
     const t = await EJ.tablero(db, vis, 2026); assert.equal(t.sensible, false);
   });
+  test('terceros: se guardan cifrados, bajan en el detalle y dan el peso de cada tercero al presupuesto siguiente', async () => {
+    const raw = (await db.query('SELECT filas, terceros, n_terceros FROM ejecucion_mes WHERE anio = 2026 AND mes = 9')).rows[0];
+    assert.equal(raw.n_terceros, 2);
+    assert.ok(!Buffer.from(raw.terceros).toString('latin1').includes('EJEMPLO'), 'el nombre del tercero no queda en claro');
+    assert.ok(!JSON.stringify(raw.filas).includes('EJEMPLO'));
+    const li = datos.L.findIndex(l => l[1] === 'IB');
+    const det = await EJ.detalleLinea(db, su, 2026, { linea: li });
+    const c = det.find(x => x.cuenta === '43051402');
+    assert.deepEqual(c.terceros.map(t => t.nombre), ['ESTUDIANTE EJEMPLO UNO', 'ESTUDIANTE EJEMPLO DOS']);
+    assert.ok(Math.abs(c.terceros.reduce((s, t) => s + t.valor, 0) - c.valor) < 1, 'los terceros suman la cuenta');
+    assert.ok(Math.abs(c.terceros[0].valor / c.valor - 70 / 120) < 1e-9, 'septiembre: peso del movimiento del mes');
+    /* Presupuesto 2027: peso de cada tercero en lo acumulado de 2026 (saldo anterior + septiembre) */
+    const r = await P.tercerosCuenta(db, su, 2027, { cuenta: '43051402' });
+    assert.equal(r.anio, 2026); assert.equal(r.hasta, 9);
+    assert.ok(Math.abs(r.terceros[0].peso - 570 / 1020) < 1e-9);
+    await assert.rejects(P.tercerosCuenta(db, vis, 2027, { cuenta: '43051402' }), e => e.codigo === 'NO_AUTORIZADO');
+    await assert.rejects(P.tercerosCuenta(db, su, 2027, { cuenta: "4305'" }), e => e.codigo === 'DATOS_INVALIDOS');
+    /* Sin llave del servidor: el balance se carga sin terceros */
+    const llave = process.env.FINANTIA_LLAVE_NOMINA; delete process.env.FINANTIA_LLAVE_NOMINA;
+    try {
+      const r2 = await EJ.subirMes(db, su, 2026, 9, { nombre: 'bal.csv', contenido: Buffer.from(csv(BAL)) });
+      assert.equal(r2.terceros, 0); assert.equal(r2.tercerosSinLlave, true);
+    } finally { process.env.FINANTIA_LLAVE_NOMINA = llave; }
+  });
   test('quitar un balance', async () => {
     await EJ.borrarMes(db, su, 2026, 9);
     assert.equal((await EJ.tablero(db, su, 2026)).meses.length, 0);
     await assert.rejects(EJ.borrarMes(db, su, 2026, 9), e => e.codigo === 'NO_ENCONTRADO');
+  });
+});
+
+describe('ESIC por fuera', () => {
+  test('con centro de costos, todo el movimiento de ESIC va aparte y no entra en el real', async () => {
+    const { mapaDesdeBase, clasificarBalance, participacion } = await import('../motor/ejecucion.js');
+    const mapa = mapaDesdeBase(datos); if (!mapa) return;
+    const part = participacion(datos.L.map(l => l[3]), datos);
+    const cta = [...mapa.cuenta.keys()].find(c => /^72/.test(c)), ing = [...mapa.cuenta.keys()].find(c => /^4305/.test(c));
+    const filas = [
+      { cuenta: cta, cc: '1701003', nombreCC: 'DOCENCIA PREGRADO ESIC', movimiento: 100 },
+      { cuenta: ing, cc: '1701001', nombreCC: 'CONVENIO EDUCATIVO ESIC', movimiento: -300 }
+    ];
+    const oi = [...mapa.cuenta.keys()].find(c => /^48/.test(c));
+    const x = clasificarBalance(filas, datos, mapa, part);
+    assert.equal(x.real.flat().reduce((s, v) => s + Math.abs(v), 0), 0);
+    assert.equal(x.aparte.GASTO, 100);
+    assert.equal((x.aparte.IB || 0) + (x.aparte.OI || 0), 300);
+    /* Lo que CEIPA le factura a ESIC (otros ingresos) sí entra */
+    const y = clasificarBalance([{ cuenta: oi, cc: '1701003', nombreCC: 'DOCENCIA PREGRADO ESIC', movimiento: -50 }], datos, mapa, part);
+    assert.ok(Math.abs(y.real.flat().reduce((s, v) => s + v, 0) - 50) < 1e-6);
+    assert.equal(y.aparte.OI, undefined);
   });
 });

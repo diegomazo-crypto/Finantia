@@ -13,7 +13,10 @@
  *  3. si tampoco, queda "sin clasificar" y se muestra aparte.
  * Lo que en el auxiliar se repartía por inductor (unidad −1) se reparte con la participación de
  * cada unidad en el presupuesto de esa línea (o en la base 2026 si la línea no tiene presupuesto).
- * Los ingresos y descuentos del convenio ESIC van aparte, como en el informe CEIPA (columna ESIC).
+ * ESIC queda por fuera (decisión de Diego, 2026-12-01): el movimiento de los centros de costos de ESIC (ingresos,
+ * descuentos, costos y gastos) va a `aparte` y no entra en el real; sus otros ingresos (cuentas 48: lo que CEIPA
+ * le factura a ESIC, su 15 %) sí entran. Sin centro de
+ * costos (balance por tercero) solo se pueden separar los ingresos y descuentos, con su peso en el auxiliar.
  */
 export const UNIDADES = ['PRE', 'POS', 'MAE', 'PLUS', 'EXT', 'URE', 'BAQ'];
 const INGRESO = new Set(['IB', 'OI', 'PI']);
@@ -21,18 +24,19 @@ export const signoBalance = codigo => (INGRESO.has(codigo) ? -1 : 1);
 
 /** Rubros del estado de resultados CEIPA y cómo se arman con los bloques de las líneas. */
 export const RUBROS = [
-  ['IB', 'Ingresos brutos', 'ingreso'], ['DS', 'Descuentos', 'gasto'], ['NET', 'Ingresos netos', 'ingreso', 'total'],
-  ['PRESTACION', '4.1 Prestación de servicios', 'gasto'], ['ADM_ACADEMICA', '4.2 Administración académica', 'gasto'],
-  ['UNIDADES', '4.3 Unidades de negocio', 'gasto'], ['VENTAS', '4.4 Ventas', 'gasto'], ['CD', '4. Costos directos', 'gasto', 'sub'],
-  ['MB', '5. Margen bruto', 'ingreso', 'total'],
-  ['TECNOLOGIA', '6.1 Tecnología', 'gasto'], ['CORPORATIVO', '6.2 Corporativo', 'gasto'], ['ADMINISTRATIVOS', '6.3 Administrativo', 'gasto'],
-  ['DIRECCION', '6.4 Dirección institucional', 'gasto'], ['GO', '6. Gastos de operación', 'gasto', 'sub'],
-  ['RO', '7. Resultado de operación', 'ingreso', 'total'],
-  ['OTROS_INGRESOS', '8. Otros ingresos', 'ingreso'], ['BANCARIOS', '9. Gastos bancarios e impuestos asumidos', 'gasto'],
-  ['DA', '10. Depreciación y amortización', 'gasto'], ['OTROS_GASTOS', '11. Otros gastos', 'gasto'],
-  ['RN', '12. Resultado neto', 'ingreso', 'total']
+  ['IB', 'Ingreso bruto', 'ingreso'], ['DS', 'Descuentos y becas', 'gasto'], ['NET', 'Ingreso neto', 'ingreso', 'total'],
+  ['PRESTACION', 'Costo de prestación del servicio', 'gasto'], ['ADM_ACADEMICA', 'Administración académica', 'gasto'],
+  ['UNIDADES', 'Unidades de negocio', 'gasto'], ['CD', 'Costos directos', 'gasto', 'sub'],
+  ['MD', 'Margen directo', 'ingreso', 'total'], ['VENTAS', 'Ventas', 'gasto'],
+  ['MB', 'Margen bruto', 'ingreso', 'total'],
+  ['TECNOLOGIA', 'Tecnología', 'gasto'], ['CORPORATIVO', 'Corporativo', 'gasto'], ['ADMINISTRATIVOS', 'Administrativos', 'gasto'],
+  ['DIRECCION', 'Dirección', 'gasto'], ['GO', 'Gastos de operación', 'gasto', 'sub'],
+  ['RO', 'Resultado operacional', 'ingreso', 'total'],
+  ['OTROS_INGRESOS', 'Otros ingresos', 'ingreso'], ['BANCARIOS', 'Gastos bancarios e impuestos asumidos', 'gasto'],
+  ['DA', 'Depreciación y amortización', 'gasto'], ['OTROS_GASTOS', 'Otros gastos', 'gasto'],
+  ['RN', 'Resultado neto', 'ingreso', 'total']
 ];
-const CD = ['PRESTACION', 'ADM_ACADEMICA', 'UNIDADES', 'VENTAS'], GO = ['TECNOLOGIA', 'CORPORATIVO', 'ADMINISTRATIVOS', 'DIRECCION'];
+const CD = ['PRESTACION', 'ADM_ACADEMICA', 'UNIDADES'], GO = ['TECNOLOGIA', 'CORPORATIVO', 'ADMINISTRATIVOS', 'DIRECCION'];
 
 /** Rubro de una línea: los ingresos brutos y descuentos van aparte; el resto por su bloque. */
 export const rubroDeLinea = ([bloque, codigo]) => (bloque === 'INGRESOS' ? codigo : bloque);
@@ -43,7 +47,8 @@ export function porRubro(L, v) {
   L.forEach((l, li) => { r[rubroDeLinea(l)] += v[li] || 0; });
   r.NET = r.IB - r.DS;
   r.CD = CD.reduce((s, k) => s + r[k], 0);
-  r.MB = r.NET - r.CD;
+  r.MD = r.NET - r.CD;
+  r.MB = r.MD - r.VENTAS;
   r.GO = GO.reduce((s, k) => s + r[k], 0);
   r.RO = r.MB - r.GO;
   r.RN = r.RO + r.OTROS_INGRESOS - r.BANCARIOS - r.DA - r.OTROS_GASTOS;
@@ -89,20 +94,33 @@ export const esDeResultados = cuenta => /^[4-7]/.test(String(cuenta));
 export function clasificarBalance(filas, datos, mapa, part) {
   const nL = datos.L.length, real = Array.from({ length: nL }, () => Array(7).fill(0));
   const det = new Map(), sin = new Map(), aparte = { IB: 0, DS: 0 };
+  const esESIC = f => /esic/i.test(mapa.nombresCC.get(String(f.cc)) || f.nombreCC || '');
   let total = 0, totalSin = 0;
   for (const f of filas) {
     if (!esDeResultados(f.cuenta) || !f.movimiento) continue;
     total += f.movimiento;
-    const destinos = mapa.par.get(`${f.cc}|${f.cuenta}`) || mapa.cuenta.get(String(f.cuenta));
+    /* ESIC por fuera: con centro de costos se sabe exactamente qué es de ESIC. Lo único que percibe CEIPA de ESIC
+       (el 15 % de los ingresos de pregrado, decisión de Diego 2026-12-01) se factura a ESIC y se registra en otros
+       ingresos (48): eso sí entra en el resultado de CEIPA, en la línea de otros ingresos. */
+    if (f.cc && esESIC(f) && !/^48/.test(String(f.cuenta))) {
+      const cod = mapa.cuenta.get(String(f.cuenta))?.[0] ? datos.L[mapa.cuenta.get(String(f.cuenta))[0][0]][1] : 'OTRO';
+      const k = /^4/.test(String(f.cuenta)) ? (cod === 'DS' ? 'DS' : cod === 'IB' ? 'IB' : 'OI') : 'GASTO';
+      aparte[k] = (aparte[k] || 0) + f.movimiento * (k === 'GASTO' || k === 'DS' ? 1 : -1); continue;
+    }
+    let destinos = mapa.par.get(`${f.cc}|${f.cuenta}`);
+    if (!destinos) {
+      destinos = mapa.cuenta.get(String(f.cuenta));
+      /* Con centro de costos (que no es de ESIC) no se usa la parte de ESIC del reparto por cuenta */
+      if (destinos && f.cc) { const no = destinos.filter(d => !d[3]), t = no.reduce((s, d) => s + d[2], 0); if (no.length && t > 0) destinos = no.map(([li, u, w, e]) => [li, u, w / t, e]); }
+    }
     if (!destinos) {
       const k = `${f.cc}|${f.cuenta}`, s = sin.get(k) || { cuenta: f.cuenta, cc: f.cc, nombre: f.nombre || mapa.nombresCuenta.get(String(f.cuenta)) || '', nombreCC: f.nombreCC || mapa.nombresCC.get(String(f.cc)) || '', valor: 0 };
       s.valor += f.movimiento; sin.set(k, s); totalSin += f.movimiento; continue;
     }
-    const esicCC = /esic/i.test(mapa.nombresCC.get(String(f.cc)) || f.nombreCC || '');
     for (const [li, u, w, e] of destinos) {
       const cod = datos.L[li][1];
       const v = f.movimiento * w * signoBalance(cod);
-      if ((esicCC || e) && (cod === 'IB' || cod === 'DS')) { aparte[cod] += v; continue; }
+      if ((esESIC(f) || (e && !f.cc)) && (cod === 'IB' || cod === 'DS')) { aparte[cod] += v; continue; }
       const reparto = u >= 0 ? [[u, 1]] : part[li].map((p, j) => [j, p]).filter(([, p]) => p);
       for (const [j, p] of reparto) {
         real[li][j] += v * p;

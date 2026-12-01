@@ -98,12 +98,24 @@ function sumar(fs) {
    EVALUACIÓN DEL PRESUPUESTO DEL EQUIPO (solo 2027)
    ========================================================= */
 const RUBROS_EV = {
-  NET: ['3. Ingresos netos', 'total'], CD: ['4. Costos directos', 'sub'], PRESTACION: ['4.1 Prestación de servicios', 'det'], ADM_ACADEMICA: ['4.2 Administración académica', 'det'],
-  UNIDADES: ['4.3 Unidades de negocio', 'det'], VENTAS: ['4.4 Ventas', 'det'], MB: ['5. Margen bruto', 'total'], GO: ['6. Gastos de operación', 'sub'],
-  TECNOLOGIA: ['6.1 Tecnología', 'det'], CORPORATIVO: ['6.2 Corporativo', 'det'], ADMINISTRATIVOS: ['6.3 Administrativo', 'det'], DIRECCION: ['6.4 Dirección institucional', 'det'],
-  RO: ['7. Resultado de operación', 'total'], OTROS_INGRESOS: ['8. Otros ingresos', 'det'], BANCARIOS: ['9. Gastos bancarios e impuestos asumidos', 'det'],
-  DA: ['10. Depreciación y amortización', 'det'], OTROS_GASTOS: ['11. Otros gastos', 'det'], RN: ['12. Resultado neto', 'total']
+  NET: ['Ingreso neto', 'total'], PRESTACION: ['Costo de prestación del servicio', 'det'], ADM_ACADEMICA: ['Administración académica', 'det'],
+  UNIDADES: ['Unidades de negocio', 'det'], CD: ['Costos directos', 'sub'], MD: ['Margen directo', 'total'], VENTAS: ['Ventas', 'det'], MB: ['Margen bruto', 'total'],
+  TECNOLOGIA: ['Tecnología', 'det'], CORPORATIVO: ['Corporativo', 'det'], ADMINISTRATIVOS: ['Administrativos', 'det'], DIRECCION: ['Dirección', 'det'], GO: ['Gastos de operación', 'sub'],
+  RO: ['Resultado operacional', 'total'], OTROS_INGRESOS: ['Otros ingresos', 'det'], BANCARIOS: ['Gastos bancarios e impuestos asumidos', 'det'],
+  DA: ['Depreciación y amortización', 'det'], OTROS_GASTOS: ['Otros gastos', 'det'], RN: ['Resultado neto', 'total']
 };
+/*
+ * La evaluación del equipo trae los costos directos con las ventas adentro (estructura anterior).
+ * Se pasa a la estructura vigente: costos directos sin ventas y margen directo; el orden es el del EERR.
+ */
+function rubrosEquipo(rubros) {
+  const r = Object.fromEntries(rubros.map(x => [x.clave, x]));
+  if (r.CD && r.VENTAS && !r.MD) {
+    r.CD = { ...r.CD, equipo: r.CD.equipo - r.VENTAS.equipo, lectura: r.CD.lectura ? `${r.CD.lectura} (Cifra del equipo sin ventas, que ahora van después del margen directo.)` : '' };
+    if (r.NET) r.MD = { clave: 'MD', equipo: r.NET.equipo - r.CD.equipo, lectura: '' };
+  }
+  return Object.keys(RUBROS_EV).filter(k => r[k]).map(k => r[k]);
+}
 
 export async function vEvaluacion(c, v, escenario) {
   const mod = modulo('PRESUPUESTO'), anio = v.ejercicio;
@@ -123,7 +135,7 @@ export async function vEvaluacion(c, v, escenario) {
       <p class="nota">Millones de pesos; diferencia = equipo − modelo. La columna Modelo es esta versión en el escenario ${escenario}.${ev.referencia ? ' ' + esc(ev.referencia) : ''}</p>
       <p class="nota">Cargada por ${esc(ev.cargadoPor)} el ${fecha(ev.cargadoEn)}</p>
       <div class="tabla-cont"><table><thead><tr><th>Concepto</th><th>Equipo</th><th>Modelo</th><th>Diferencia</th><th class="izq">Lectura</th></tr></thead><tbody>
-        ${ev.rubros.map(r => fila(RUBROS_EV[r.clave][0], RUBROS_EV[r.clave][1], r.equipo, m[r.clave], r.lectura)).join('')}
+        ${rubrosEquipo(ev.rubros).map(r => fila(RUBROS_EV[r.clave][0], RUBROS_EV[r.clave][1], r.equipo, m[r.clave], r.lectura)).join('')}
       </tbody></table></div></div>
       ${ev.unidades.length ? `<div class="tarjeta"><h3>Ingresos netos por unidad</h3><div class="tabla-cont"><table><thead><tr><th>Unidad</th><th>Equipo</th><th>Modelo</th><th>Diferencia</th><th class="izq">Explicación</th></tr></thead><tbody>
         ${ev.unidades.map(u => fila(nombres[units.indexOf(u.unidad)] || u.unidad, '', u.equipo, U[units.indexOf(u.unidad)]?.NET, u.lectura)).join('')}

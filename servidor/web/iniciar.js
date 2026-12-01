@@ -81,3 +81,17 @@ if (process.env.FINANTIA_SUPERUSUARIO_INICIAL) {
   if (k && Buffer.from(k, 'base64').length !== 32) console.warn('Aviso: FINANTIA_LLAVE_NOMINA no son 32 bytes en base64; la nómina por cargo queda apagada');
 }
 crearServidor(db).listen(puerto, () => console.log(`Finantia 2.0 en http://localhost:${puerto}`));
+/* Copia de Ejecución a producción (solo sitio de pruebas): con FINANTIA_COPIAR_EJECUCION_A (dirección de la base de
+   producción) copia los meses del año FINANTIA_COPIAR_EJECUCION_ANIO (por defecto 2026), con sus terceros cifrados.
+   Va después de abrir el puerto y mes por mes, para que el sitio arranque aunque la copia tarde o falle.
+   Reemplaza esos meses allá; repetirla no duplica nada. Después se borra la variable. */
+if (process.env.FINANTIA_COPIAR_EJECUCION_A) setTimeout(async () => {
+  let destino;
+  try {
+    const { copiarEjecucion } = await import('../db/copiar.js');
+    destino = await conectar(process.env.FINANTIA_COPIAR_EJECUCION_A);
+    const r = await copiarEjecucion(db, destino, Number(process.env.FINANTIA_COPIAR_EJECUCION_ANIO || 2026));
+    console.log(`Copia de Ejecución a producción hecha: meses ${r.meses.join(', ') || 'ninguno'}`);
+  } catch (e) { console.error('Copia de Ejecución a producción falló: ' + e.message); }
+  finally { await destino?.cerrar().catch(() => {}); }
+}, 5000);

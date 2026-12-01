@@ -252,6 +252,9 @@ function arbol(tabla) {
   });
   return () => tabla.querySelectorAll('[data-abrir][aria-expanded="true"]').forEach(b => { if (!b.closest('tr[data-de]')) { marcar(b, false); cerrar(b.dataset.abrir); } });
 }
+/** Rubro como % del ingreso neto (sin signo de menos en costos: se leen como "x % del ingreso"). */
+const pctIng = (x, base) => (base > 0 && x != null ? P(x / base) : '—');
+
 async function detalleSeguro(v) { try { return await detalleLineas(v); } catch { return null; } }
 
 /** Del excedente 2026E al de cada escenario (el puente de Finantia Admon 1.0), con CINTANA aparte. */
@@ -277,44 +280,70 @@ async function vResumen(c, v) {
   const lin = (g, li) => (ui < 0 ? g.tot : g.units[ui]).ln[li] || 0;
   /* Una entrada del auxiliar es [unidad (−1 = sobre el total de la línea), centro de costos, cuenta, participación] */
   const aux1 = (g, li, [uu, , , sh]) => uu < 0 ? lin(g, li) * sh : ui >= 0 && ui !== uu ? 0 : (g.units[uu].ln[li] || 0) * sh;
-  const celdas = xs => xs.map(x => `<td class="${cls(x)}">${Mn(x)}</td>`).join('') + `<td>${P(xs[0] ? xs[2] / xs[0] - 1 : null)}</td>`;
-  const fila = (nivel, de, t, xs, id, hijos) => `<tr class="hijo n${nivel}" data-de="${de}" hidden><td>${id && hijos ? botonAbrir(id, t) : t}</td>${celdas(xs)}</tr>${id && hijos ? hijos : ''}`;
+  /* % sobre el ingreso neto de cada columna (del alcance que se está viendo, o de la unidad en su fila) */
+  const netos = [b.NET, ...ESCS.map(e => eerr(e).NET)];
+  const celdas = (xs, bases = netos) => xs.map((x, j) => `<td class="${cls(x)}">${Mn(x)}</td><td class="pct">${pctIng(x, bases[j])}</td>`).join('') + `<td>${P(xs[0] ? xs[2] / xs[0] - 1 : null)}</td>`;
+  const fila = (nivel, de, t, xs, id, hijos, bases) => `<tr class="hijo n${nivel}" data-de="${de}" hidden><td>${id && hijos ? botonAbrir(id, t) : t}</td>${celdas(xs, bases)}</tr>${id && hijos ? hijos : ''}`;
   const porMod = (a, z) => Math.abs(z.xs[2]) - Math.abs(a.xs[2]);
   const nombre = ([cod, nom]) => `${esc(nom)} <i>${esc(cod)}</i>`;
-  function cuentas(li, id, ens) {
+  /* Niveles bajo un rubro: grupo (nómina / costos y gastos) → línea → centro de costos → cuenta. `d` = nivel de la línea. */
+  /* La cuenta se abre en terceros (se piden al servidor al abrirla): peso de cada tercero en la cuenta el año anterior */
+  let nTerc = 0;
+  function cuentas(li, id, ens, d) {
     return ens.map(en => ({ en, xs: G.map(g => aux1(g, li, en)) })).filter(x => hayValor(x.xs, 5e4)).sort(porMod)
-      .map(({ en, xs }) => fila(3, id, nombre(D.CTN[en[2]]), xs)).join('');
+      .map(({ en, xs }) => {
+        const tid = `${id}-t${nTerc++}`, cod = D.CTN[en[2]][0], cc = D.CCN[en[1]]?.[0] ?? '';
+        const t = `<button type="button" class="enlace" data-abrir="${tid}" data-terc data-cuenta="${esc(cod)}" data-cc="${esc(cc)}" data-xs="${xs.join(',')}" data-nivel="${d + 3}" aria-expanded="false">▸ ${nombre(D.CTN[en[2]])}</button>`;
+        return `<tr class="hijo n${d + 2}" data-de="${id}" hidden><td>${t}</td>${celdas(xs)}</tr>`;
+      }).join('');
   }
-  function centros(li, id) {
+  const cacheTerc = new Map();
+  async function abrirTerceros(b) {
+    if (b.dataset.cargado) return; b.dataset.cargado = '1';
+    const tr = b.closest('tr'), xs = b.dataset.xs.split(',').map(Number), tid = b.dataset.abrir, k = `${b.dataset.cuenta}|${b.dataset.cc}`;
+    let r;
+    try {
+      if (!cacheTerc.has(k)) cacheTerc.set(k, api('GET', `/api/presupuesto/ejercicios/${v.ejercicio}/terceros?${new URLSearchParams({ cuenta: b.dataset.cuenta, cc: b.dataset.cc })}`));
+      r = await cacheTerc.get(k);
+    } catch (e) { cacheTerc.delete(k); delete b.dataset.cargado; return aviso(e.message, true); }
+    const visible = b.getAttribute('aria-expanded') === 'true', nv = b.dataset.nivel;
+    const html = r.terceros.length
+      ? r.terceros.map(t => `<tr class="hijo n${nv} tercero" data-de="${tid}" ${visible ? '' : 'hidden'}><td>${esc(t.nombre || 'Sin nombre')}${t.nit ? ` <i>${esc(t.nit)}</i>` : ''}</td>${celdas(xs.map(x => x * t.peso))}</tr>`).join('')
+      : `<tr class="hijo n${nv} tercero" data-de="${tid}" ${visible ? '' : 'hidden'}><td colspan="10" class="nota">${r.hasta ? `Esta cuenta no tiene terceros en el balance por NIT de ${r.anio}.` : `No hay balances por NIT de ${r.anio} cargados en Ejecución.`}</td></tr>`;
+    tr.insertAdjacentHTML('afterend', html);
+  }
+  function centros(li, id, d) {
     const por = new Map(); (D.DD[li] || []).forEach(en => { if (!por.has(en[1])) por.set(en[1], []); por.get(en[1]).push(en); });
     return [...por].map(([cc, ens]) => ({ cc, ens, xs: G.map(g => ens.reduce((s, en) => s + aux1(g, li, en), 0)) })).filter(x => hayValor(x.xs)).sort(porMod)
-      .map(({ cc, ens, xs }) => { const idc = `${id}-c${cc}`; return fila(2, id, nombre(D.CCN[cc]), xs, idc, cuentas(li, idc, ens)); }).join('');
+      .map(({ cc, ens, xs }) => { const idc = `${id}-c${cc}`; return fila(d + 1, id, nombre(D.CCN[cc]), xs, idc, cuentas(li, idc, ens, d)); }).join('');
   }
+  const lineas = (de, ls, d) => ls.map(li => ({ li, xs: G.map(g => lin(g, li)) })).filter(x => hayValor(x.xs)).sort(porMod)
+    .map(({ li, xs }) => { const id = `${de}-l${li}`; return fila(d, de, esc(D.LN[li]), xs, id, aux ? centros(li, id, d) : ''); }).join('');
+  /* Nómina = líneas de nómina y de cátedra (códigos N y C), como el n_ del motor */
+  const esNomina = li => D.L[li][1] === 'N' || D.L[li][1] === 'C';
   function hijosDe(k, tipo) {
-    if (tipo !== 'det' && k !== 'IB') return ui < 0 ? n.map((t, i) => ({ t, xs: [BU[i][k], ...ESCS.map(e => R[e].eerrUnidades[i][k])] })).filter(x => hayValor(x.xs)).map(x => fila(1, k, esc(x.t), x.xs)).join('') : '';
-    let ls = lineasDe(D, k), html = '';
+    if (tipo !== 'det' && k !== 'IB') return ui < 0 ? n.map((t, i) => ({ t, i, xs: [BU[i][k], ...ESCS.map(e => R[e].eerrUnidades[i][k])] })).filter(x => hayValor(x.xs))
+      .map(x => fila(1, k, esc(x.t), x.xs, null, '', [BU[x.i].NET, ...ESCS.map(e => R[e].eerrUnidades[x.i].NET)])).join('') : '';
+    const ls = lineasDe(D, k);
     if (!aux && ls.length < 2) return '';
-    if (!aux) {
-      const nom = ls.filter(li => D.L[li][1] === 'N'), xs = G.map(g => nom.reduce((s, li) => s + lin(g, li), 0));
-      if (nom.length && hayValor(xs)) html += fila(1, k, 'Nómina (todas las líneas del rubro)', xs);
-      ls = ls.filter(li => D.L[li][1] !== 'N');
-    }
-    return html + ls.map(li => ({ li, xs: G.map(g => lin(g, li)) })).filter(x => hayValor(x.xs)).sort(porMod)
-      .map(({ li, xs }) => { const id = `${k}-l${li}`; return fila(1, k, esc(D.LN[li]), xs, id, aux ? centros(li, id) : ''); }).join('');
+    const nom = ls.filter(esNomina), cos = ls.filter(li => !esNomina(li));
+    if (!nom.length || !cos.length) return lineas(k, ls, 1);
+    const grupo = (sufijo, t, grp) => { const id = `${k}-${sufijo}`, xs = G.map(g => grp.reduce((s, li) => s + lin(g, li), 0));
+      return hayValor(xs) ? fila(1, k, t, xs, id, lineas(id, grp, 2)) : ''; };
+    return grupo('gN', 'Nómina', nom) + grupo('gC', 'Costos y gastos', cos);
   }
   c.innerHTML = `${D && !D.cuadra ? '<p class="nota neg">El detalle se calculó de nuevo en el navegador y no coincide del todo con lo guardado (el motor cambió). Edite y guarde un supuesto para recalcular la versión.</p>' : ''}
     <div class="tarjeta"><h2>Estado de resultados ${v.ejercicio} · tres escenarios frente a 2026E</h2>
-    <p class="nota">Millones de pesos. La variación es la del escenario Moderado frente a 2026E. ${!D ? 'El detalle por línea no está disponible en este momento.' : aux ? 'Toque un rubro (▸) para abrirlo en tres niveles: línea, centro de costos y cuenta (reparto según el auxiliar contable 2026).' : 'Toque un rubro (▸) para ver sus líneas.'}${ui < 0 ? ' Los subtotales se abren por unidad.' : ''}</p>
+    <p class="nota">Millones de pesos. La columna % es cada rubro sobre el ingreso neto de esa columna (en las filas por unidad, sobre el ingreso neto de la unidad). La variación es la del escenario Moderado frente a 2026E. ${!D ? 'El detalle por línea no está disponible en este momento.' : aux ? 'Toque un rubro (▸) para abrirlo en nómina y costos y gastos, y luego por línea, centro de costos, cuenta (reparto según el auxiliar contable 2026) y tercero (peso de cada tercero en la cuenta según los balances por NIT del año anterior cargados en Ejecución; es una estimación).' : 'Toque un rubro (▸) para verlo en nómina y costos y gastos, y luego por línea.'}${ui < 0 ? ' Los subtotales se abren por unidad.' : ''}</p>
     <div class="fila-drill">
       <label>Ver <select id="ver-unidad">${['Total CEIPA', ...n].map((t, i) => `<option value="${i - 1}" ${i - 1 === ui ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select></label>
       <button type="button" class="btn" id="cerrar-todo">Cerrar todo</button>
     </div>
-    <div class="tabla-cont"><table id="t-eerr"><thead><tr><th>Rubro${ui < 0 ? '' : ' · ' + esc(n[ui])}</th><th>2026E</th>${ESCS.map(e => `<th>${e}</th>`).join('')}<th>Var. Mod.</th></tr></thead><tbody>
+    <div class="tabla-cont"><table id="t-eerr"><thead><tr><th>Rubro${ui < 0 ? '' : ' · ' + esc(n[ui])}</th><th>2026E</th><th class="pct">%</th>${ESCS.map(e => `<th>${e}</th><th class="pct">%</th>`).join('')}<th>Var. Mod.</th></tr></thead><tbody>
     ${EERR.map(([k, t, tipo]) => {
-      const m = eerr('Moderado')[k], var_ = b[k] ? m / b[k] - 1 : null, hijos = D ? hijosDe(k, tipo) : '';
-      return `<tr class="${tipo}"><td>${hijos ? botonAbrir(k, t) : t}</td><td class="${cls(b[k])}">${Mn(b[k])}</td>${ESCS.map(e => `<td class="${cls(eerr(e)[k])}">${Mn(eerr(e)[k])}</td>`).join('')}<td>${P(var_)}</td></tr>${hijos}`;
+      const hijos = D ? hijosDe(k, tipo) : '';
+      return `<tr class="${tipo}"><td>${hijos ? botonAbrir(k, t) : t}</td>${celdas([b[k], ...ESCS.map(e => eerr(e)[k])])}</tr>${hijos}`;
     }).join('')}
-    <tr><td>Margen EBITDA</td><td>${P(b.NET ? b.EBITDA / b.NET : null)}</td>${ESCS.map(e => `<td>${P(eerr(e).NET ? eerr(e).EBITDA / eerr(e).NET : null)}</td>`).join('')}<td></td></tr>
     </tbody></table></div></div>
     ${ui < 0 ? puenteExcedente(v) : ''}
     <div class="tarjeta"><h3>Nómina dentro de cada rubro (escenario Moderado${ui < 0 ? '' : ' · ' + esc(n[ui])})</h3>
@@ -322,29 +351,66 @@ async function vResumen(c, v) {
     ${EERR.filter(x => x[2] === 'det' && eerr('Moderado')['n_' + x[0]]).map(([k, t]) => { const e = eerr('Moderado'); return `<tr><td>${t}</td><td>${Mn(b['n_' + k])}</td><td>${Mn(e['n_' + k])}</td><td>${P(e[k] ? e['n_' + k] / e[k] : null)}</td></tr>`; }).join('')}
     </tbody></table></div></div>`;
   $('#cerrar-todo').onclick = arbol($('#t-eerr'));
+  $('#t-eerr').addEventListener('click', e => { const b = e.target.closest('[data-terc]'); if (b) abrirTerceros(b); });
   $('#ver-unidad').onchange = e => { almacen.poner('finantia.eerrUnidad', e.target.value); vResumen(c, v); };
 }
 
 async function vUnidades(c, v, escenario) {
-  const r = v.resultados[escenario], U = r.eerrUnidades, B = v.base.eerr2026Unidades, n = v.base.names;
+  const r = v.resultados[escenario], UA = r.eerrUnidades, B = v.base.eerr2026Unidades, nA = v.base.names;
   const D = await detalleSeguro(v), G = D?.esc[escenario];
+  /* Unidades incluidas en el análisis (por defecto, todas); el Total suma solo las elegidas */
+  let sel = []; try { sel = JSON.parse(almacen.leer('finantia.unidadesSel') || '[]'); } catch { sel = []; }
+  sel = sel.filter(i => Number.isInteger(i) && i >= 0 && i < UA.length); if (!sel.length) sel = UA.map((_, i) => i);
+  const todas = sel.length === UA.length, U = sel.map(i => UA[i]), n = sel.map(i => nA[i]);
+  const sumar = f => sel.reduce((s, i) => s + (f(i) || 0), 0);
+  const totK = k => todas ? r.eerr[k] : sumar(i => UA[i][k]);
   const max = Math.max(...U.map(u => Math.abs(u.EBITDA)), 1);
-  const lineas = (k, tipo) => (tipo === 'det' && k !== 'DS' ? lineasDe(D, k) : []).map(li => ({ li, xs: [...G.units.map(u => u.ln[li]), G.tot.ln[li]] })).filter(x => hayValor(x.xs))
-    .sort((a, z) => Math.abs(z.xs[7]) - Math.abs(a.xs[7]))
-    .map(({ li, xs }) => `<tr class="hijo n1" data-de="${k}" hidden><td>${esc(D.LN[li])}</td>${xs.map(x => `<td class="${cls(x)}">${Mn(x)}</td>`).join('')}</tr>`).join('');
-  c.innerHTML = `<div class="tarjeta"><h2>Estado de resultados por unidad · ${escenario}</h2><p class="nota">Millones de pesos.${D ? ' Toque un rubro para ver sus líneas del presupuesto en cada unidad.' : ''}</p>
-    <div class="tabla-cont"><table id="t-unidades"><thead><tr><th>Rubro</th>${n.map(x => `<th>${esc(x)}</th>`).join('')}<th>Total</th></tr></thead><tbody>
-    ${EERR.map(([k, t, tipo]) => { const h = lineas(k, tipo); return `<tr class="${tipo}"><td>${h ? botonAbrir(k, t) : t}</td>${U.map(u => `<td class="${cls(u[k])}">${Mn(u[k])}</td>`).join('')}<td class="${cls(r.eerr[k])}">${Mn(r.eerr[k])}</td></tr>${h}`; }).join('')}
-    <tr><td>Margen EBITDA</td>${U.map(u => `<td>${P(u.NET ? u.EBITDA / u.NET : null)}</td>`).join('')}<td>${P(r.eerr.EBITDA / r.eerr.NET)}</td></tr>
+  /* Cifras en millones o en % del ingreso neto de cada unidad (y del total) */
+  /* Vista: '2' millones y % (por defecto), '0' solo millones, '1' solo % */
+  const modo = ['0', '1', '2'].includes(almacen.leer('finantia.unidadesPct')) ? almacen.leer('finantia.unidadesPct') : '2';
+  const enPct = modo === '1', ambos = modo === '2', netos = [...U.map(u => u.NET), totK('NET')];
+  const celda = (x, j) => enPct ? `<td class="${cls(x)}">${pctIng(x, netos[j])}</td>`
+    : `<td class="${cls(x)}">${Mn(x)}</td>` + (ambos ? `<td class="pct">${pctIng(x, netos[j])}</td>` : '');
+  const thPct = ambos ? '<th class="pct">%</th>' : '';
+  const xsDe = li => [...sel.map(i => G.units[i].ln[li] || 0), todas ? G.tot.ln[li] || 0 : sumar(i => G.units[i].ln[li])];
+  const filas = (de, ls, d) => ls.map(li => ({ li, xs: xsDe(li) })).filter(x => hayValor(x.xs))
+    .sort((a, z) => Math.abs(z.xs[z.xs.length - 1]) - Math.abs(a.xs[a.xs.length - 1]))
+    .map(({ li, xs }) => `<tr class="hijo n${d}" data-de="${de}" hidden><td>${esc(D.LN[li])}</td>${xs.map(celda).join('')}</tr>`).join('');
+  /* Rubro → nómina (N y C) / costos y gastos → línea */
+  const lineas = (k, tipo) => {
+    const ls = tipo === 'det' && k !== 'DS' && D ? lineasDe(D, k) : [];
+    const nom = ls.filter(li => D.L[li][1] === 'N' || D.L[li][1] === 'C'), cos = ls.filter(li => !nom.includes(li));
+    if (!nom.length || !cos.length) return filas(k, ls, 1);
+    const grupo = (suf, t, grp) => { const id = `${k}-${suf}`, xs = xsDe(grp[0]).map((_, j) => grp.reduce((s, li) => s + xsDe(li)[j], 0));
+      return hayValor(xs) ? `<tr class="hijo n1" data-de="${k}" hidden><td>${botonAbrir(id, t)}</td>${xs.map(celda).join('')}</tr>${filas(id, grp, 2)}` : ''; };
+    return grupo('gN', 'Nómina', nom) + grupo('gC', 'Costos y gastos', cos);
+  };
+  const tTot = todas ? 'Total' : 'Total elegidas';
+  c.innerHTML = `<div class="tarjeta"><h2>Estado de resultados por unidad · ${escenario}</h2><p class="nota">${enPct || ambos ? `${ambos ? 'Millones de pesos y, al lado, ' : ''}cada rubro como % del ingreso neto de la unidad (en ${tTot}, del ingreso neto ${todas ? 'de CEIPA' : 'de las unidades elegidas'}).` : 'Millones de pesos.'}${todas ? '' : ' El total suma solo las unidades elegidas.'}${D ? ' Toque un rubro para ver sus líneas del presupuesto en cada unidad.' : ''}</p>
+    <fieldset class="sel-unidades"><legend>Unidades en el análisis</legend>
+      ${nA.map((x, i) => `<label class="chip"><input type="checkbox" data-uni="${i}" ${sel.includes(i) ? 'checked' : ''}> ${esc(x)}</label>`).join('')}
+      <button class="btn" type="button" id="uni-todas" ${todas ? 'disabled' : ''}>Todas</button></fieldset>
+    <div class="fila-drill"><label>Cifras <select id="unidades-pct">${[['2', 'Millones y % del ingreso neto'], ['0', 'Solo millones de pesos'], ['1', 'Solo % del ingreso neto']].map(([k, t]) => `<option value="${k}" ${modo === k ? 'selected' : ''}>${t}</option>`).join('')}</select></label></div>
+    <div class="tabla-cont"><table id="t-unidades"><thead><tr><th>Rubro</th>${n.map(x => `<th>${esc(x)}</th>${thPct}`).join('')}<th>${tTot}</th>${thPct}</tr></thead><tbody>
+    ${EERR.map(([k, t, tipo]) => { const h = lineas(k, tipo); return `<tr class="${tipo}"><td>${h ? botonAbrir(k, t) : t}</td>${[...U.map(u => u[k]), totK(k)].map(celda).join('')}</tr>${h}`; }).join('')}
+    ${enPct || ambos ? '' : `<tr><td>Margen EBITDA</td>${U.map(u => `<td>${P(u.NET ? u.EBITDA / u.NET : null)}</td>`).join('')}<td>${P(totK('NET') ? totK('EBITDA') / totK('NET') : null)}</td></tr>`}
     </tbody></table></div></div>
     <div class="rejilla">
     <div class="tarjeta"><h3>EBITDA por unidad</h3><div class="barras">
       ${U.map((u, i) => { const w = Math.abs(u.EBITDA) / max * 50; return `<div class="barra"><span>${esc(n[i])}</span><span class="pista"><span class="llenado ${u.EBITDA < 0 ? 'neg' : ''}" data-w="${w.toFixed(2)}" data-l="${(u.EBITDA < 0 ? 50 - w : 50).toFixed(2)}"></span></span><span>${M(u.EBITDA)}</span></div>`; }).join('')}
     </div><p class="nota">El centro de la barra es cero.</p></div>
     <div class="tarjeta"><h3>Ingreso neto frente a 2026E</h3><div class="tabla-cont"><table><thead><tr><th>Unidad</th><th>2026E</th><th>${v.ejercicio}</th><th>Var.</th></tr></thead><tbody>
-      ${U.map((u, i) => `<tr><td>${esc(n[i])}</td><td>${Mn(B[i].IB - B[i].DS)}</td><td>${Mn(u.NET)}</td><td>${P((B[i].IB - B[i].DS) ? u.NET / (B[i].IB - B[i].DS) - 1 : null)}</td></tr>`).join('')}
+      ${sel.map(i => { const u = UA[i], b = B[i].IB - B[i].DS; return `<tr><td>${esc(nA[i])}</td><td>${Mn(b)}</td><td>${Mn(u.NET)}</td><td>${P(b ? u.NET / b - 1 : null)}</td></tr>`; }).join('')}
     </tbody></table></div></div></div>`;
   arbol($('#t-unidades'));
+  $('#unidades-pct').onchange = e => { almacen.poner('finantia.unidadesPct', e.target.value); vUnidades(c, v, escenario); };
+  const guardarSel = xs => { almacen.poner('finantia.unidadesSel', JSON.stringify(xs)); vUnidades(c, v, escenario); };
+  c.querySelectorAll('[data-uni]').forEach(x => x.onchange = () => {
+    const xs = [...c.querySelectorAll('[data-uni]:checked')].map(y => Number(y.dataset.uni));
+    if (!xs.length) { x.checked = true; return aviso('Deje al menos una unidad', true); }
+    guardarSel(xs.length === UA.length ? [] : xs);
+  });
+  $('#uni-todas').onclick = () => guardarSel([]);
 }
 
 /* ---------- supuestos ---------- */

@@ -111,6 +111,7 @@ export function rutasApi(db, auth, asistente, nomina) {
     ruta('DELETE', '/api/presupuesto/nomina/:id', ({ actor, params }) => nomina.retirar(db, actor, entero(params.id))),
 
     /* Evaluación del presupuesto del equipo (solo 2027; requiere el detalle sensible) */
+    ruta('GET', '/api/presupuesto/ejercicios/:anio/terceros', ({ actor, params, query }) => P.tercerosCuenta(db, actor, entero(params.anio), { cuenta: query.cuenta, cc: query.cc || '' })),
     ruta('GET', '/api/presupuesto/ejercicios/:anio/evaluacion', async ({ actor, params }) => ({ evaluacion: await EV.obtenerEvaluacion(db, actor, entero(params.anio)) })),
     ruta('PUT', '/api/presupuesto/ejercicios/:anio/evaluacion', ({ actor, params, body }) => EV.cargarEvaluacion(db, actor, entero(params.anio), body)),
 

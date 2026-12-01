@@ -40,7 +40,8 @@ const COL_BAL = {
   deb: ['debitos', 'debito', 'debe', 'movimiento_debito', 'debitos_del_mes'],
   cre: ['creditos', 'credito', 'haber', 'movimiento_credito', 'creditos_del_mes'],
   sAnt: ['saldo_anterior', 'saldo_inicial'], sFin: ['saldo_final', 'saldo_actual', 'nuevo_saldo', 'saldo'],
-  nit: ['nit', 'tercero', 'nit_tercero', 'identificacion']
+  nit: ['nit', 'tercero', 'nit_tercero', 'identificacion'],
+  nombreNit: ['nombre_nit', 'nombre_tercero', 'nombre_del_tercero', 'razon_social']
 };
 export const columnas = (fila, def) => { const enc = fila.map(normal), col = {}; for (const [k, a] of Object.entries(def)) { const i = enc.findIndex(x => a.includes(x)); if (i >= 0) col[k] = i; } return col; };
 
@@ -67,10 +68,11 @@ export function leerBalance(celdas) {
     const n = k => { const x = numero(val(f, k)); if (!Number.isFinite(x)) falla(DATOS_INVALIDOS, `Fila ${r}: valor inválido ("${val(f, k)}")`); return x; };
     const movimiento = col.mov != null ? n('mov') : col.deb != null ? n('deb') - n('cre') : n('sFin') - n('sAnt');
     const anterior = col.sAnt != null ? n('sAnt') : null;
-    crudas.push({ cuenta, cc, nit: texto(val(f, 'nit')), anterior, nombre: texto(val(f, 'nombre')).slice(0, 120), nombreCC: texto(val(f, 'nombreCC')).slice(0, 120), movimiento });
+    crudas.push({ cuenta, cc, nit: texto(val(f, 'nit')).replace(/\.0+$/, ''), nombreNit: texto(val(f, 'nombreNit')).slice(0, 120), anterior, nombre: texto(val(f, 'nombre')).slice(0, 120), nombreCC: texto(val(f, 'nombreCC')).slice(0, 120), movimiento });
   }
   /* Balance por tercero (NIT), como el de Contai: cada cuenta trae su fila de total sin NIT y luego una
-     fila por tercero. Se usa el total; si una cuenta no lo trae, se suman sus terceros. Nunca se guarda el NIT. */
+     fila por tercero. Se usa el total; si una cuenta no lo trae, se suman sus terceros. Las filas por tercero de
+     las cuentas de resultados se devuelven aparte (`terceros`): el servicio las guarda cifradas. */
   const conTotal = new Set(crudas.filter(x => !x.nit).map(x => `${x.cc}|${x.cuenta}`));
   const unidas = new Map();
   for (const x of crudas) {
@@ -87,7 +89,9 @@ export function leerBalance(celdas) {
   const filas = sinTerceros.filter(x => !porCC.get(x.cc).some(c => c.length > x.cuenta.length && c.startsWith(x.cuenta)));
   if (!filas.length) falla(DATOS_INVALIDOS, 'El balance de prueba no trae cuentas');
   if (filas.length > 200000) falla(DATOS_INVALIDOS, 'El balance supera 200.000 filas');
-  return { filas, forma, porTercero: col.nit != null, conCC: col.cc != null, fecha: fechaDelTitulo(celdas.slice(0, h)) };
+  const terceros = crudas.filter(x => x.nit && /^[4-7]/.test(x.cuenta) && (x.movimiento || x.anterior))
+    .map(x => [x.cuenta, x.cc, x.nit, x.nombreNit, x.movimiento, x.anterior]);
+  return { filas, terceros, forma, porTercero: col.nit != null, conCC: col.cc != null, fecha: fechaDelTitulo(celdas.slice(0, h)) };
 }
 
 /** Mes y año del corte en el título del archivo ("Balance de Prueba ... Sep-30-2026", "a 30 de septiembre de 2026", "2026-09-30"). */

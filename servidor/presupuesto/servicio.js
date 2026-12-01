@@ -12,6 +12,8 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { crearModelo, DEFAULTS, ESCS, FIXED, lineasMensuales } from '../../motor/index.js';
+import { resumenVigente } from '../../motor/presupuesto.js';
+import { tercerosDelAnio, repartirTerceros } from '../ejecucion/servicio.js';
 import { exigir, veDetalleSensible } from '../admin/permisos.js';
 import { registrar } from '../admin/bitacora.js';
 import { falla, DATOS_INVALIDOS, NO_ENCONTRADO, ESTADO_INVALIDO, NO_AUTORIZADO } from '../errores.js';
@@ -125,11 +127,17 @@ function resumenEscenario(x) {
  * Datos base cargados antes de que existiera el reparto de nómina por unidad (REP, Nomina_Asignacion):
  * se completa con el de datos/base2026.json de la instalación si la estructura de líneas coincide.
  */
+let baseInstalada;
 async function completarDatos(datos) {
-  if (datos.REP) return datos;
+  if (datos.REP && datos.DD) return datos;
   try {
-    const f = JSON.parse((await import('node:fs')).readFileSync(new URL('../../datos/base2026.json', import.meta.url)));
-    if (f.REP && f.LP?.length === datos.LP?.length) return { ...datos, REP: f.REP };
+    const f = baseInstalada ??= JSON.parse((await import('node:fs')).readFileSync(new URL('../../datos/base2026.json', import.meta.url)));
+    let d = datos;
+    if (!d.REP && f.REP && f.LP?.length === d.LP?.length) d = { ...d, REP: f.REP };
+    /* Sin el auxiliar (sitio de pruebas): el reparto por centro de costos y cuenta de la base 2026 de la
+       instalación, si las líneas coinciden; es el mismo que usa Ejecución. Solo llega a quien ve el detalle sensible. */
+    if (!d.DD && f.DD && f.LN?.length === d.LN?.length && f.LN.every((n, i) => n === d.LN[i])) d = { ...d, DD: f.DD, CCN: f.CCN, CTN: f.CTN };
+    return d;
   } catch { /* sin archivo: se deja como está */ }
   return datos;
 }
@@ -345,7 +353,7 @@ export async function obtenerVersion(db, actor, versionId) {
   const v = await leerVersion(db, versionId);
   const res = {};
   for (const r of (await db.query('SELECT escenario, resumen, motor_version, calculado_en FROM resultado WHERE version_id = $1', [v.id])).rows)
-    res[r.escenario] = { ...(typeof r.resumen === 'string' ? JSON.parse(r.resumen) : r.resumen), motorVersion: r.motor_version, calculadoEn: r.calculado_en };
+    res[r.escenario] = { ...resumenVigente(typeof r.resumen === 'string' ? JSON.parse(r.resumen) : r.resumen), motorVersion: r.motor_version, calculadoEn: r.calculado_en };
   const decisiones = (await db.query(`SELECT d.ronda, d.decision, d.observaciones, d.fecha, u.nombre FROM decision_aprobacion d JOIN usuario u ON u.id = d.usuario_id WHERE d.version_id = $1 ORDER BY d.id`, [v.id])).rows;
   return { ...v, resultados: res, decisiones };
 }
@@ -404,4 +412,24 @@ export async function historialVersion(db, actor, versionId) {
   exigir(actor, M, 'ver');
   return (await db.query(`SELECT b.fecha, u.nombre, b.accion, b.antes, b.despues, b.detalle FROM bitacora b LEFT JOIN usuario u ON u.id = b.usuario_id
     WHERE b.modulo = 'PRESUPUESTO' AND b.entidad = 'version' AND b.entidad_id = $1 ORDER BY b.id DESC LIMIT 200`, [String(versionId)])).rows;
+}
+
+/**
+ * Terceros de una cuenta para el drill down del presupuesto: cómo se repartió esa cuenta entre terceros en el año
+ * anterior, según los balances de prueba por NIT cargados en Ejecución (lo acumulado al último mes cargado).
+ * Es una estimación del peso de cada tercero, no un compromiso. Solo con el detalle sensible del Presupuesto.
+ */
+const cacheTerceros = new Map();
+export async function tercerosCuenta(db, actor, anio, { cuenta, cc = '' }) {
+  exigir(actor, M, 'ver');
+  if (!veDetalleSensible(actor, M)) falla(NO_AUTORIZADO, 'El detalle por tercero requiere el detalle sensible del módulo Presupuesto');
+  if (!/^\d{1,12}$/.test(String(cuenta || ''))) falla(DATOS_INVALIDOS, 'Cuenta inválida');
+  const previo = anio - 1;
+  const marca = (await db.query('SELECT max(mes) AS mes, max(cargado_en) AS en FROM ejecucion_mes WHERE anio = $1 AND terceros IS NOT NULL', [previo])).rows[0];
+  if (!marca?.mes) return { anio: previo, hasta: null, terceros: [] };
+  const clave = `${previo}|${marca.mes}|${new Date(marca.en).getTime()}`;
+  if (!cacheTerceros.has(clave)) { cacheTerceros.clear(); cacheTerceros.set(clave, await tercerosDelAnio(db, previo, { conAnterior: true })); }
+  const { porCuenta } = cacheTerceros.get(clave);
+  const m = porCuenta.get(`${cc || ''}|${cuenta}`) || porCuenta.get(`|${cuenta}`);
+  return { anio: previo, hasta: Number(marca.mes), terceros: repartirTerceros(1, m).map(t => ({ nit: t.nit, nombre: t.nombre, peso: t.valor })) };
 }
