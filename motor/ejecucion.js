@@ -13,8 +13,9 @@
  *  3. si tampoco, queda "sin clasificar" y se muestra aparte.
  * Lo que en el auxiliar se repartía por inductor (unidad −1) se reparte con la participación de
  * cada unidad en el presupuesto de esa línea (o en la base 2026 si la línea no tiene presupuesto).
- * ESIC queda por fuera (decisión de Diego, 2026-12-01): todo el movimiento de los centros de costos de ESIC
- * (ingresos, descuentos, otros ingresos, costos y gastos) va a `aparte` y no entra en el real. Sin centro de
+ * ESIC queda por fuera (decisión de Diego, 2026-12-01): el movimiento de los centros de costos de ESIC (ingresos,
+ * descuentos, costos y gastos) va a `aparte` y no entra en el real; sus otros ingresos (cuentas 48: lo que CEIPA
+ * le factura a ESIC, su 15 %) sí entran. Sin centro de
  * costos (balance por tercero) solo se pueden separar los ingresos y descuentos, con su peso en el auxiliar.
  */
 export const UNIDADES = ['PRE', 'POS', 'MAE', 'PLUS', 'EXT', 'URE', 'BAQ'];
@@ -98,8 +99,10 @@ export function clasificarBalance(filas, datos, mapa, part) {
   for (const f of filas) {
     if (!esDeResultados(f.cuenta) || !f.movimiento) continue;
     total += f.movimiento;
-    /* ESIC por fuera: con centro de costos se sabe exactamente qué es de ESIC */
-    if (f.cc && esESIC(f)) {
+    /* ESIC por fuera: con centro de costos se sabe exactamente qué es de ESIC. Lo único que percibe CEIPA de ESIC
+       (el 15 % de los ingresos de pregrado, decisión de Diego 2026-12-01) se factura a ESIC y se registra en otros
+       ingresos (48): eso sí entra en el resultado de CEIPA, en la línea de otros ingresos. */
+    if (f.cc && esESIC(f) && !/^48/.test(String(f.cuenta))) {
       const cod = mapa.cuenta.get(String(f.cuenta))?.[0] ? datos.L[mapa.cuenta.get(String(f.cuenta))[0][0]][1] : 'OTRO';
       const k = /^4/.test(String(f.cuenta)) ? (cod === 'DS' ? 'DS' : cod === 'IB' ? 'IB' : 'OI') : 'GASTO';
       aparte[k] = (aparte[k] || 0) + f.movimiento * (k === 'GASTO' || k === 'DS' ? 1 : -1); continue;

@@ -69,7 +69,7 @@ function vTablero(c, t, mod) {
   if (sinCC.length) avisos.push(`El balance ${sinCC.length > 1 ? 'de algunos meses' : 'de ' + MESES_L[sinCC[0].mes - 1]} no trae centro de costos (es por tercero): los totales son exactos, pero el reparto por unidad se estima con la participación de cada cuenta en el auxiliar 2026 y ESIC queda dentro de Pregrado (sus ingresos y descuentos se compensan; el neto casi no cambia). Para el análisis exacto por unidad, suba el balance de prueba por centro de costos.`);
   const esic = t.meses.filter(m => m.mes <= est.hasta && m.conCC).reduce((o, m) => { for (const [k, v] of Object.entries(m.aparte || {})) o[k] = (o[k] || 0) + v; return o; }, {});
   const esicIng = (esic.IB || 0) - (esic.DS || 0) + (esic.OI || 0), esicGas = esic.GASTO || 0;
-  if (Math.abs(esicIng) >= 1e6 || Math.abs(esicGas) >= 1e6) avisos.push(`ESIC queda por fuera: sus centros de costos no entran en estas cifras (a ${MESES_L[est.hasta - 1]}: ingresos netos ${M(esicIng)}, costos y gastos ${M(esicGas)}, resultado ${M(esicIng - esicGas)}).`);
+  if (Math.abs(esicIng) >= 1e6 || Math.abs(esicGas) >= 1e6) avisos.push(`ESIC queda por fuera: sus ingresos, descuentos y costos no entran en estas cifras (a ${MESES_L[est.hasta - 1]}: ingresos netos ${M(esicIng)}, costos y gastos ${M(esicGas)}). Lo que CEIPA le factura a ESIC sí entra, en otros ingresos.`);
   if (Math.abs(sinClas) >= 1e6) avisos.push(`${M(Math.abs(sinClas))} de movimiento quedó sin clasificar (cuentas o centros de costos que no estaban en el reparto 2026)${t.sensible ? '; ver la lista al final' : ''}.`);
 
   c.innerHTML = `

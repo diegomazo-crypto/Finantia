@@ -156,9 +156,14 @@ describe('ESIC por fuera', () => {
       { cuenta: cta, cc: '1701003', nombreCC: 'DOCENCIA PREGRADO ESIC', movimiento: 100 },
       { cuenta: ing, cc: '1701001', nombreCC: 'CONVENIO EDUCATIVO ESIC', movimiento: -300 }
     ];
+    const oi = [...mapa.cuenta.keys()].find(c => /^48/.test(c));
     const x = clasificarBalance(filas, datos, mapa, part);
     assert.equal(x.real.flat().reduce((s, v) => s + Math.abs(v), 0), 0);
     assert.equal(x.aparte.GASTO, 100);
     assert.equal((x.aparte.IB || 0) + (x.aparte.OI || 0), 300);
+    /* Lo que CEIPA le factura a ESIC (otros ingresos) sí entra */
+    const y = clasificarBalance([{ cuenta: oi, cc: '1701003', nombreCC: 'DOCENCIA PREGRADO ESIC', movimiento: -50 }], datos, mapa, part);
+    assert.ok(Math.abs(y.real.flat().reduce((s, v) => s + v, 0) - 50) < 1e-6);
+    assert.equal(y.aparte.OI, undefined);
   });
 });
