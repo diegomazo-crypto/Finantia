@@ -63,12 +63,13 @@ export function jornadaEstudiante(sede, modalidad, jornada) {
 /** Planes ordenados por programa|pensum (periodo del plan, orden, fila), nombres de núcleo y núcleos comunes. */
 export function leerPlanes(planes) {
   const filas = planes.map((r, i) => ({ nivel: S(r.NIVEL).toUpperCase(), prog: N(r.PROGRAMA), nomProg: S(r.NOMBRE_PROGRAMA), pensum: N(r.PENSUM),
-    per: N(r.PERIODO) || 0, cod: S(r.NUCLEO), nombre: S(r.NOMBRE).toUpperCase(), orden: N(r.ORDEN), i })).filter(r => r.prog != null && r.cod);
+    per: N(r.PERIODO) || 0, cod: S(r.NUCLEO), nombre: S(r.NOMBRE).toUpperCase(), orden: N(r.ORDEN), cred: N(r.CREDITOS), i })).filter(r => r.prog != null && r.cod);
   filas.sort((a, b) => a.prog - b.prog || a.pensum - b.pensum || a.per - b.per || (a.orden ?? 1e9) - (b.orden ?? 1e9) || a.i - b.i);
-  const planes_ = {}, nombres = {}, niveles = {}, carreras = {}, nombresProg = {};
+  const planes_ = {}, nombres = {}, niveles = {}, carreras = {}, nombresProg = {}, creditos = {};
   for (const r of filas) {
     (planes_[`${r.prog}|${r.pensum}`] ||= []).push(r.cod);
     if (!(r.cod in nombres)) nombres[r.cod] = r.nombre;
+    if (r.cred != null && !(r.cod in creditos)) creditos[r.cod] = r.cred;
     niveles[r.prog] = r.nivel;
     if (r.nomProg && !(r.prog in nombresProg)) nombresProg[r.prog] = r.nomProg.replace(/\s+/g, ' ').trim();
     if (r.nivel === 'PREGRADO') (carreras[r.nombre] ||= new Set()).add(r.nomProg);
@@ -79,7 +80,7 @@ export function leerPlanes(planes) {
   for (const r of filas) if (r.nivel === 'PREGRADO' && r.per) anioPlan[r.nombre] = Math.min(anioPlan[r.nombre] ?? 99, r.per);
   const porProg = {};
   for (const k of Object.keys(planes_)) (porProg[Number(k.split('|')[0])] ||= []).push(k);
-  return { planes: planes_, nombres, niveles, comunes, anioPlan, porProg, nombresProg };
+  return { planes: planes_, nombres, niveles, comunes, anioPlan, porProg, nombresProg, creditos };
 }
 
 const rangoEstado = e => (e.startsWith('MATRICULADO') ? 0 : e.startsWith('RETIRADO') ? 3 : e.includes('RESERVA') ? 1 : 2);

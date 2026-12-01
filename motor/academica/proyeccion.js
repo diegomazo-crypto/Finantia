@@ -43,7 +43,22 @@ export const SUPUESTOS_ACADEMICOS = {
     'ANALISIS CONTABLE TRIDIMENSIONAL': 'GESTION DE INFORMACION 2: ANALISIS CONTABLE TRIDIMENSIONAL'
   },
   sinGrupo: ['PROYECCION PROFESIONAL'],  /* núcleos que el estudiante cursa sin grupo programado (como lo hace el equipo) */
-  nocturnaBarranquillaPropia: true      /* el híbrido nocturno de Barranquilla va en grupos propios (BN), no con Sabaneta; la virtual sí se junta */
+  nocturnaBarranquillaPropia: true,     /* el híbrido nocturno de Barranquilla va en grupos propios (BN), no con Sabaneta; la virtual sí se junta */
+  mellizos: 'abiertos',                 /* núcleos de 4 créditos se cursan de a dos en el periodo: true = siempre; 'abiertos' = el segundo solo si su grupo abre; false = no */
+  /* metas de nuevos por programa (Así Vamos 2027, intake 1): reparten los nuevos de cada intake; null = la mezcla de los nuevos del año en curso.
+     programa = nombre del programa en los planes; intakes = en qué intakes abre (vacío = todos). Dentro del programa, la jornada y el código salen de la mezcla del año en curso. */
+  metasPrograma: {
+    Sabaneta: [
+      { programa: 'ADMINISTRACION DE NEGOCIOS INTERNACIONALES', meta: 86 }, { programa: 'ADMINISTRACION DE EMPRESAS', meta: 130 },
+      { programa: 'ADMINISTRACION DE MERCADEO', meta: 76 }, { programa: 'ADMINISTRACION HUMANA', meta: 44 },
+      { programa: 'ADMINISTRACION FINANCIERA', meta: 50 }, { programa: 'CONTADURIA PUBLICA', meta: 38 },
+      { programa: 'MARKETING DIGITAL', meta: 80 }, { programa: 'DERECHO', meta: 48, intakes: [1] },
+      { programa: 'INGENIERIA DE SISTEMAS', meta: 43 }, { programa: 'INGENIERIA FINANCIERA Y DE RIESGO', meta: 35 },
+      { programa: 'INGENIERIA INDUSTRIAL', meta: 18 }, { programa: 'INGENIERIA ROBOTICA', meta: 15 },
+      { programa: 'ESTADISTICA Y CIENCIA DE DATOS', meta: 22 }
+    ],
+    Barranquilla: null
+  }
 };
 /** Nombre de núcleo para comparar: sin tildes, mayúsculas y espacios simples. */
 export const claveNucleo = n => String(n ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().replace(/\s+/g, ' ').trim();
@@ -92,6 +107,7 @@ export function proyectar(base, sup = {}) {
   const nombre = c => { let v = memo.get(c); if (v === undefined) { const k = claveNucleo(base.nombres[c] || c), d = EQ[k] || k; v = canon[d] || d; memo.set(c, v); } return v; };
   const comunes = new Set(base.comunes.map(n => nombre(n)));
   const sinGrupo = new Set((S.sinGrupo || []).map(n => nombre(n)));
+  const CR = base.creditos || {}, medio = c => S.mellizos && CR[c] === 4;
   const bnPropia = (u, seg) => !!S.nocturnaBarranquillaPropia && u === 'Barranquilla' && seg === 'HN';
   const segDe = (u, seg) => (bnPropia(u, seg) ? 'BN' : seg);
   /* jornada en la que el estudiante toma el núcleo: el nocturno de Barranquilla ve los comunes en BN y los específicos con Sabaneta (HN) */
@@ -109,6 +125,23 @@ export function proyectar(base, sup = {}) {
     }
   }
   const mezN = { Sabaneta: mezcla(mixN.Sabaneta), Barranquilla: mezcla(mixN.Barranquilla) };
+  /* con metas por programa: mezcla por intake = meta del programa × participación de cada código y jornada dentro del programa */
+  const progDe = pr => claveNucleo(base.nombresProg?.[pr] || '');
+  const mezNI = {};
+  for (const u of ['Sabaneta', 'Barranquilla']) {
+    const L = S.metasPrograma?.[u]; if (!Array.isArray(L) || !L.length) continue;
+    const fam = {}; for (const [k, w] of Object.entries(mixN[u])) { const f = progDe(Number(k.split('|')[0])); (fam[f] ||= {})[k] = w; }
+    mezNI[u] = [1, 2, 3, 4, 5].map(tp => {
+      const par = {};
+      for (const q of L) {
+        if (Array.isArray(q.intakes) && q.intakes.length && !q.intakes.includes(tp)) continue;
+        const F = fam[claveNucleo(q.programa)]; if (!F || !(q.meta > 0)) continue;
+        const t = Object.values(F).reduce((a, b) => a + b, 0);
+        for (const [k, w] of Object.entries(F)) par[k] = (par[k] || 0) + q.meta * w / t;
+      }
+      return Object.keys(par).length ? mezcla(par) : mezN[u];
+    });
+  }
   const mezE = base.estudiantes.map(e => mezcla(e.mix && Object.keys(e.mix).length ? e.mix : { 'VIRTUAL SABANETA|V': 1 }));
 
   const estados = {};      /* periodo|unidad|jornada → {matriculados, reserva, graduados, desertores} (suma de réplicas) */
@@ -126,7 +159,7 @@ export function proyectar(base, sup = {}) {
       const [ty, tp] = t.split('-').map(Number);
       if (ti >= 1) {
         for (const u of ['Sabaneta', 'Barranquilla']) {
-          const z = mezN[u]; if (!z.claves.length) continue;
+          const z = mezNI[u]?.[tp - 1] || mezN[u]; if (!z.claves.length) continue;
           const tot = (S.metas[u]?.[tp - 1] || 0) * Math.pow(1 + (S.crecimiento || 0), Math.max(0, ty - anioObjetivo));
           const n = Math.floor(tot) + (rnd() < tot - Math.floor(tot) ? 1 : 0);
           for (let q = 0; q < n; q++) {
@@ -159,9 +192,14 @@ export function proyectar(base, sup = {}) {
         let el = opts.findIndex(o => abiertos.has(`${jor(s, o)}|${o}`)), seg = el >= 0 ? jor(s, opts[el]) : s.seg;
         if (el < 0) for (const a of S.alterna[s.seg] || []) { const j = opts.findIndex(o => abiertos.has(`${a}|${o}`)); if (j >= 0) { el = j; seg = a; break; } }
         if (el < 0) { el = 0; seg = jor(s, opts[0]); abiertos.add(`${seg}|${opts[0]}`); }
-        s.cur = el;
+        s.cur = [el];
         sumar(asign, `${seg}|${opts[el]}`);
         sumar(dem, `${t}|${s.u}|${seg}|${opts[el]}`);
+        if (medio(s.pend[el])) {     /* mellizo: el siguiente núcleo de 4 créditos pendiente, en el mismo periodo */
+          const m = s.pend.findIndex((c, i) => i !== el && medio(c));
+          const o2 = m >= 0 ? nombre(s.pend[m]) : null, sg2 = o2 && (abiertos.has(`${seg}|${o2}`) ? seg : jor(s, o2));
+          if (o2 && (S.mellizos !== 'abiertos' || abiertos.has(`${sg2}|${o2}`))) { abiertos.add(`${sg2}|${o2}`); s.cur.push(m); sumar(asign, `${sg2}|${o2}`); sumar(dem, `${t}|${s.u}|${sg2}|${o2}`); }
+        }
         if (seg !== s.seg) sumar(alt, `${t}|${s.seg}|${seg}`);
       }
       for (const [k, n] of Object.entries(asign)) if (!sinGrupo.has(k.split('|')[1])) sumar(grp, `${t}|${k}`, Math.ceil(n / S.tope[k.split('|')[0]]));
@@ -170,9 +208,10 @@ export function proyectar(base, sup = {}) {
         if (s.st === 'D' || s.st === 'G') continue;
         const key = `${t}|${s.u}|${s.seg}`, o = (estados[key] ||= { matriculados: 0, reserva: 0, graduados: 0, desertores: 0, noVuelven: 0 });
         if (s.st === 'X') { s.st = 'D'; o.noVuelven++; continue; }
-        if (s.cur >= 0) {
+        if (s.cur !== -1) {
           o.matriculados++;
-          if (rnd() >= S.perdida[s.seg]) s.pend.splice(s.cur, 1);
+          const ap = s.cur.filter(() => rnd() >= S.perdida[s.seg]).sort((a, b) => b - a);
+          for (const i of ap) s.pend.splice(i, 1);
           s.cur = -1;
           if (!s.pend.length) { s.st = 'G'; o.graduados++; continue; }
         } else o.reserva++;

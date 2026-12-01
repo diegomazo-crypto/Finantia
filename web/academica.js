@@ -276,7 +276,13 @@ function vSupuestos(c, d, mod) {
       ${(() => { const D = d.porDefecto.supuestos, Q = S.equivalencias || D.equivalencias, SG = S.sinGrupo || D.sinGrupo, BQ = S.nocturnaBarranquillaPropia ?? D.nocturnaBarranquillaPropia;
         return `<div class="formfila"><label class="campo"><input type="checkbox" id="ac-bnprop" ${BQ ? 'checked' : ''} ${edita ? '' : 'disabled'}> El nocturno de Barranquilla toma los núcleos comunes en grupos propios (BN) y los específicos con Sabaneta (HN); la virtual se junta con Sabaneta</label></div>`
           + `<label class="campo">Mismo núcleo en el plan anterior y en el nuevo (uno por línea: nombre anterior = nombre nuevo); se programan juntos<textarea id="ac-equiv" rows="5" style="width:100%" ${edita ? '' : 'disabled'}>${esc(Object.entries(Q).map(([a, b]) => `${a} = ${b}`).join('\n'))}</textarea></label>`
+          + `<div class="formfila"><label class="campo">Mellizos (núcleos de 4 créditos que se cursan de a dos en el periodo)<select id="ac-mell" ${edita ? '' : 'disabled'}>${[['abiertos', 'El segundo solo si su grupo abre'], ['true', 'Siempre los dos'], ['false', 'Uno por periodo']].map(([v, t]) => `<option value="${v}" ${String(S.mellizos ?? D.mellizos) === v ? 'selected' : ''}>${t}</option>`).join('')}</select></label></div>`
           + `<label class="campo">Núcleos que se cursan sin grupo programado (uno por línea)<textarea id="ac-singrupo" rows="2" style="width:100%" ${edita ? '' : 'disabled'}>${esc(SG.join('\n'))}</textarea></label>`; })()}
+      <h3>Nuevos por programa (Así Vamos 2027)</h3>
+      ${(() => { const D = d.porDefecto.supuestos.metasPrograma, MP = { ...D, ...(S.metasPrograma || {}) };
+        return ['Sabaneta', 'Barranquilla'].map(u => { const L = MP[u]; return L && L.length ? tabla([`Programa (${u})`, 'Meta intake 1', 'Abre en intakes (vacío = todos)'], L.map((q, i) => fila([esc(q.programa), inp(`mp-${u}-${i}`, q.meta, '1'), `<input type="text" id="mpi-${u}-${i}" value="${esc((q.intakes || []).join(','))}" style="width:90px" ${edita ? '' : 'disabled'}>`])))
+          : `<p class="nota">${u}: sin metas por programa; los nuevos se reparten con la mezcla de programas de los nuevos del año en curso.</p>`; }).join(''); })()}
+      <p class="nota">Las metas por programa reparten los nuevos de cada intake (los totales por intake siguen siendo los de «Nuevos por intake»). Dentro de cada programa, la jornada sale de la mezcla de los nuevos del año en curso.</p>
       <h3>Calendario académico</h3>
       ${(() => { const CD = d.porDefecto.supuestos.calendario, CA = S.calendario || CD;
         return `<p class="nota">Cargado con la ${esc(CA.resolucion || CD.resolucion)}. Las fechas son editables: si el Consejo Académico expide otra resolución, actualícelas aquí y guarde.</p>`
@@ -336,6 +342,9 @@ function vSupuestos(c, d, mod) {
     pausa: num('ac-pausa') / 100, recuperacion: num('ac-recup') / 100, ventana: num('ac-ventana'), replicas: num('ac-replicas'), price: num('ac-price') / 100, ipc: num('ac-ipc') / 100,
     metas: Object.fromEntries(['Sabaneta', 'Barranquilla'].map(u => [u, [0, 1, 2, 3, 4].map(i => num(`meta-${u}-${i}`))])),
     nocturnaBarranquillaPropia: $('#ac-bnprop').checked,
+    mellizos: ({ true: true, false: false, abiertos: 'abiertos' })[$('#ac-mell').value],
+    metasPrograma: (() => { const D = d.porDefecto.supuestos.metasPrograma, MP = { ...D, ...(S.metasPrograma || {}) };
+      return Object.fromEntries(['Sabaneta', 'Barranquilla'].map(u => [u, MP[u] && MP[u].length ? MP[u].map((q, i) => { const it = $(`#mpi-${u}-${i}`).value.split(/[,; ]+/).map(Number).filter(x => x >= 1 && x <= 5); return { programa: q.programa, meta: num(`mp-${u}-${i}`), ...(it.length ? { intakes: it } : {}) }; }) : null])); })(),
     equivalencias: Object.fromEntries($('#ac-equiv').value.split('\n').map(l => l.split('=').map(x => x.trim())).filter(x => x.length === 2 && x[0] && x[1])),
     sinGrupo: $('#ac-singrupo').value.split('\n').map(x => x.trim()).filter(Boolean),
     calendario: (() => { const CD = d.porDefecto.supuestos.calendario, CA = S.calendario || CD; return { resolucion: CA.resolucion || CD.resolucion, periodos: CA.periodos.map((q, i) => ({ periodo: q.periodo, inicio: $(`#cp-${i}-a`).value, fin: $(`#cp-${i}-b`).value })) }; })(),

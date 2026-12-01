@@ -179,6 +179,16 @@ function validarSupuestos(s) {
   }
   if (s.sinGrupo != null && !(Array.isArray(s.sinGrupo) && s.sinGrupo.length <= 50 && s.sinGrupo.every(x => typeof x === 'string' && x.length <= 150))) falla(DATOS_INVALIDOS, 'Núcleos sin grupo inválidos');
   if (s.nocturnaBarranquillaPropia != null && typeof s.nocturnaBarranquillaPropia !== 'boolean') falla(DATOS_INVALIDOS, 'Valor inválido en nocturna de Barranquilla');
+  if (s.mellizos != null && ![true, false, 'abiertos'].includes(s.mellizos)) falla(DATOS_INVALIDOS, 'Valor inválido en mellizos');
+  if (s.metasPrograma != null) {
+    const M = s.metasPrograma;
+    if (typeof M !== 'object' || Array.isArray(M)) falla(DATOS_INVALIDOS, 'Metas por programa inválidas');
+    for (const [u, L] of Object.entries(M)) {
+      if (!['Sabaneta', 'Barranquilla'].includes(u)) falla(DATOS_INVALIDOS, `Unidad desconocida en metas por programa: ${u}`);
+      if (L != null && !(Array.isArray(L) && L.length <= 60 && L.every(q => q && typeof q.programa === 'string' && q.programa.length <= 120 && typeof q.meta === 'number' && q.meta >= 0 && q.meta <= 10000
+        && (q.intakes == null || (Array.isArray(q.intakes) && q.intakes.every(i => [1, 2, 3, 4, 5].includes(i))))))) falla(DATOS_INVALIDOS, 'Metas por programa inválidas');
+    }
+  }
   if (s.calendario != null) {
     const C = s.calendario;
     if (typeof C !== 'object' || Array.isArray(C) || !Array.isArray(C.periodos) || C.periodos.length > 10) falla(DATOS_INVALIDOS, 'Calendario inválido');

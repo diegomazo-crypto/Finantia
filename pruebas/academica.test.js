@@ -149,6 +149,15 @@ describe('Proyección, asignación e ingreso', () => {
     const bq = r => r.programacion.filter(x => x.jornada === 'HN').reduce((a, x) => a + x.Barranquilla, 0);
     assert.ok(bq(R4) <= bq(R3));
   });
+  test('mellizos: los núcleos de 4 créditos se cursan de a dos; una matrícula por periodo', () => {
+    const cr = {}; for (const pl of Object.values(B.planes)) pl.forEach(c => { cr[c] = 4; });
+    const B4 = { ...B, creditos: cr }, est = r => r.programacion.reduce((a, x) => a + x.estudiantes, 0);
+    const R0 = proyectar(B4, { ...SUP, mellizos: false }), R1 = proyectar(B4, { ...SUP, mellizos: true });
+    assert.ok(est(R1) > est(R0) * 1.5, 'cada estudiante ve dos núcleos');
+    const mat = r => r.estados.reduce((a, x) => a + x.matriculados, 0);
+    assert.ok(Math.abs(mat(R1) - mat(R0)) / mat(R0) < 0.25, 'la matrícula sigue siendo una por periodo');
+    assert.ok(est(proyectar(B4, { ...SUP, mellizos: 'abiertos' })) <= est(R1));
+  });
   test('reproducible con la misma semilla; grupos enteros que respetan el tope', () => {
     assert.deepEqual(proyectar(B, SUP).programacion, P.programacion);
     const alReves = { ...B, mixProg: {}, estudiantes: B.estudiantes.map(e => ({ ...e, mix: Object.fromEntries(Object.entries(e.mix).reverse()) })) };
