@@ -50,9 +50,26 @@ export function mentorPorNucleoNoche() {
   SEGS.forEach(([m, t, J, Es, , cv], k) => { if (m === 'baq' || t !== 'c' || cv) return; E += Es; if (PERIODOS_ACAD.segs[k] === 'PN') { En += Es; Jn += J; } });
   return E && Jn ? total * En / E / Jn : 0;
 }
+/* Estudiantes y grupos 2027 por sede y tipo de curso */
+export const GRPN = (() => { const o = {}; SEGS.forEach(([m, t, J, E]) => { const k = m + '_' + t; o[k] = o[k] || { J: 0, E: 0 }; o[k].J += J; o[k].E += E; }); return o; })();
+/* Desde 2026-12-01 (Rectoría) el tamaño de grupo y los grupos van en enteros hacia arriba. gruposEnteros = false
+   reproduce el simulador 1.0 publicado (tamaños y grupos con decimales); solo lo usan sus pruebas de equivalencia. */
+export const OPCIONES_MOTOR = { gruposEnteros: true };
+/** Tamaño de grupo en número entero, redondeado hacia arriba. */
+export const tamanoEntero = x => (OPCIONES_MOTOR.gruposEnteros ? Math.ceil(x - 1e-9) : x);
+/**
+ * Grupos con el tamaño dado / grupos de hoy. Sin tamaño fijado (y bajo el tope) los grupos son los de hoy.
+ * Con tamaño fijado, el tamaño va en entero hacia arriba y los grupos también son enteros: ⌈estudiantes / tamaño⌉.
+ */
+export function razonGrupos(k, fijado, tope) {
+  const { J, E } = GRPN[k];
+  if (!fijado && GRP[k] <= tope) return 1;
+  const S = Math.min(tamanoEntero(fijado || GRP[k]), tope);
+  return OPCIONES_MOTOR.gruposEnteros ? Math.ceil(E / S - 1e-9) / J : GRP[k] / S;
+}
 export function grpFactor(p, sede, vert) {
   const g = p.grp || {}; let a = 0, b = 0;
-  SEGS.forEach(([m, t, J, E, pt, cv, cn]) => { if ((sede === 'baq') !== (m === 'baq')) return; const c = vert ? cv : cn; if (!c) return; const k = m + '_' + t, S = Math.min(g[k] || GRP[k], TOPE(p)[m]), r = GRP[k] / S, P = J * pt;
+  SEGS.forEach(([m, t, J, E, pt, cv, cn]) => { if ((sede === 'baq') !== (m === 'baq')) return; const c = vert ? cv : cn; if (!c) return; const k = m + '_' + t, r = razonGrupos(k, g[k], TOPE(p)[m]), P = J * pt;
     a += c * Math.max(0, (J * r - P) / Math.max(1e-9, J - P)); b += c; });
   return b ? a / b : 1;
 }

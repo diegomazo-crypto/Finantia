@@ -7,7 +7,10 @@
  */
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { compute, pyg, project, crearModelo, tornado, equilibrio, optimizarProgramacion, ESCS } from '../motor/index.js';
+import { compute, pyg, project, crearModelo, tornado, equilibrio, optimizarProgramacion, ESCS, OPCIONES_MOTOR } from '../motor/index.js';
+
+/* El simulador 1.0 usa tamaños y grupos con decimales: se compara con ese mismo cálculo */
+OPCIONES_MOTOR.gruposEnteros = false;
 import { datos, leerJSON, cuadra, TOL_COP } from './comun.js';
 
 const REF = leerJSON('./referencias/simulador_v1.json');

@@ -319,7 +319,7 @@ export async function vCosto(c, v, escenario, ctx) {
       <p class="nota">La fila final compara la programación de hoy con la de ninguna palanca. Cátedra de hoy: ${M(hoy.cat)}.</p>
       <h3>Tamaño de grupo con las tres palancas</h3>
       <div class="tabla-cont"><table><thead><tr><th>Sede y tipo de curso</th><th>Estudiantes</th><th>Grupos hoy</th><th>Tamaño hoy</th><th>Tamaño optimizado</th><th>Grupos optimizados</th></tr></thead><tbody>
-      ${o.segmentos.map(s => `<tr><td>${SEG[s.k]}</td><td>${nf0.format(s.estudiantes)}</td><td>${nf0.format(s.gruposHoy)}</td><td>${nf1.format(s.tamanoHoy)}</td><td>${nf1.format(s.tamanoOpt)}</td><td>${nf0.format(s.gruposOpt)}</td></tr>`).join('')}
+      ${o.segmentos.map(s => `<tr><td>${SEG[s.k]}</td><td>${nf0.format(s.estudiantes)}</td><td>${nf0.format(s.gruposHoy)}</td><td>${nf0.format(s.tamanoHoy)}</td><td>${nf0.format(s.tamanoOpt)}</td><td>${nf0.format(s.gruposOpt)}</td></tr>`).join('')}
       <tr class="total"><td>Total</td><td>${nf0.format(o.segmentos.reduce((a, s) => a + s.estudiantes, 0))}</td><td>${nf0.format(o.segmentos.reduce((a, s) => a + s.gruposHoy, 0))}</td><td></td><td></td><td>${nf0.format(o.segmentos.reduce((a, s) => a + s.gruposOpt, 0))}</td></tr>
       </tbody></table></div></div>`;
 

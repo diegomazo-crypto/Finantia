@@ -74,3 +74,19 @@ test('tiempo completo adicional: modelo normal (grupos al año) y Vértice (grup
   /* en cero el modelo no cambia (cuadre con el Excel) */
   assert.equal(modelo.run(p, { tcExtra: [10, 0, 0, 0, 0, 0, 10] }).tot.RN, r0.tot.RN);
 });
+
+test('tamaño de grupo y grupos en enteros hacia arriba al fijar un tamaño (Rectoría, 2026-12-01)', async () => {
+  const { optimizarProgramacion, razonGrupos, GRPN } = await import('../motor/index.js');
+  const p = modelo.params.Moderado;
+  /* sin tamaño fijado la programación es la de hoy */
+  assert.equal(razonGrupos('pres_c', 0, 40), 1);
+  const o = optimizarProgramacion(modelo.run, p);
+  for (const s of o.segmentos) {
+    assert.ok(Number.isInteger(s.tamanoHoy) && Number.isInteger(s.tamanoOpt) && Number.isInteger(s.gruposOpt), s.k);
+    assert.ok(s.tamanoHoy >= s.tamanoMedioHoy && s.tamanoHoy - s.tamanoMedioHoy < 1, s.k);
+    assert.equal(s.gruposOpt, Math.ceil(GRPN[s.k].E / s.tamanoOpt), s.k);
+    assert.ok(s.gruposOpt * s.tamanoOpt >= s.estudiantes, s.k);
+  }
+  /* un tamaño con decimales se toma como el entero siguiente */
+  assert.equal(modelo.run({ ...p, grp: { pres_e: 19.2 } }).tot.RN, modelo.run({ ...p, grp: { pres_e: 20 } }).tot.RN);
+});
