@@ -26,11 +26,19 @@ export async function pantallaAcademica() {
   app.innerHTML = `
     <div class="cabeza"><div><div class="miga">Planeación académica</div><h1>Programación, tiempos completos e ingreso de pregrado${r ? ' ' + r.anioObjetivo : ''}</h1>
       <p class="nota">Módulo aparte para evaluar: no cambia el presupuesto. ${d.base ? `Base académica al periodo ${esc(d.base.periodoActual)} (${n0(d.base.resumen?.estudiantes)} estudiantes de pregrado con núcleos pendientes).` : ''}</p></div></div>
-    ${r ? `<nav class="pestanas" aria-label="Vistas">${VISTAS.map(([k, t]) => `<a href="#/academica" data-vista="${k}" ${k === est.vista ? 'aria-current="page"' : ''}>${t}</a>`).join('')}</nav>` : ''}
+    ${`<nav class="pestanas" aria-label="Vistas">${VISTAS.map(([k, t]) => `<a href="#/academica" data-vista="${k}" ${k === est.vista ? 'aria-current="page"' : ''}>${t}</a>`).join('')}</nav>`}
     <section id="ac-cuerpo"></section>`;
   app.querySelectorAll('[data-vista]').forEach(a => a.onclick = e => { e.preventDefault(); est.vista = a.dataset.vista; pantallaAcademica(); });
   const c = $('#ac-cuerpo');
-  if (!r || est.vista === 'supuestos') return vSupuestos(c, d, mod);
+  if (est.vista === 'supuestos') return vSupuestos(c, d, mod);
+  if (!r) {
+    c.innerHTML = `<div class="tarjeta"><h2>Falta cargar la base académica</h2>
+      <p>Esta vista se llena cuando se carga la base de estudiantes. En <a href="#/academica" data-ir="supuestos">Supuestos y archivos</a>, en «Cargar una base nueva»:</p>
+      <ol class="pasos"><li>Historial de estudiantes activos (Excel de Registro).</li><li>Planes de estudio (Excel).</li><li>Listado de matrícula con sede y jornada (el Excel de pregrado; se toma la hoja del listado).</li><li>Pulse «Cargar». Tarda unos segundos.</li></ol>
+      <p class="nota">Para la asignación de tiempos completos cargue también la planta docente (o la nómina por cargo del presupuesto) en la misma pestaña.</p></div>`;
+    c.querySelector('[data-ir]').onclick = e => { e.preventDefault(); est.vista = 'supuestos'; pantallaAcademica(); };
+    return;
+  }
   if (est.vista === 'programacion') return vProgramacion(c, r);
   if (est.vista === 'tc') return vTC(c, r, d);
   if (est.vista === 'ingreso') return vIngreso(c, r);
