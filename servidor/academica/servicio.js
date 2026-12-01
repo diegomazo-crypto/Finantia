@@ -20,14 +20,14 @@ import { falla, DATOS_INVALIDOS, NO_ENCONTRADO } from '../errores.js';
 import { leerXlsx, recorrerXlsx, nombresHojas, esZip } from '../presupuesto/xlsx.js';
 import { leerCsv } from '../presupuesto/nomina.js';
 import { DEFAULTS } from '../../motor/parametros.js';
-import { construirBase, aObjetos, planeacionAcademica, resumenPorPeriodo, SUPUESTOS_ACADEMICOS, PARAMETROS_ASIGNACION, JORNADAS, explicarCostos, supuestosMedidos } from '../../motor/academica/index.js';
+import { construirBase, aObjetos, planeacionAcademica, resumenPorPeriodo, SUPUESTOS_ACADEMICOS, PARAMETROS_ASIGNACION, JORNADAS, explicarCostos, supuestosMedidos, TRAMOS_FUERA } from '../../motor/academica/index.js';
 
 const M = 'ACADEMICA';
 export const TAMANO_MAXIMO = 60 * 1024 * 1024;
 const ROLES = ['historial', 'planes', 'listado'];
 const OBLIGATORIOS = ['historial', 'planes'];
 /* columnas del historial que usa el motor (el resto, como el nombre, no se lee) */
-const COLS_HISTORIAL = ['DOCUMENTO', 'PROGRAMA', 'NIVEL', 'ESTADO', 'SEDE', 'MODALIDAD', 'JORNADA', 'CODIGO', 'PERIODO_NOTA', 'TIPO_NOTA', 'NRO_MATRICULA', 'VALOR_MATRICULA', 'VALOR_NETO'];
+const COLS_HISTORIAL = ['DOCUMENTO', 'PROGRAMA', 'NIVEL', 'ESTADO', 'SEDE', 'MODALIDAD', 'JORNADA', 'CODIGO', 'PERIODO_NOTA', 'TIPO_NOTA', 'NRO_MATRICULA', 'VALOR_MATRICULA', 'VALOR_NETO', 'FECHA_RETIRO'];
 const json = x => (typeof x === 'string' ? JSON.parse(x) : x);
 const norm = x => String(x ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '');
 const nombreArchivo = n => String(n || '').normalize('NFC').replace(/[\\/\x00-\x1f"<>|:*?]/g, '_').trim().slice(0, 180) || 'archivo';
@@ -150,6 +150,14 @@ function validarSupuestos(s) {
   }
   for (const c of ['pausa', 'recuperacion']) if (s[c] != null && !tasa(s[c])) falla(DATOS_INVALIDOS, `Valor inválido en ${c}`);
   for (const c of ['price', 'ipc', 'crecimiento']) if (s[c] != null && !(typeof s[c] === 'number' && s[c] > -0.5 && s[c] < 1)) falla(DATOS_INVALIDOS, `Valor inválido en ${c}`);
+  if (s.regresoPorTiempo != null) {
+    if (typeof s.regresoPorTiempo !== 'object' || Array.isArray(s.regresoPorTiempo)) falla(DATOS_INVALIDOS, 'Regreso por tiempo inválido');
+    for (const [t, x] of Object.entries(s.regresoPorTiempo)) {
+      if (!TRAMOS_FUERA.includes(t)) falla(DATOS_INVALIDOS, `Tramo desconocido: ${t}`);
+      if (!tasa(x)) falla(DATOS_INVALIDOS, `Valor inválido en regreso por tiempo ${t}`);
+    }
+    if (Object.keys(s.regresoPorTiempo).length && !TRAMOS_FUERA.every(t => s.regresoPorTiempo[t] != null)) falla(DATOS_INVALIDOS, 'Falta el regreso de algún tramo');
+  }
   if (s.valorFacturado != null) {
     if (typeof s.valorFacturado !== 'object' || Array.isArray(s.valorFacturado)) falla(DATOS_INVALIDOS, 'Valor facturado inválido');
     for (const [u, x] of Object.entries(s.valorFacturado)) {

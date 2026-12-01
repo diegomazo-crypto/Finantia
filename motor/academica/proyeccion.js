@@ -5,7 +5,8 @@
  *  1. Entran los nuevos (metas por intake, repartidos con la mezcla de programa y jornada de los nuevos del año en curso).
  *  2. Cada estudiante activo se matricula o entra en reserva (pausa). Quien está en reserva tiene una sola oportunidad de volver,
  *     el periodo siguiente, con la tasa de recuperación (es lo que se mide: ausente en p+1 que vuelve en p+2); si no vuelve,
- *     sale (noVuelven; en el resumen por periodo se suma a los desertores). Los que ya están en reserva siguen en reserva el periodo en curso
+ *     sale (noVuelven; en el resumen por periodo se suma a los desertores). Con `regresoPorTiempo`, en cambio, el regreso es
+ *     escalonado: cada periodo en reserva vuelve con la tasa del tramo de periodos que lleva por fuera, y si no vuelve sigue en reserva. Los que ya están en reserva siguen en reserva el periodo en curso
  *     (su matrícula ya se conoce) y tienen su oportunidad el periodo siguiente.
  *  3. Oferta: se abre un núcleo en una jornada si su demanda de primera opción llega al mínimo; el estudiante toma el
  *     primero de sus próximos `ventana` núcleos pendientes que esté abierto en su jornada o en una alterna; si ninguno, se abre el suyo.
@@ -15,13 +16,14 @@
  * Los estudiantes (matriculados, reserva, graduados, desertores) son el promedio de las réplicas; la programación
  * (núcleos y grupos) es la de la réplica mediana en grupos del año objetivo, para que los grupos sean enteros.
  */
-import { JORNADAS } from './base.js';
+import { JORNADAS, tramoFuera } from './base.js';
 
 export const SUPUESTOS_ACADEMICOS = {
   desercion: { PD: 0.017, PN: 0.017, HN: 0.043, HV: 0.043, V: 0.043, BD: 0.047, BN: 0.047 },
   perdida: { PD: 0.079, PN: 0.126, HN: 0.030, HV: 0.030, V: 0.077, BD: 0.035, BN: 0.035 },
   pausa: 0.125,
   recuperacion: 0.60,          /* ESTIMADO (no medido): de quienes entran en reserva, los que vuelven el periodo siguiente (una sola oportunidad) */
+  regresoPorTiempo: null,      /* {'1','2','3','4-5','6-10','11+'} → regreso por periodo según periodos por fuera; si se da, reemplaza la recuperación de una sola vez */
   valorFacturado: { Sabaneta: null, Barranquilla: null }, /* bruto facturado por matrícula del año base; si se da, calibra el valor del historial */
   metas: { Sabaneta: [685, 202, 248, 300, 169], Barranquilla: [140, 34, 42, 51, 29] },
   crecimiento: 0,              /* crecimiento anual de las metas después del año objetivo */
@@ -70,6 +72,7 @@ function mezcla(par) {
 export function proyectar(base, sup = {}) {
   const S = { ...SUPUESTOS_ACADEMICOS, ...sup };
   const PER = periodosDesde(base.periodoActual, S.periodos);
+  const RT = S.regresoPorTiempo && Object.keys(S.regresoPorTiempo).length ? S.regresoPorTiempo : null;
   const anio0 = Number(base.periodoActual.slice(0, 4)), anioObjetivo = anio0 + 1;
   const nombre = c => base.nombres[c] || c;
   const comunes = new Set(base.comunes);
@@ -97,7 +100,7 @@ export function proyectar(base, sup = {}) {
     const E = base.estudiantes.map((e, i) => {
       const m = mezE[i], [sede, seg] = m.claves[elegir(rnd, m.pesos, m.total)].split('|');
       const activo = e.estado === 'MATRICULADO';
-      return { pend: e.pend.slice(), seg, u: unidad(sede), st: activo ? 'A' : 'R', forz: activo && !e.enCurso, skip: activo ? e.enCurso : true, cur: -1 };
+      return { pend: e.pend.slice(), seg, u: unidad(sede), st: activo ? 'A' : 'R', k: activo ? 0 : (e.fuera || 1), forz: activo && !e.enCurso, skip: activo ? e.enCurso : true, cur: -1 };
     });
     PER.forEach((t, ti) => {
       const [ty, tp] = t.split('-').map(Number);
@@ -119,7 +122,10 @@ export function proyectar(base, sup = {}) {
         if (s.st === 'D' || s.st === 'G') continue;
         if (s.skip) { s.skip = false; continue; }
         if (s.forz) { s.forz = false; s.st = 'A'; mat.push(s); continue; }
-        if (s.st === 'A') { if (rnd() < S.pausa) s.st = 'R'; else mat.push(s); }
+        if (s.st === 'A') { if (rnd() < S.pausa) { s.st = 'R'; s.k = 1; } else mat.push(s); }
+        else if (RT) {                /* regreso escalonado: tasa según los periodos que lleva por fuera */
+          if (rnd() < RT[tramoFuera(s.k)]) { s.st = 'A'; s.k = 0; mat.push(s); } else s.k++;
+        }
         else if (rnd() < S.recuperacion) { s.st = 'A'; mat.push(s); }
         else s.st = 'X';             /* no volvió en su oportunidad: sale */
       }

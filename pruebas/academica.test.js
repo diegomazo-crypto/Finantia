@@ -15,7 +15,7 @@ import { inflateRawSync, createInflateRaw } from 'node:zlib';
 import { Readable } from 'node:stream';
 import { leerXlsx, recorrerXlsx } from '../servidor/presupuesto/xlsx.js';
 import { libroXlsx } from '../web/xlsx.js';
-import { construirBase, periodoNota, jornadaGrupo, jornadaEstudiante, tasasDesdeHistoria, supuestosMedidos, SUPUESTOS_ACADEMICOS, proyectar, asignar, tiemposCompletos, ingresoPregrado, planeacionAcademica, generador } from '../motor/academica/index.js';
+import { construirBase, periodoNota, periodoDeFecha, tramoFuera, jornadaGrupo, jornadaEstudiante, tasasDesdeHistoria, supuestosMedidos, SUPUESTOS_ACADEMICOS, proyectar, asignar, tiemposCompletos, ingresoPregrado, planeacionAcademica, generador } from '../motor/academica/index.js';
 
 /* ---------- datos inventados: dos carreras de 10 núcleos con 3 comunes ---------- */
 const COMUNES = ['MATEMATICAS', 'ETICA', 'INGLES'];
@@ -118,6 +118,7 @@ describe('Base académica con la historia completa', () => {
     assert.equal(m.desercion.PD, B.tasas.por.PD.desercion);
     assert.equal(m.desercion.HV, SUPUESTOS_ACADEMICOS.desercion.HV, 'sin observaciones queda la actual');
     assert.equal(m.recuperacion, 50 / 60);
+    const rt = B.tasas.regresoPorTiempo; assert.ok(rt['1']?.observaciones > 0 && rt['1'].regreso >= 0 && rt['1'].regreso <= 1, JSON.stringify(rt));
     assert.ok(m.pausa > 0 && m.pausa < B.tasas.por.Total.ausencia);
     assert.equal(supuestosMedidos(construirBase({ historial: HIST, planes: PLANES, listado: LIS }).tasas, SUPUESTOS_ACADEMICOS), null);
     assert.ok(proyectar(B, { ...SUP, ...m }).programacion.length > 0);
@@ -174,6 +175,11 @@ describe('Proyección, asignación e ingreso', () => {
     const tot = planeacionAcademica(B, { supuestos: SUP, planta: PLANTA, price: 0.1, ipc: 0.05 });
     assert.ok(tot.ingreso.porUnidad.Sabaneta.neto > 0);
   });
+  test('periodo de una fecha y tramos de tiempo por fuera', () => {
+    assert.equal(periodoDeFecha('2026-03-15 00:00:00'), '2026-02'); assert.equal(periodoDeFecha('15/11/2025'), '2025-05');
+    assert.equal(periodoDeFecha(46023), '2026-01'); assert.equal(periodoDeFecha(''), null);
+    assert.deepEqual([1, 2, 3, 4, 5, 6, 10, 11].map(tramoFuera), ['1', '2', '3', '4-5', '4-5', '6-10', '6-10', '11+']);
+  });
   test('calibración: el bruto facturado ajusta el valor de la unidad y no el % de descuento', () => {
     const h = B.precios.valores.Barranquilla.bruto;
     const ing = ingresoPregrado(P, B.precios, { price: 0.1, valorFacturado: { Barranquilla: h * 0.8 } });
@@ -192,6 +198,11 @@ describe('Proyección, asignación e ingreso', () => {
     assert.equal(tot('2026-5', 'matriculados'), 0); assert.equal(tot('2026-5', 'reserva'), n, 'en el periodo en curso siguen en reserva');
     assert.equal(tot('2027-1', 'noVuelven'), n);
     assert.equal(tot('2027-2', 'matriculados') + tot('2027-2', 'reserva'), 0, 'nadie vuelve después');
+    const E = proyectar({ ...soloReserva, estudiantes: soloReserva.estudiantes.map(e => ({ ...e, fuera: 1 })) }, { ...S0, regresoPorTiempo: { 1: 0, 2: 1, 3: 0, '4-5': 0, '6-10': 0, '11+': 0 } });
+    const te = (p, c) => E.estados.filter(e => e.periodo === p).reduce((s, e) => s + e[c], 0);
+    assert.equal(te('2027-1', 'matriculados'), 0, 'escalonado: con 1 periodo por fuera la tasa es 0');
+    assert.equal(te('2027-2', 'matriculados'), n, 'al periodo siguiente lleva 2 y vuelven todos');
+    assert.equal(te('2027-1', 'noVuelven'), 0, 'escalonado: quien no vuelve sigue en reserva');
     const Q1 = proyectar(soloReserva, { ...S0, recuperacion: 1 });
     assert.equal(Q1.estados.filter(e => e.periodo === '2027-1').reduce((s, e) => s + e.matriculados, 0), n);
   });
@@ -236,6 +247,7 @@ describe('Servicio de planeación académica', () => {
     await AC.subirPlanta(db, su, { nombre: 'nomina.csv', contenido: Buffer.from(csv(nom)) });
     await assert.rejects(AC.guardarEntrada(db, su, 'supuestos', { pausa: 2 }), /pausa/);
     await assert.rejects(AC.guardarEntrada(db, su, 'supuestos', { valorFacturado: { Barranquilla: 5 } }), /facturado/);
+    await assert.rejects(AC.guardarEntrada(db, su, 'supuestos', { regresoPorTiempo: { 1: 0.3 } }), /tramo/);
     await assert.rejects(AC.guardarEntrada(db, vis, 'supuestos', {}), e => e.codigo === 'NO_AUTORIZADO');
     await AC.guardarEntrada(db, su, 'supuestos', SUP);
     await AC.guardarEntrada(db, su, 'asignacion', { tradicional: { grupos_por_TC_anio: 6 } });

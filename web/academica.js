@@ -114,6 +114,7 @@ function vTC(c, r, d) {
 
 /* ------------------------------------------------------------------ ingreso */
 /* Pesos sin decimales: valores por matrícula */
+const TRAMOS = ['1', '2', '3', '4-5', '6-10', '11+'];
 const pesos = v => (v == null || !isFinite(v) ? '—' : '$' + nf0.format(Math.round(v)));
 const UNIDADES = ['Sabaneta', 'Barranquilla'];
 const JOR_C = { ...JOR_N, BD: 'Nodo diurna', BN: 'Nodo nocturna' };
@@ -238,15 +239,18 @@ function vSupuestos(c, d, mod) {
         inp(`des-${j}`, pct(S.desercion[j])), T[j] ? P(T[j].desercion) : '—', inp(`per-${j}`, pct(S.perdida[j])), T[j]?.perdida != null ? P(T[j].perdida) : '—',
         ...(H ? [T[j] ? P(T[j].ausencia) : '—', T[j]?.regreso != null ? P(T[j].regreso) : '—'] : []), inp(`tope-${j}`, S.tope[j], '1'), inp(`min-${j}`, S.minimo[j], '1')])))}
       ${H ? `<p class="nota">Medido por unidad: Sabaneta deserción ${P(T.Sabaneta?.desercion)}, ausencia ${P(T.Sabaneta?.ausencia)}, regreso ${P(T.Sabaneta?.regreso)} · Barranquilla deserción ${P(T.Barranquilla?.desercion)}, ausencia ${P(T.Barranquilla?.ausencia)}, regreso ${P(T.Barranquilla?.regreso)} · Total deserción ${P(T.Total?.desercion)}, ausencia ${P(T.Total?.ausencia)}, regreso ${P(T.Total?.regreso)}.</p>` : ''}
-      ${H && d.medidos && edita ? `<p class="nota">Con las tasas medidas: deserción por jornada la medida; pausa ${P(d.medidos.pausa)} (la ausencia medida menos la parte que explica la pérdida); recuperación ${P(d.medidos.recuperacion)} (el regreso medido). <button type="button" class="btn" id="ac-medidos">Usar las tasas medidas</button> (llena los campos; revise y guarde).</p>` : ''}
+      ${H && d.medidos && edita ? `<p class="nota">Con las tasas medidas: deserción por jornada la medida; pausa ${P(d.medidos.pausa)} (la ausencia medida menos la parte que explica la pérdida); recuperación ${P(d.medidos.recuperacion)} (el regreso medido)${d.medidos.regresoPorTiempo ? '; regreso escalonado por tiempo por fuera (tabla de abajo)' : ''}. <button type="button" class="btn" id="ac-medidos">Usar las tasas medidas</button> (llena los campos; revise y guarde).</p>` : ''}
       <div class="formfila">
         <label class="campo">Reserva (pausa) por periodo %${inp('ac-pausa', pct(S.pausa))}</label>
-        <label class="campo">Recuperación (una sola vez, el periodo siguiente) %${H ? '' : ' (ESTIMADO, no medido)'}${inp('ac-recup', pct(S.recuperacion))}</label>
+        <label class="campo">Recuperación de una sola vez % (si no hay regreso por tiempo)${H ? '' : ' (ESTIMADO, no medido)'}${inp('ac-recup', pct(S.recuperacion))}</label>
         <label class="campo">Núcleos pendientes que puede tomar (ventana)${inp('ac-ventana', S.ventana, '1')}</label>
         <label class="campo">Réplicas${inp('ac-replicas', S.replicas, '1')}</label>
         <label class="campo">Incremento de precio %${inp('ac-price', pct(S.price))}</label>
         <label class="campo">IPC para cátedra y mentores %${inp('ac-ipc', pct(S.ipc))}</label>
       </div>
+      <h3>Regreso de la reserva según el tiempo por fuera</h3>
+      ${(() => { const RM = d.base?.tasas?.regresoPorTiempo || {}, RS = S.regresoPorTiempo || {}; return tabla(['Periodos por fuera', 'Regreso por periodo %', 'Medido', 'Casos'], TRAMOS.map((t, i) => fila([t, inp(`rt-${i}`, RS[t] != null ? pct(RS[t]) : ''), RM[t] ? P(RM[t].regreso) : '—', RM[t] ? n0(RM[t].observaciones) : '—']))); })()}
+      <p class="nota">Con estas tasas el regreso es escalonado: cada periodo, quien está en reserva vuelve con la tasa del tiempo que lleva por fuera; si no vuelve, sigue en reserva y lo intenta el periodo siguiente. Los que ya están en reserva siguen así en el periodo en curso. Vacío: se usa la recuperación de una sola vez.</p>
       <h3>Valor de matrícula: calibración con la facturación</h3>
       ${tabla(['Unidad', 'Bruto por matrícula en el historial', 'Bruto facturado por matrícula (opcional)', 'Ajuste'], ['Sabaneta', 'Barranquilla'].map(u => { const h = d.base?.precios?.valores?.[u]?.bruto, f = S.valorFacturado?.[u]; return fila([u, h ? pesos(h) : '—', inp(`vf-${u}`, f ?? '', '1000'), h && f ? P(f / h - 1) : 'sin ajuste']); }))}
       <p class="nota">Si se escribe el bruto facturado por matrícula (estudiante-periodo) del año base, todos los valores de esa unidad se ajustan en esa proporción; el % de descuento no cambia. Vacío: se usa el historial.</p>
@@ -288,12 +292,14 @@ function vSupuestos(c, d, mod) {
     tope: Object.fromEntries(JOR.map(j => [j, num(`tope-${j}`)])), minimo: Object.fromEntries(JOR.map(j => [j, num(`min-${j}`)])),
     pausa: num('ac-pausa') / 100, recuperacion: num('ac-recup') / 100, ventana: num('ac-ventana'), replicas: num('ac-replicas'), price: num('ac-price') / 100, ipc: num('ac-ipc') / 100,
     metas: Object.fromEntries(['Sabaneta', 'Barranquilla'].map(u => [u, [0, 1, 2, 3, 4].map(i => num(`meta-${u}-${i}`))])),
+    regresoPorTiempo: TRAMOS.every((t, i) => $(`#rt-${i}`).value.trim()) ? Object.fromEntries(TRAMOS.map((t, i) => [t, num(`rt-${i}`) / 100])) : null,
     valorFacturado: Object.fromEntries(['Sabaneta', 'Barranquilla'].map(u => [u, $(`#vf-${u}`).value.trim() ? num(`vf-${u}`) : null]))
   }, 'Supuestos guardados');
   if ($('#ac-medidos')) $('#ac-medidos').onclick = () => {
     const m = d.medidos;
     for (const j of JOR) { $(`#des-${j}`).value = pct(m.desercion[j]); $(`#per-${j}`).value = pct(m.perdida[j]); }
     $('#ac-pausa').value = pct(m.pausa); $('#ac-recup').value = pct(m.recuperacion);
+    if (m.regresoPorTiempo) TRAMOS.forEach((t, i) => { $(`#rt-${i}`).value = pct(m.regresoPorTiempo[t]); });
   };
   $('#ac-def-sup').onclick = () => guardar('supuestos', {}, 'Supuestos de por defecto');
   $('#ac-guardar-as').onclick = () => guardar('asignacion', {

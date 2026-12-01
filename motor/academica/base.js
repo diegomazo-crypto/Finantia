@@ -27,6 +27,18 @@ export function periodoNota(t) {
   return m ? `${m[2]}-${m[1].padStart(2, '0')}` : null;
 }
 
+/** Periodo de pregrado aproximado de una fecha (serial de Excel, 'AAAA-MM-DD…' o 'DD/MM/AAAA'): ene-feb 1, mar-abr 2, may-jul 3, ago-sep 4, oct-dic 5. */
+export function periodoDeFecha(x) {
+  let y, m;
+  if (typeof x === 'number' && x > 1000) { const d = new Date(Math.round((x - 25569) * 864e5)); y = d.getUTCFullYear(); m = d.getUTCMonth() + 1; }
+  else {
+    const t = S(x), a = /^(\d{4})-(\d{1,2})/.exec(t), b = /^(\d{1,2})\/(\d{1,2})\/(\d{4})/.exec(t);
+    if (a) { y = +a[1]; m = +a[2]; } else if (b) { y = +b[3]; m = +b[2]; } else return null;
+  }
+  if (!(m >= 1 && m <= 12)) return null;
+  return `${y}-0${[1, 1, 2, 2, 3, 3, 3, 4, 4, 5, 5, 5][m - 1]}`;
+}
+
 /** Periodos de pregrado: 5 de 8 semanas por año ('AAAA-01' … 'AAAA-05'); los demás números son de posgrado o reconocimientos. */
 export const esPeriodoPregrado = p => /^\d{4}-0[1-5]$/.test(p || '');
 
@@ -86,7 +98,7 @@ export function construirBase({ historial, planes, listado = null, periodoListad
     e.progs.add(N(r.PROGRAMA));
     if (rango < e.rango) {
       const sede = S(r.SEDE).toUpperCase();
-      Object.assign(e, { rango, prog: N(r.PROGRAMA), nivel: S(r.NIVEL).toUpperCase(), estado,
+      Object.assign(e, { rango, prog: N(r.PROGRAMA), nivel: S(r.NIVEL).toUpperCase(), estado, perRetiro: periodoDeFecha(r.FECHA_RETIRO),
         seg: sede ? `${sede}|${jornadaEstudiante(sede, r.MODALIDAD, r.JORNADA)}` : null, perfil: sede ? `${sede}|${S(r.MODALIDAD).toUpperCase()}|${S(r.JORNADA).toUpperCase()}` : null });
     }
     e.cods.add(S(r.CODIGO));
@@ -145,7 +157,10 @@ export function construirBase({ historial, planes, listado = null, periodoListad
     const first = e.normales.length ? e.normales.reduce((a, b) => (a < b ? a : b)) : null;
     const pf = porPerfil[e.perfil];
     const mix = seg.has(doc) ? { [seg.get(doc)]: 1 } : pf && Object.values(pf).reduce((x, y) => x + y, 0) >= 20 ? normalizar(pf) : e.seg ? { [e.seg]: 1 } : (mixProg[e.prog] || {});
-    estudiantes.push({ prog: e.prog, estado: e.estado.startsWith('MATRICULADO') ? 'MATRICULADO' : 'RESERVA', pend, first, enCurso: e.normales.includes(ultimo), mix });
+    const activo = e.estado.startsWith('MATRICULADO');
+    const ult = e.normales.filter(esPeriodoPregrado).reduce((a, b) => (a > b ? a : b), '');
+    estudiantes.push({ prog: e.prog, estado: activo ? 'MATRICULADO' : 'RESERVA', pend, first, enCurso: e.normales.includes(ultimo), mix,
+      ...(activo ? {} : { fuera: ult ? Math.max(1, periodosEntre(ult, ultimo)) : null }) });
   }
   const segDe = doc => seg.get(doc) || porDoc.get(doc)?.seg || null;
   const tl = tasasHistoricas({ listado: lis, porDoc, P, periodoListado: periodoListado || `${ultimo.slice(0, 4)}-01`, periodoActual: ultimo });
@@ -197,9 +212,16 @@ function tasasHistoricas({ listado, porDoc, P, periodoListado, periodoActual }) 
  *  - se gradúa: p es su última nota y está RETIRADO con el plan completo (o le falta uno);
  *  - ausente: no tiene nota en p+1 sin haber desertado ni haberse graduado (pausa o pérdida de todo lo cursado);
  *  - regresa: de los ausentes, los que tienen nota en p+2.
+ * Regreso por tiempo por fuera: para cada estudiante sin nota en p que ya tenía notas antes, no graduado y no retirado
+ * antes de p+1 (por FECHA_RETIRO; sin fecha, un retirado no cuenta), la proporción que tiene nota en p+1, según los
+ * periodos que lleva sin nota contando p (tramos 1, 2, 3, 4-5, 6-10, 11+). Es una tasa por periodo: quien no vuelve
+ * puede volver después.
  * El periodo en curso no se usa (sus notas están incompletas). Solo cuentan quienes entraron desde `ingresoDesde`
  * (2018: planes de estudio nuevos). Sin documentos en la salida.
  */
+export const TRAMOS_FUERA = ['1', '2', '3', '4-5', '6-10', '11+'];
+export const tramoFuera = k => (k <= 1 ? '1' : k === 2 ? '2' : k === 3 ? '3' : k <= 5 ? '4-5' : k <= 10 ? '6-10' : '11+');
+
 export function tasasDesdeHistoria({ porDoc, periodoActual, ventana = 7, ingresoDesde = '2018-01' }) {
   const per = new Set(), docs = [];
   for (const e of porDoc.values()) {
@@ -228,7 +250,21 @@ export function tasasDesdeHistoria({ porDoc, periodoActual, ventana = 7, ingreso
       }
     }
   }
-  const out = { metodo: 'historia', ingresoDesde, desde: medir[0], hasta: medir[medir.length - 1], periodos: medir.length, por: {} };
+  const rt = {};
+  for (const { e, ps } of docs) {
+    if (e.graduado) continue;
+    const ret = e.estado.startsWith('RETIRADO'), notas = [...ps].sort();
+    for (const p of medir) {
+      if (ps.has(p)) continue;
+      let prev = null; for (const q of notas) { if (q < p) prev = q; else break; }
+      if (!prev) continue;
+      const p1 = sig[p][0];
+      if (ret && (!e.perRetiro || e.perRetiro <= p1)) continue;
+      const o = (rt[tramoFuera(periodosEntre(prev, p))] ||= { n: 0, v: 0 }); o.n++; o.v += ps.has(p1);
+    }
+  }
+  const out = { metodo: 'historia', ingresoDesde, desde: medir[0], hasta: medir[medir.length - 1], periodos: medir.length, por: {},
+    regresoPorTiempo: Object.fromEntries(TRAMOS_FUERA.filter(t => rt[t]).map(t => [t, { observaciones: rt[t].n, regreso: rt[t].v / rt[t].n }])) };
   for (const c in acc) {
     const o = acc[c];
     out.por[c] = { matriculados: Math.round(o.n / medir.length), observaciones: o.n, desercion: o.des / o.n, graduacion: o.gr / o.n, ausencia: o.aus / o.n, regreso: o.aus ? o.vuelve / o.aus : null, perdida: null };
@@ -242,7 +278,8 @@ export function tasasDesdeHistoria({ porDoc, periodoActual, ventana = 7, ingreso
  *  - pausa = la ausencia medida sin la parte que explica la pérdida: en la historia, «ausente» es no aprobar nada en
  *    el periodo siguiente, que incluye a quien se matriculó y perdió. pausa = (ausencia − p̄) / (1 − p̄), con p̄ la
  *    pérdida de los supuestos ponderada por los estudiantes de cada jornada (o la medida, si hubo listado);
- *  - recuperación = el regreso medido al periodo siguiente.
+ *  - recuperación = el regreso medido al periodo siguiente;
+ *  - regreso por tiempo por fuera = el medido por tramo (si todos los tramos tienen al menos 30 observaciones).
  */
 export function supuestosMedidos(tasas, sup) {
   if (!tasas || tasas.metodo !== 'historia') return null;
@@ -256,6 +293,8 @@ export function supuestosMedidos(tasas, sup) {
   const pb = n ? pp / n : 0;
   out.pausa = Math.max(0, (T.Total.ausencia - pb) / (1 - pb));
   if (T.Total.regreso != null) out.recuperacion = T.Total.regreso;
+  const R = tasas.regresoPorTiempo || {};
+  if (TRAMOS_FUERA.every(t => R[t]?.observaciones >= 30)) out.regresoPorTiempo = Object.fromEntries(TRAMOS_FUERA.map(t => [t, R[t].regreso]));
   return out;
 }
 
