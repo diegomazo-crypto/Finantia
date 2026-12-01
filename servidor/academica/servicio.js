@@ -1,0 +1,190 @@
+/**
+ * Planeación académica · módulo aparte (no toca el Presupuesto hasta que la Rectoría lo dé por listo).
+ *
+ * Entradas que se recargan cuando llegan datos nuevos:
+ *  - base académica: historial de estudiantes, planes de estudio y listado de matrícula de Registro, subidos juntos.
+ *    Se leen en memoria y se guarda solo la base SIN documentos ni nombres (motor/academica/base.js);
+ *  - planta docente agregada por cargo y sede (o la nómina por cargo del presupuesto, de la que se toman los docentes);
+ *  - supuestos de la proyección y parámetros de asignación de tiempos completos.
+ * El resultado (proyección, asignación por modelo e ingreso) se calcula con el motor y se guarda en memoria.
+ *
+ * Permisos (módulo ACADEMICA): ver con 'ver'; subir y editar con 'editar'.
+ */
+import { inflateRawSync } from 'node:zlib';
+import { exigir } from '../admin/permisos.js';
+import { registrar } from '../admin/bitacora.js';
+import { falla, DATOS_INVALIDOS, NO_ENCONTRADO } from '../errores.js';
+import { leerXlsx, esZip } from '../presupuesto/xlsx.js';
+import { leerCsv } from '../presupuesto/nomina.js';
+import { DEFAULTS } from '../../motor/parametros.js';
+import { construirBase, aObjetos, planeacionAcademica, resumenPorPeriodo, SUPUESTOS_ACADEMICOS, PARAMETROS_ASIGNACION, JORNADAS } from '../../motor/academica/index.js';
+
+const M = 'ACADEMICA';
+export const TAMANO_MAXIMO = 60 * 1024 * 1024;
+const ROLES = ['historial', 'planes', 'listado'];
+const json = x => (typeof x === 'string' ? JSON.parse(x) : x);
+const norm = x => String(x ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '');
+const nombreArchivo = n => String(n || '').normalize('NFC').replace(/[\\/\x00-\x1f"<>|:*?]/g, '_').trim().slice(0, 180) || 'archivo';
+
+/** Supuestos económicos por defecto: precio e IPC del escenario Moderado del presupuesto. */
+export const SUPUESTOS_POR_DEFECTO = { ...SUPUESTOS_ACADEMICOS, price: DEFAULTS.Moderado.price, ipc: DEFAULTS.Moderado.ipc };
+
+async function filasDe(nombre, bytes, op = {}) {
+  if (/\.xlsx$/i.test(nombre) || esZip(bytes)) return leerXlsx(bytes, (d, max) => inflateRawSync(d, { maxOutputLength: max }), op);
+  if (!/\.(csv|txt)$/i.test(nombre)) falla(DATOS_INVALIDOS, `Suba "${nombre}" como Excel (.xlsx) o CSV`);
+  let t = new TextDecoder().decode(bytes);
+  if (t.includes('�')) t = new TextDecoder('windows-1252').decode(bytes);
+  return leerCsv(t);
+}
+
+/** Exige columnas en las filas leídas (comparando sin tildes ni mayúsculas). */
+function exigirColumnas(filas, cols, que) {
+  const enc = new Set(Object.keys(filas[0] || {}).map(norm));
+  const faltan = cols.filter(c => !enc.has(norm(c)));
+  if (faltan.length) falla(DATOS_INVALIDOS, `Al ${que} le faltan las columnas: ${faltan.join(', ')}`);
+}
+
+/**
+ * Sube la base académica. `archivos`: [{ rol: historial|planes|listado, nombre, contenido: Uint8Array }].
+ * Devuelve el id y el resumen. Los archivos no se guardan.
+ */
+export async function subirBase(db, actor, archivos) {
+  exigir(actor, M, 'editar');
+  const por = {};
+  for (const a of archivos || []) { if (!ROLES.includes(a.rol)) falla(DATOS_INVALIDOS, `Archivo sin rol válido: ${a.rol}`); por[a.rol] = a; }
+  const faltan = ROLES.filter(r => !por[r]);
+  if (faltan.length) falla(DATOS_INVALIDOS, `Faltan archivos: ${faltan.join(', ')}`);
+  const historial = aObjetos(await filasDe(por.historial.nombre, por.historial.contenido, { grande: true }), ['DOCUMENTO', 'CODIGO']);
+  const planes = aObjetos(await filasDe(por.planes.nombre, por.planes.contenido, { grande: true }), ['NUCLEO', 'PROGRAMA']);
+  const listado = aObjetos(await filasDe(por.listado.nombre, por.listado.contenido, { grande: true, elegir: n => n.includes('listado') }), ['Cédula', 'Núcleo']);
+  exigirColumnas(historial, ['DOCUMENTO', 'PROGRAMA', 'NIVEL', 'ESTADO', 'CODIGO', 'PERIODO_NOTA', 'TIPO_NOTA'], 'historial');
+  exigirColumnas(planes, ['NIVEL', 'PROGRAMA', 'NOMBRE_PROGRAMA', 'PENSUM', 'PERIODO', 'NUCLEO', 'NOMBRE'], 'archivo de planes de estudio');
+  exigirColumnas(listado, ['Cédula', 'Cod. Programa', 'Sede Estudiante', 'Sede grupo', 'Modalidad grupo', 'Jornada grupo', 'Tipo Nota', 'Núcleo'], 'listado de matrícula');
+  const base = construirBase({ historial, planes, listado });
+  if (!base.estudiantes.length) falla(DATOS_INVALIDOS, 'El historial no dejó estudiantes de pregrado con núcleos pendientes; revise que sea el historial de estudiantes activos');
+  const resumen = { ...base.resumen, periodoActual: base.periodoActual, reserva: base.estudiantes.filter(e => e.estado === 'RESERVA').length };
+  const nombre = ROLES.map(r => nombreArchivo(por[r].nombre)).join(' · ');
+  const id = await db.tx(async t => {
+    const r = await t.query('INSERT INTO academica_base (nombre, contenido, resumen, cargado_por) VALUES ($1, $2, $3, $4) RETURNING id', [nombre, JSON.stringify(base), JSON.stringify(resumen), actor.id]);
+    const nid = Number(r.rows[0].id);
+    await registrar(t, { usuarioId: actor.id, modulo: M, accion: 'CARGAR_BASE_ACADEMICA', entidad: 'academica_base', entidadId: nid, despues: resumen, detalle: nombre });
+    return nid;
+  });
+  return { id, resumen };
+}
+
+/** Planta docente desde un CSV/Excel: por cargo y sede, o la nómina por cargo del presupuesto (solo procesos «Docentes…»). */
+export function leerPlanta(filas) {
+  const o = aObjetos(filas, ['cargo']);
+  const k = Object.fromEntries(Object.keys(o[0] || {}).map(c => [norm(c), c]));
+  const v = (r, c) => r[k[c]];
+  const num = x => { const s = String(x ?? '').trim(); if (!s) return 0; const n = Number(s.includes(',') && !s.includes('.') ? s.replace(',', '.') : s); if (!Number.isFinite(n)) falla(DATOS_INVALIDOS, `Número inválido en la planta: ${s}`); return n; };
+  if (!k.cargo || !k.continuan) falla(DATOS_INVALIDOS, 'La planta debe traer las columnas cargo y continuan (y sede o proceso)');
+  const sedeDe = p => (/barranquilla/i.test(p) ? 'Barranquilla' : /posgrado/i.test(p) ? 'Posgrado' : /plus/i.test(p) ? 'Plus' : 'Sabaneta');
+  const out = [];
+  for (const r of o) {
+    const cargo = String(v(r, 'cargo') ?? '').trim(); if (!cargo) continue;
+    const proceso = String(v(r, 'proceso') ?? '').trim();
+    if (!k.sede && !/^docentes/i.test(proceso)) continue;
+    const sede = k.sede ? String(v(r, 'sede')).trim() : sedeDe(proceso);
+    const dedicacion = k.dedicacion ? num(v(r, 'dedicacion')) : (/medio tiempo/i.test(cargo) ? 0.5 : 1);
+    out.push({ sede, proceso, cargo, dedicacion, continuan: num(v(r, 'continuan')), nuevos: num(v(r, 'nuevos')), vacantes: num(v(r, 'vacantes')) });
+  }
+  if (!out.length) falla(DATOS_INVALIDOS, 'El archivo no trae cargos docentes');
+  return out;
+}
+
+export async function subirPlanta(db, actor, { nombre, contenido }) {
+  exigir(actor, M, 'editar');
+  const planta = leerPlanta(await filasDe(nombre, contenido));
+  await guardar(db, actor, 'planta', planta, nombreArchivo(nombre));
+  return { filas: planta.length };
+}
+
+function validarSupuestos(s) {
+  const tasa = x => typeof x === 'number' && x >= 0 && x <= 1;
+  for (const c of ['desercion', 'perdida', 'tope', 'minimo']) if (s[c] != null) for (const j of Object.keys(s[c])) {
+    if (!JORNADAS.includes(j)) falla(DATOS_INVALIDOS, `Jornada desconocida: ${j}`);
+    const x = s[c][j];
+    if ((c === 'tope' || c === 'minimo') ? !(Number.isInteger(x) && x >= 1 && x <= 500) : !tasa(x)) falla(DATOS_INVALIDOS, `Valor inválido en ${c} ${j}`);
+  }
+  for (const c of ['pausa', 'recuperacion']) if (s[c] != null && !tasa(s[c])) falla(DATOS_INVALIDOS, `Valor inválido en ${c}`);
+  for (const c of ['price', 'ipc', 'crecimiento']) if (s[c] != null && !(typeof s[c] === 'number' && s[c] > -0.5 && s[c] < 1)) falla(DATOS_INVALIDOS, `Valor inválido en ${c}`);
+  if (s.replicas != null && !(Number.isInteger(s.replicas) && s.replicas >= 1 && s.replicas <= 60)) falla(DATOS_INVALIDOS, 'Las réplicas van de 1 a 60');
+  if (s.ventana != null && !(Number.isInteger(s.ventana) && s.ventana >= 1 && s.ventana <= 6)) falla(DATOS_INVALIDOS, 'La ventana va de 1 a 6 núcleos');
+  if (s.metas != null) for (const u of Object.keys(s.metas)) {
+    if (!['Sabaneta', 'Barranquilla'].includes(u) || !Array.isArray(s.metas[u]) || s.metas[u].length !== 5 || s.metas[u].some(x => !(typeof x === 'number' && x >= 0 && x < 10000))) falla(DATOS_INVALIDOS, `Metas inválidas para ${u}`);
+  }
+}
+
+function validarAsignacion(a) {
+  const n = x => typeof x === 'number' && x >= 0 && x <= 40;
+  if (a.tradicional?.grupos_por_TC_anio != null && !n(a.tradicional.grupos_por_TC_anio)) falla(DATOS_INVALIDOS, 'Grupos por TC inválidos');
+  for (const c of ['grupos_dia_por_TC_anio', 'nucleos_noche_por_TC_anio']) if (a.vertice?.[c] != null && !n(a.vertice[c])) falla(DATOS_INVALIDOS, `Valor inválido en ${c}`);
+  for (const c of ['jornadas_dia', 'jornadas_noche_lider', 'comunes_con_mentores']) if (a.vertice?.[c] != null && !(Array.isArray(a.vertice[c]) && a.vertice[c].every(j => JORNADAS.includes(j)))) falla(DATOS_INVALIDOS, `Jornadas inválidas en ${c}`);
+}
+
+async function guardar(db, actor, tipo, contenido, nombre = null) {
+  await db.tx(async t => {
+    const antes = (await t.query('SELECT contenido FROM academica_entrada WHERE tipo = $1', [tipo])).rows[0];
+    await t.query(`INSERT INTO academica_entrada (tipo, contenido, nombre, actualizado_por) VALUES ($1, $2, $3, $4)
+      ON CONFLICT (tipo) DO UPDATE SET contenido = EXCLUDED.contenido, nombre = EXCLUDED.nombre, actualizado_por = EXCLUDED.actualizado_por, actualizado_en = now()`, [tipo, JSON.stringify(contenido), nombre, actor.id]);
+    await registrar(t, { usuarioId: actor.id, modulo: M, accion: tipo === 'planta' ? 'CARGAR_PLANTA_ACADEMICA' : 'EDITAR_SUPUESTOS_ACADEMICOS', entidad: 'academica_entrada', entidadId: tipo,
+      antes: tipo === 'planta' ? null : antes ? json(antes.contenido) : null, despues: tipo === 'planta' ? { filas: contenido.length } : contenido, detalle: nombre });
+  });
+}
+
+/** Guarda supuestos o parámetros de asignación (se mezclan sobre los de por defecto al calcular). */
+export async function guardarEntrada(db, actor, tipo, contenido) {
+  exigir(actor, M, 'editar');
+  if (!['supuestos', 'asignacion'].includes(tipo)) falla(NO_ENCONTRADO, 'Entrada desconocida');
+  if (!contenido || typeof contenido !== 'object' || Array.isArray(contenido)) falla(DATOS_INVALIDOS, 'Contenido inválido');
+  (tipo === 'supuestos' ? validarSupuestos : validarAsignacion)(contenido);
+  await guardar(db, actor, tipo, contenido);
+}
+
+const cache = new Map();
+/** Calcula (o toma de la memoria) el resultado de una base con las entradas dadas. */
+function calcular(baseId, base, entradas) {
+  const clave = baseId + '|' + JSON.stringify(entradas);
+  if (!cache.has(clave)) {
+    if (cache.size > 6) cache.clear();
+    const s = { ...SUPUESTOS_POR_DEFECTO, ...entradas.supuestos };
+    const r = planeacionAcademica(base, { supuestos: s, asignacion: entradas.asignacion, planta: entradas.planta, price: s.price, ipc: s.ipc });
+    const P = r.proyeccion;
+    const porTipo = {};
+    for (const x of r.asignacion.detalle) {
+      const k = `${x.modelo}|${x.sede}|${x.jornada}|${x.tipo}`;
+      const o = (porTipo[k] ||= { modelo: x.modelo, sede: x.sede, jornada: x.jornada, tipo: x.tipo, grupos: 0, planta: 0, catedraGrupos: 0, catedra: 0, mentores: 0, lideradosTC: 0, costoGrupo: x.costoGrupo });
+      o.grupos += x.grupos; o.planta += x.planta; o.catedraGrupos += x.catedraGrupos; o.catedra += x.catedra; o.mentores += x.mentores; o.lideradosTC += x.liderTC ? 1 : 0;
+    }
+    cache.set(clave, {
+      anioObjetivo: P.anioObjetivo, periodos: P.periodos, rango: P.rango, replicas: s.replicas,
+      porPeriodo: resumenPorPeriodo(P), estados: P.estados, programacion: P.programacion, alternas: P.alternas,
+      asignacion: { resumen: r.asignacion.resumen, porTipo: Object.values(porTipo), fte: r.asignacion.fte, mentorEst: r.asignacion.mentorEst },
+      ingreso: r.ingreso, price: s.price, ipc: s.ipc
+    });
+  }
+  return cache.get(clave);
+}
+
+/** Todo lo de la pantalla: bases cargadas, entradas y el resultado de la base elegida (o la última). */
+export async function estado(db, actor, { baseId = null } = {}) {
+  exigir(actor, M, 'ver');
+  const bases = (await db.query(`SELECT b.id, b.nombre, b.resumen, b.cargado_en, u.nombre AS por FROM academica_base b JOIN usuario u ON u.id = b.cargado_por ORDER BY b.id DESC`)).rows
+    .map(b => ({ id: Number(b.id), nombre: b.nombre, resumen: json(b.resumen), cargadoEn: b.cargado_en, cargadoPor: b.por }));
+  const ent = {};
+  for (const r of (await db.query(`SELECT e.tipo, e.contenido, e.nombre, e.actualizado_en, u.nombre AS por FROM academica_entrada e JOIN usuario u ON u.id = e.actualizado_por`)).rows)
+    ent[r.tipo] = { contenido: json(r.contenido), nombre: r.nombre, actualizadoEn: r.actualizado_en, actualizadoPor: r.por };
+  const entradas = { supuestos: ent.supuestos?.contenido || {}, asignacion: ent.asignacion?.contenido || {}, planta: ent.planta?.contenido || [] };
+  const out = { bases, entradas, cargas: Object.fromEntries(Object.entries(ent).map(([k, v]) => [k, { nombre: v.nombre, actualizadoEn: v.actualizadoEn, actualizadoPor: v.actualizadoPor }])),
+    porDefecto: { supuestos: SUPUESTOS_POR_DEFECTO, asignacion: PARAMETROS_ASIGNACION }, base: null, resultado: null };
+  const id = baseId ?? bases[0]?.id;
+  if (id == null) return out;
+  const b = (await db.query('SELECT id, contenido FROM academica_base WHERE id = $1', [id])).rows[0];
+  if (!b) falla(NO_ENCONTRADO, 'No existe esa base académica');
+  const base = json(b.contenido);
+  out.base = { id: Number(b.id), periodoActual: base.periodoActual, tasas: base.tasas, precios: base.precios, resumen: bases.find(x => x.id === Number(b.id))?.resumen };
+  out.resultado = calcular(Number(b.id), base, entradas);
+  return out;
+}

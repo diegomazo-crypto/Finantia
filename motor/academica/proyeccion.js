@@ -1,0 +1,181 @@
+/**
+ * Planeación académica de pregrado: simulación por estudiante (Monte Carlo) de los próximos periodos.
+ *
+ * Cada periodo de 8 semanas:
+ *  1. Entran los nuevos (metas por intake, repartidos con la mezcla de programa y jornada de los nuevos del año en curso).
+ *  2. Cada estudiante activo se matricula o entra en reserva (pausa); quien está en reserva vuelve con la tasa de recuperación.
+ *  3. Oferta: se abre un núcleo en una jornada si su demanda de primera opción llega al mínimo; el estudiante toma el
+ *     primero de sus próximos `ventana` núcleos pendientes que esté abierto en su jornada o en una alterna; si ninguno, se abre el suyo.
+ *  4. Grupos = techo(estudiantes ÷ tope de la jornada).
+ *  5. Aprueba (o pierde y lo repite), se gradúa al terminar o deserta con la tasa de su jornada.
+ *
+ * Los estudiantes (matriculados, reserva, graduados, desertores) son el promedio de las réplicas; la programación
+ * (núcleos y grupos) es la de la réplica mediana en grupos del año objetivo, para que los grupos sean enteros.
+ */
+import { JORNADAS } from './base.js';
+
+export const SUPUESTOS_ACADEMICOS = {
+  desercion: { PD: 0.017, PN: 0.017, HN: 0.043, HV: 0.043, V: 0.043, BD: 0.047, BN: 0.047 },
+  perdida: { PD: 0.079, PN: 0.126, HN: 0.030, HV: 0.030, V: 0.077, BD: 0.035, BN: 0.035 },
+  pausa: 0.125,
+  recuperacion: 0.60,          /* ESTIMADO (no medido): quien entra en reserva normalmente se queda un periodo por fuera */
+  metas: { Sabaneta: [685, 202, 248, 300, 169], Barranquilla: [140, 34, 42, 51, 29] },
+  crecimiento: 0,              /* crecimiento anual de las metas después del año objetivo */
+  tope: { PD: 40, PN: 40, HN: 40, HV: 40, V: 60, BD: 30, BN: 30 },
+  minimo: { PD: 12, PN: 12, HN: 12, HV: 12, V: 15, BD: 8, BN: 8 },
+  ventana: 3,
+  replicas: 30,
+  semilla: 7,
+  periodos: 10,                /* periodos a simular después del periodo en curso */
+  alterna: { BD: ['BN', 'V'], BN: ['BD', 'V'], PN: ['HN', 'PD'], HN: ['PN'], HV: ['V'], PD: [], V: [] }
+};
+
+/** Generador reproducible (mulberry32). */
+export function generador(semilla) {
+  let a = semilla >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+const elegir = (rnd, pesos, total) => { let x = rnd() * total; for (let i = 0; i < pesos.length; i++) { x -= pesos[i]; if (x < 0) return i; } return pesos.length - 1; };
+const unidad = sede => (String(sede).includes('BARRANQUILLA') ? 'Barranquilla' : 'Sabaneta');
+
+/** Periodos simulados: el periodo en curso ('AAAA-MM') y los n siguientes, como 'AAAA-P'. */
+export function periodosDesde(actual, n) {
+  let y = Number(actual.slice(0, 4)), p = Number(actual.slice(5));
+  const out = [`${y}-${p}`];
+  for (let i = 0; i < n; i++) { p++; if (p > 5) { p = 1; y++; } out.push(`${y}-${p}`); }
+  return out;
+}
+
+/** Claves ordenadas: el resultado no depende del orden en que se guardó el objeto (jsonb reordena las claves). */
+function mezcla(par) {
+  const claves = Object.keys(par).sort(), pesos = claves.map(k => par[k]);
+  return { claves, pesos, total: pesos.reduce((a, b) => a + b, 0) };
+}
+
+/**
+ * @param {object} base  salida de construirBase (sin documentos)
+ * @param {object} [sup] supuestos; se mezclan sobre SUPUESTOS_ACADEMICOS
+ * @returns {{ periodos, anioObjetivo, supuestos, estados, programacion, alternas, rango, replicaMediana }}
+ */
+export function proyectar(base, sup = {}) {
+  const S = { ...SUPUESTOS_ACADEMICOS, ...sup };
+  const PER = periodosDesde(base.periodoActual, S.periodos);
+  const anio0 = Number(base.periodoActual.slice(0, 4)), anioObjetivo = anio0 + 1;
+  const nombre = c => base.nombres[c] || c;
+  const comunes = new Set(base.comunes);
+  /* Pensum más reciente por programa (el que toman los nuevos) */
+  const ultimoPlan = {};
+  for (const k of Object.keys(base.planes)) { const [pr, pe] = k.split('|').map(Number); if (!(pr in ultimoPlan) || pe > ultimoPlan[pr]) ultimoPlan[pr] = pe; }
+  /* Mezcla de los nuevos: programa, jornada y sede de quienes empezaron en el año en curso (o sin primera nota) */
+  const mixN = { Sabaneta: {}, Barranquilla: {} };
+  for (const e of base.estudiantes) {
+    if (e.first && e.first < `${anio0}-01`) continue;
+    for (const [k, w] of Object.entries(e.mix || {})) {
+      const [sede, j] = k.split('|'); const m = mixN[unidad(sede)], kk = `${e.prog}|${j}|${sede}`;
+      m[kk] = (m[kk] || 0) + w;
+    }
+  }
+  const mezN = { Sabaneta: mezcla(mixN.Sabaneta), Barranquilla: mezcla(mixN.Barranquilla) };
+  const mezE = base.estudiantes.map(e => mezcla(e.mix && Object.keys(e.mix).length ? e.mix : { 'VIRTUAL SABANETA|V': 1 }));
+
+  const estados = {};      /* periodo|unidad|jornada → {matriculados, reserva, graduados, desertores} (suma de réplicas) */
+  const reps = [];
+  const sumar = (o, k, v = 1) => { o[k] = (o[k] || 0) + v; };
+  for (let rep = 0; rep < S.replicas; rep++) {
+    const rnd = generador(S.semilla + rep * 7919);
+    const dem = {}, grp = {}, alt = {};
+    const E = base.estudiantes.map((e, i) => {
+      const m = mezE[i], [sede, seg] = m.claves[elegir(rnd, m.pesos, m.total)].split('|');
+      const activo = e.estado === 'MATRICULADO';
+      return { pend: e.pend.slice(), seg, u: unidad(sede), st: activo ? 'A' : 'R', forz: activo && !e.enCurso, skip: activo && e.enCurso, cur: -1 };
+    });
+    PER.forEach((t, ti) => {
+      const [ty, tp] = t.split('-').map(Number);
+      if (ti >= 1) {
+        for (const u of ['Sabaneta', 'Barranquilla']) {
+          const z = mezN[u]; if (!z.claves.length) continue;
+          const tot = (S.metas[u]?.[tp - 1] || 0) * Math.pow(1 + (S.crecimiento || 0), Math.max(0, ty - anioObjetivo));
+          const n = Math.floor(tot) + (rnd() < tot - Math.floor(tot) ? 1 : 0);
+          for (let q = 0; q < n; q++) {
+            const [pr, seg] = z.claves[elegir(rnd, z.pesos, z.total)].split('|');
+            const plan = base.planes[`${pr}|${ultimoPlan[pr]}`]; if (!plan) continue;
+            E.push({ pend: plan.slice(), seg, u, st: 'A', forz: true, skip: false, cur: -1 });
+          }
+        }
+      }
+      /* quién se matricula */
+      const mat = [];
+      for (const s of E) {
+        if (s.st === 'D' || s.st === 'G') continue;
+        if (s.skip) { s.skip = false; continue; }
+        if (s.forz) { s.forz = false; s.st = 'A'; mat.push(s); continue; }
+        if (s.st === 'A') { if (rnd() < S.pausa) s.st = 'R'; else mat.push(s); }
+        else if (rnd() < S.recuperacion) { s.st = 'A'; mat.push(s); }
+      }
+      /* oferta */
+      const primera = {};
+      for (const s of mat) sumar(primera, `${s.seg}|${nombre(s.pend[0])}`);
+      const abiertos = new Set(Object.keys(primera).filter(k => primera[k] >= S.minimo[k.split('|')[0]]));
+      const asign = {};
+      for (const s of mat) {
+        const opts = s.pend.slice(0, S.ventana).map(nombre);
+        let el = opts.findIndex(o => abiertos.has(`${s.seg}|${o}`)), seg = s.seg;
+        if (el < 0) for (const a of S.alterna[s.seg] || []) { const j = opts.findIndex(o => abiertos.has(`${a}|${o}`)); if (j >= 0) { el = j; seg = a; break; } }
+        if (el < 0) { el = 0; abiertos.add(`${seg}|${opts[0]}`); }
+        s.cur = el;
+        sumar(asign, `${seg}|${opts[el]}`);
+        sumar(dem, `${t}|${s.u}|${seg}|${opts[el]}`);
+        if (seg !== s.seg) sumar(alt, `${t}|${s.seg}|${seg}`);
+      }
+      for (const [k, n] of Object.entries(asign)) sumar(grp, `${t}|${k}`, Math.ceil(n / S.tope[k.split('|')[0]]));
+      /* resultado del periodo */
+      for (const s of E) {
+        if (s.st === 'D' || s.st === 'G') continue;
+        const key = `${t}|${s.u}|${s.seg}`, o = (estados[key] ||= { matriculados: 0, reserva: 0, graduados: 0, desertores: 0 });
+        if (s.cur >= 0) {
+          o.matriculados++;
+          if (rnd() >= S.perdida[s.seg]) s.pend.splice(s.cur, 1);
+          s.cur = -1;
+          if (!s.pend.length) { s.st = 'G'; o.graduados++; continue; }
+        } else o.reserva++;
+        if (rnd() < S.desercion[s.seg]) { s.st = 'D'; o.desertores++; }
+      }
+    });
+    const totObj = Object.entries(grp).reduce((a, [k, v]) => a + (k.startsWith(`${anioObjetivo}-`) ? v : 0), 0);
+    reps.push({ dem, grp, alt, totObj });
+  }
+  const orden = reps.map((r, i) => i).sort((a, b) => reps[a].totObj - reps[b].totObj || a - b);
+  const med = orden[Math.floor(S.replicas / 2)], R = reps[med];
+  /* programación de la réplica mediana: periodo, jornada, núcleo, estudiantes (y por unidad), grupos */
+  const prog = {};
+  for (const [k, n] of Object.entries(R.dem)) {
+    const [t, u, j, nu] = k.split('|'), kk = `${t}|${j}|${nu}`;
+    const o = (prog[kk] ||= { periodo: t, jornada: j, nucleo: nu, tipo: comunes.has(nu) ? 'Común' : 'Específico', estudiantes: 0, Sabaneta: 0, Barranquilla: 0, grupos: R.grp[kk] || 0 });
+    o.estudiantes += n; o[u] += n;
+  }
+  const ordenPer = Object.fromEntries(PER.map((p, i) => [p, i]));
+  const programacion = Object.values(prog).sort((a, b) => ordenPer[a.periodo] - ordenPer[b.periodo] || JORNADAS.indexOf(a.jornada) - JORNADAS.indexOf(b.jornada) || b.estudiantes - a.estudiantes);
+  return {
+    periodos: PER, anioObjetivo, supuestos: S, replicaMediana: med,
+    estados: Object.entries(estados).map(([k, o]) => { const [periodo, unidad_, jornada] = k.split('|'); return { periodo, unidad: unidad_, jornada, ...Object.fromEntries(Object.entries(o).map(([c, v]) => [c, v / S.replicas])) }; })
+      .sort((a, b) => ordenPer[a.periodo] - ordenPer[b.periodo] || a.unidad.localeCompare(b.unidad) || JORNADAS.indexOf(a.jornada) - JORNADAS.indexOf(b.jornada)),
+    programacion,
+    alternas: Object.entries(R.alt).map(([k, n]) => { const [periodo, de, a] = k.split('|'); return { periodo, de, a, estudiantes: n }; }),
+    rango: { min: reps[orden[0]].totObj, mediana: R.totObj, max: reps[orden[orden.length - 1]].totObj }
+  };
+}
+
+/** Totales por periodo: matriculados, reserva, graduados, desertores (promedio), estudiante-núcleo y grupos (réplica mediana). */
+export function resumenPorPeriodo(P) {
+  const o = {};
+  for (const p of P.periodos) o[p] = { periodo: p, matriculados: 0, reserva: 0, graduados: 0, desertores: 0, estNucleo: 0, grupos: 0 };
+  for (const e of P.estados) for (const c of ['matriculados', 'reserva', 'graduados', 'desertores']) o[e.periodo][c] += e[c];
+  for (const g of P.programacion) { o[g.periodo].estNucleo += g.estudiantes; o[g.periodo].grupos += g.grupos; }
+  return P.periodos.map(p => o[p]);
+}

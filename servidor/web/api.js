@@ -7,6 +7,7 @@ import * as EV from '../presupuesto/evaluacion.js';
 import * as PL from '../planeacion/servicio.js';
 import * as BC from '../planeacion/bancos.js';
 import * as EJ from '../ejecucion/servicio.js';
+import * as AC from '../academica/servicio.js';
 import * as PR from './pruebas.js';
 import { TAMANO_MAXIMO as NOMINA_MAX } from '../presupuesto/nomina.js';
 import { falla, DATOS_INVALIDOS } from '../errores.js';
@@ -14,6 +15,20 @@ import { DEFAULTS, FIXED } from '../../motor/parametros.js';
 
 const ruta = (metodo, patron, fn, extra = {}) => ({ metodo, patron: new RegExp('^' + patron.replace(/:(\w+)/g, '(?<$1>[^/]+)') + '$'), fn, ...extra });
 const nombreDe = headers => { try { return decodeURIComponent(headers['x-nombre'] || ''); } catch { falla(DATOS_INVALIDOS, 'Nombre de archivo inválido'); } };
+/** Varios archivos en un cuerpo: la cabecera X-Archivos trae [{rol, nombre, tamano}] y el cuerpo, los archivos seguidos. */
+function partes(headers, body) {
+  let lista;
+  try { lista = JSON.parse(decodeURIComponent(headers['x-archivos'] || '')); } catch { falla(DATOS_INVALIDOS, 'Lista de archivos inválida'); }
+  if (!Array.isArray(lista) || !lista.length || lista.length > 5) falla(DATOS_INVALIDOS, 'Lista de archivos inválida');
+  let p = 0;
+  const out = lista.map(a => {
+    const n = Number(a?.tamano);
+    if (!Number.isInteger(n) || n < 0 || p + n > body.length) falla(DATOS_INVALIDOS, 'Los tamaños de los archivos no cuadran con el cuerpo');
+    const x = { rol: String(a.rol || ''), nombre: String(a.nombre || ''), contenido: body.subarray(p, p + n) }; p += n; return x;
+  });
+  if (p !== body.length) falla(DATOS_INVALIDOS, 'Los tamaños de los archivos no cuadran con el cuerpo');
+  return out;
+}
 const entero = v => { const n = Number(v); if (!Number.isInteger(n)) falla(DATOS_INVALIDOS, `Número inválido: ${v}`); return n; };
 
 /** Lo que el navegador necesita saber del usuario para armar el menú. */
@@ -129,6 +144,12 @@ export function rutasApi(db, auth, asistente, nomina) {
     ruta('PUT', '/api/planeacion/caja/:anio/:mes/cuentas/:cuenta', ({ actor, params, body }) => BC.registrarExtracto(db, actor, entero(params.cuenta), entero(params.anio), entero(params.mes), body)),
     ruta('DELETE', '/api/planeacion/caja/:anio/:mes/cuentas/:cuenta', ({ actor, params }) => BC.borrarExtracto(db, actor, entero(params.cuenta), entero(params.anio), entero(params.mes))),
     ruta('PUT', '/api/planeacion/supuestos/:anio', ({ actor, params, body }) => PL.guardarSupuestos(db, actor, entero(params.anio), body)),
+
+    /* Planeación académica (módulo aparte) */
+    ruta('GET', '/api/academica', ({ actor, query }) => AC.estado(db, actor, { baseId: query.base ? entero(query.base) : null })),
+    ruta('POST', '/api/academica/base', ({ actor, body, headers }) => AC.subirBase(db, actor, partes(headers, body)), { crudo: AC.TAMANO_MAXIMO }),
+    ruta('POST', '/api/academica/planta', ({ actor, body, headers }) => AC.subirPlanta(db, actor, { nombre: nombreDe(headers), contenido: body }), { crudo: 5 * 1024 * 1024 }),
+    ruta('PUT', '/api/academica/entradas/:tipo', ({ actor, params, body }) => AC.guardarEntrada(db, actor, params.tipo, body)),
 
     /* Preguntas al asistente */
     ruta('GET', '/api/presupuesto/versiones/:id/preguntas', async ({ actor, params }) => ({ activo: asistente.activo, preguntas: await asistente.historial(db, actor, entero(params.id)) })),
