@@ -118,14 +118,32 @@ const pesos = v => (v == null || !isFinite(v) ? '—' : '$' + nf0.format(Math.ro
 const UNIDADES = ['Sabaneta', 'Barranquilla'];
 const JOR_C = { ...JOR_N, BD: 'Nodo diurna', BN: 'Nodo nocturna' };
 
+/* Cifras al pasar el mouse (o tocar) sobre una barra con data-tip. Sin estilos en el HTML (CSP): la posición se fija desde JS. */
+function activarTips(c) {
+  let tip = document.getElementById('tip-grafico');
+  if (!tip) { tip = document.createElement('div'); tip.id = 'tip-grafico'; tip.className = 'tip-grafico'; tip.hidden = true; document.body.appendChild(tip); }
+  const mostrar = (e, el) => {
+    tip.textContent = el.dataset.tip; tip.hidden = false;
+    const w = tip.offsetWidth, h = tip.offsetHeight, x = Math.min(e.clientX + 14, innerWidth - w - 8), y = e.clientY - h - 12 < 8 ? e.clientY + 16 : e.clientY - h - 12;
+    tip.style.left = `${Math.max(8, x)}px`; tip.style.top = `${y}px`;
+  };
+  for (const el of c.querySelectorAll('svg [data-tip]')) {
+    el.querySelector('title')?.remove();
+    el.addEventListener('mousemove', e => mostrar(e, el));
+    el.addEventListener('click', e => mostrar(e, el));
+    el.addEventListener('mouseleave', () => { tip.hidden = true; });
+  }
+}
+
 /* Barras horizontales en SVG (sin estilos en línea, por la CSP). filas: [{ etiqueta, partes: [{ v, clase }], texto }] */
 function barrasH(filas, { ancho = 760, alto = 34, izq = 190, der = 210 } = {}) {
   const max = Math.max(1, ...filas.map(f => f.partes.reduce((a, p) => a + p.v, 0)));
   const W = ancho, H = filas.length * alto + 8, esc_ = v => (v / max) * (W - izq - der);
   return `<div class="tabla-cont"><svg class="grafico barrash" viewBox="0 0 ${W} ${H}" role="img" aria-label="Gráfico de barras">
     ${filas.map((f, i) => { let x = izq; const y = 4 + i * alto;
-      return `<text class="tick" x="${izq - 8}" y="${y + alto / 2 + 4}" text-anchor="end">${esc(f.etiqueta)}</text>
-        ${f.partes.map(p => { const w = esc_(p.v), r = `<rect class="${p.clase}" x="${x}" y="${y + 6}" width="${Math.max(0, w)}" height="${alto - 12}" rx="3"/>`; x += w; return r; }).join('')}
+      const tz = f.partes.map(p => p.tip).filter(Boolean).join(' · ');
+      return `<rect class="zona" data-tip="${esc(tz)}" x="0" y="${y}" width="${W}" height="${alto}"/><text class="tick" x="${izq - 8}" y="${y + alto / 2 + 4}" text-anchor="end">${esc(f.etiqueta)}</text>
+        ${f.partes.map(p => { const w = esc_(p.v), r = `<rect class="${p.clase}" data-tip="${esc(p.tip || '')}" x="${x}" y="${y + 6}" width="${Math.max(0, w)}" height="${alto - 12}" rx="3"><title>${esc(p.tip || '')}</title></rect>`; x += w; return r; }).join('')}
         <text class="final" x="${x + 8}" y="${y + alto / 2 + 4}">${f.texto}</text>`; }).join('')}
   </svg></div>`;
 }
@@ -140,8 +158,9 @@ function columnasPeriodo(per) {
   return `<div class="tabla-cont"><svg class="grafico" viewBox="0 0 ${W} ${H}" role="img" aria-label="Ingreso neto por periodo">
     ${marcas.map(t => `<line class="${t ? 'eje' : 'eje cero'}" x1="${L}" x2="${W - R}" y1="${y(t)}" y2="${y(t)}"/><text class="tick" x="${L - 6}" y="${y(t) + 4}" text-anchor="end">${Mn(t)}</text>`).join('')}
     ${per.map((p, i) => { const x = L + i * bw + bw * 0.22, w = bw * 0.56;
-      return `<rect class="s1" x="${x}" y="${y(p.Sabaneta)}" width="${w}" height="${y(0) - y(p.Sabaneta)}" rx="2"/>
-        <rect class="s2" x="${x}" y="${y(tot[i])}" width="${w}" height="${y(p.Sabaneta) - y(tot[i])}" rx="2"/>
+      const t = `Periodo ${p.periodo.split('-')[1]}`, ts = `${t} · Sabaneta: ${M(p.Sabaneta)} (${P(p.Sabaneta / tot[i])})`, tb = `${t} · Barranquilla: ${M(p.Barranquilla)} (${P(p.Barranquilla / tot[i])})`;
+      return `<rect class="s1" data-tip="${esc(ts)}" x="${x}" y="${y(p.Sabaneta)}" width="${w}" height="${y(0) - y(p.Sabaneta)}" rx="2"><title>${esc(ts)}</title></rect>
+        <rect class="s2" data-tip="${esc(tb)}" x="${x}" y="${y(tot[i])}" width="${w}" height="${y(p.Sabaneta) - y(tot[i])}" rx="2"><title>${esc(tb)}</title></rect>
         <text class="final" x="${x + w / 2}" y="${y(tot[i]) - 6}" text-anchor="middle">${M(tot[i])}</text>
         <text class="tick" x="${x + w / 2}" y="${H - 8}" text-anchor="middle">Periodo ${esc(p.periodo.split('-')[1])}</text>`; }).join('')}
   </svg></div>`;
@@ -169,7 +188,7 @@ function vIngreso(c, r) {
       ${kpi('Descuento promedio', P(T.descuentos / T.bruto))}
     </div>
     <h3>De bruto a neto por unidad</h3>
-    ${barrasH(UNIDADES.filter(u => U[u]).map(u => ({ etiqueta: u, partes: [{ v: U[u].neto, clase: 'neto' }, { v: U[u].descuentos, clase: 'desc' }], texto: `${M(U[u].neto)} neto · ${P(U[u].descuentos / U[u].bruto)} de descuento` })), { alto: 44 })}
+    ${barrasH(UNIDADES.filter(u => U[u]).map(u => ({ etiqueta: u, partes: [{ v: U[u].neto, clase: 'neto', tip: `${u} · ingreso neto: ${M(U[u].neto)} (bruto ${M(U[u].bruto)})` }, { v: U[u].descuentos, clase: 'desc', tip: `${u} · descuentos: ${M(U[u].descuentos)} (${P(U[u].descuentos / U[u].bruto)} del bruto)` }], texto: `${M(U[u].neto)} neto · ${P(U[u].descuentos / U[u].bruto)} de descuento` })), { alto: 44 })}
     <div class="leyenda"><span><b class="neto"></b>Ingreso neto</span><span><b class="desc"></b>Descuentos (la barra completa es el ingreso bruto)</span></div>
     <p class="nota">Solo matrículas de núcleo de pregrado: no incluye derechos pecuniarios, ESIC ni otros ingresos. La virtual de un estudiante de Barranquilla va a Barranquilla.</p></div>
 
@@ -180,13 +199,14 @@ function vIngreso(c, r) {
 
     <div class="tarjeta"><h2>De dónde sale el ingreso: unidad y jornada</h2>
     <p class="nota">Ingreso neto del año por jornada del estudiante. Al lado: ingreso neto · matrículas de núcleo × valor neto de cada una. La gráfica omite las combinaciones con menos de 30 matrículas; la tabla las trae todas.</p>
-    ${barrasH(grupos.filter(g => g.matriculados >= 30).map(g => ({ etiqueta: `${g.unidad} · ${JOR_C[g.jornada]}`, partes: [{ v: g.neto, clase: g.unidad === 'Sabaneta' ? 's1' : 's2' }], texto: `${M(g.neto)} · ${n0(g.matriculados)} × ${pesos(g.neto / g.matriculados)}` })), { izq: 250, der: 250 })}
+    ${barrasH(grupos.filter(g => g.matriculados >= 30).map(g => ({ etiqueta: `${g.unidad} · ${JOR_C[g.jornada]}`, partes: [{ v: g.neto, clase: g.unidad === 'Sabaneta' ? 's1' : 's2', tip: `${g.unidad} · ${JOR_C[g.jornada]}: ingreso neto ${M(g.neto)} (${P(g.neto / T.neto)} del total) · ${n0(g.matriculados)} matrículas · bruto ${pesos(g.bruto / g.matriculados)} − descuento ${P(g.descuentos / g.bruto)} = neto ${pesos(g.neto / g.matriculados)} por matrícula` }], texto: `${M(g.neto)} · ${n0(g.matriculados)} × ${pesos(g.neto / g.matriculados)}` })), { izq: 250, der: 250 })}
     ${tabla(['Unidad · jornada', 'Matrículas de núcleo', 'Valor bruto por matrícula', 'Descuento', 'Valor neto por matrícula', 'Ingreso neto', '% del total'],
       grupos.map(g => fila([`${g.unidad} · ${JOR_C[g.jornada]}`, n0(g.matriculados), pesos(g.bruto / g.matriculados), P(g.descuentos / g.bruto), pesos(g.neto / g.matriculados), M(g.neto), P(g.neto / T.neto)])),
       fila(['Total', n0(T.matriculados), pesos(T.bruto / T.matriculados), P(T.descuentos / T.bruto), pesos(T.neto / T.matriculados), M(T.neto), '100%'], 'total'))}
     <p class="nota">Cómo se calcula: valor por matrícula = promedio del último año por unidad y jornada (si hay menos de 30 matrículas, el de la unidad) × (1 + ${P(r.price)}). El descuento es el de ese mismo promedio. Ingreso = matrículas proyectadas × valor. El paso a paso está en «Cómo se calcula».</p>
     <details><summary>Detalle por periodo, unidad y jornada</summary>
     ${tabla(['Periodo · unidad · jornada', 'Matrículas', 'Valor', 'Descuento', 'Fuente del valor', 'Ingreso neto'], F.filter(f => f.matriculados >= 0.5).map(f => fila([`${f.periodo} · ${f.unidad} · ${f.jornada}`, n0(f.matriculados), pesos(f.valor), P(f.descuento), f.fuente, M(f.neto)])))}</details></div>`;
+  activarTips(c);
 }
 
 /* ------------------------------------------------------------------ supuestos y archivos */
