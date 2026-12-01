@@ -148,6 +148,9 @@ describe('Proyección, asignación e ingreso', () => {
     const R3 = proyectar(B, { ...SUP, nocturnaBarranquillaPropia: false }), R4 = proyectar(B, { ...SUP, nocturnaBarranquillaPropia: true });
     const bq = r => r.programacion.filter(x => x.jornada === 'HN').reduce((a, x) => a + x.Barranquilla, 0);
     assert.ok(bq(R4) <= bq(R3));
+    const R5 = proyectar(B, { ...SUP, gruposCompartidos: [{ nombre: 'GRUPO COMUN', nucleos: [a, b] }] });
+    assert.ok(R5.programacion.some(x => x.nucleo === 'GRUPO COMUN') && !R5.programacion.some(x => x.nucleo === a || x.nucleo === b), 'los dos núcleos van en un grupo');
+    assert.ok(tot(R5) <= tot(P) + 2);
   });
   test('mellizos: los núcleos de 4 créditos se cursan de a dos; una matrícula por periodo', () => {
     const cr = {}; for (const pl of Object.values(B.planes)) pl.forEach(c => { cr[c] = 4; });

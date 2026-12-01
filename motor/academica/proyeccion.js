@@ -42,10 +42,15 @@ export const SUPUESTOS_ACADEMICOS = {
     'ANALISIS DEL ENTORNO Y CREATIVIDAD': 'LABORATORIO DE IDEAS DE NEGOCIOS 1: ANALISIS DE ENTORNO Y CREATIVIDAD',
     'ANALISIS CONTABLE TRIDIMENSIONAL': 'GESTION DE INFORMACION 2: ANALISIS CONTABLE TRIDIMENSIONAL'
   },
-  sinGrupo: ['PROYECCION PROFESIONAL'],  /* núcleos que el estudiante cursa sin grupo programado (como lo hace el equipo) */
+  sinGrupo: ['PROYECCION PROFESIONAL'],
+  /* núcleos distintos que se dictan en un mismo grupo (como lo hace el equipo con las introducciones a las ingenierías) */
+  gruposCompartidos: [
+    { nombre: 'INTRODUCCION A LAS INGENIERIAS', nucleos: ['INTRODUCCION A LA INGENIERIA DE SISTEMAS', 'INTRODUCCION A LA INGENIERIA INDUSTRIAL',
+      'INTRODUCCION A LA INGENIERIA ROBOTICA', 'INTRODUCCION A LA INGENIERIA FINANCIERA Y DE RIESGOS', 'INTRODUCCION A LA INGENIERIA AMBIENTAL'] }
+  ],  /* núcleos que el estudiante cursa sin grupo programado (como lo hace el equipo) */
   nocturnaBarranquillaPropia: true,     /* el híbrido nocturno de Barranquilla va en grupos propios (BN), no con Sabaneta; la virtual sí se junta */
   mellizos: 'abiertos',                 /* núcleos de 4 créditos se cursan de a dos en el periodo: true = siempre; 'abiertos' = el segundo solo si su grupo abre; false = no */
-  /* metas de nuevos por programa (Así Vamos 2027, intake 1): reparten los nuevos de cada intake; null = la mezcla de los nuevos del año en curso.
+  /* metas de nuevos por programa (Así Vamos 2027, intake 1; Barranquilla enviada aparte por Diego): reparten los nuevos de cada intake; null = la mezcla de los nuevos del año en curso.
      programa = nombre del programa en los planes; intakes = en qué intakes abre (vacío = todos). Dentro del programa, la jornada y el código salen de la mezcla del año en curso. */
   metasPrograma: {
     Sabaneta: [
@@ -57,7 +62,15 @@ export const SUPUESTOS_ACADEMICOS = {
       { programa: 'INGENIERIA INDUSTRIAL', meta: 18 }, { programa: 'INGENIERIA ROBOTICA', meta: 15 },
       { programa: 'ESTADISTICA Y CIENCIA DE DATOS', meta: 22 }
     ],
-    Barranquilla: null
+    Barranquilla: [
+      { programa: 'ADMINISTRACION DE EMPRESAS', meta: 26 }, { programa: 'ADMINISTRACION HUMANA', meta: 17 },
+      { programa: 'ADMINISTRACION FINANCIERA', meta: 11 }, { programa: 'CONTADURIA PUBLICA', meta: 14 },
+      { programa: 'ADMINISTRACION DE MERCADEO', meta: 13 }, { programa: 'ADMINISTRACION DE NEGOCIOS INTERNACIONALES', meta: 14 },
+      { programa: 'INGENIERIA INDUSTRIAL', meta: 7 }, { programa: 'INGENIERIA DE SISTEMAS', meta: 5 },
+      { programa: 'DERECHO', meta: 13, intakes: [1] }, { programa: 'INGENIERIA FINANCIERA Y DE RIESGO', meta: 5 },
+      { programa: 'MARKETING DIGITAL', meta: 5 }, { programa: 'ESTADISTICA Y CIENCIA DE DATOS', meta: 5 },
+      { programa: 'INGENIERIA ROBOTICA', meta: 5 }
+    ]
   }
 };
 /** Nombre de núcleo para comparar: sin tildes, mayúsculas y espacios simples. */
@@ -104,7 +117,9 @@ export function proyectar(base, sup = {}) {
   const EQ = Object.fromEntries(Object.entries(S.equivalencias || {}).map(([a, b]) => [claveNucleo(a), claveNucleo(b)]));
   const canon = {}; for (const n of Object.values(base.nombres)) canon[claveNucleo(n)] ||= n.replace(/\s+/g, ' ').trim();
   const memo = new Map();
-  const nombre = c => { let v = memo.get(c); if (v === undefined) { const k = claveNucleo(base.nombres[c] || c), d = EQ[k] || k; v = canon[d] || d; memo.set(c, v); } return v; };
+  const GC = {}; for (const g of S.gruposCompartidos || []) for (const n of g.nucleos || []) GC[claveNucleo(n)] = g.nombre.replace(/\s+/g, ' ').trim();
+  /* nombre con el que el núcleo se programa: canónico, con equivalencias y grupos compartidos */
+  const nombre = c => { let v = memo.get(c); if (v === undefined) { const k = claveNucleo(base.nombres[c] || c), d = EQ[k] || k; v = GC[d] || canon[d] || d; memo.set(c, v); } return v; };
   const comunes = new Set(base.comunes.map(n => nombre(n)));
   const sinGrupo = new Set((S.sinGrupo || []).map(n => nombre(n)));
   const CR = base.creditos || {}, medio = c => S.mellizos && CR[c] === 4;
