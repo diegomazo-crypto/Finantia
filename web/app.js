@@ -255,6 +255,8 @@ function arbol(tabla) {
 /** Rubro como % del ingreso neto (sin signo de menos en costos: se leen como "x % del ingreso"). */
 const pctIng = (x, base) => (base > 0 && x != null ? P(x / base) : '—');
 
+/* Línea de traslado entre unidades (p. ej. Virtualidad en 2026E: resta en unas unidades y suma en otras, neto ≈ 0) */
+const esTraslado = (D, li) => { const v = D.L[li][3] || []; return v.some(x => x < -1e6) && v.some(x => x > 1e6); };
 async function detalleSeguro(v) { try { return await detalleLineas(v); } catch { return null; } }
 
 /** Del excedente 2026E al de cada escenario (el puente de Finantia Admon 1.0), con CINTANA aparte. */
@@ -326,11 +328,11 @@ async function vResumen(c, v) {
       .map(x => fila(1, k, esc(x.t), x.xs, null, '', [BU[x.i].NET, ...ESCS.map(e => R[e].eerrUnidades[x.i].NET)])).join('') : '';
     const ls = lineasDe(D, k);
     if (!aux && ls.length < 2) return '';
-    const nom = ls.filter(esNomina), cos = ls.filter(li => !esNomina(li));
-    if (!nom.length || !cos.length) return lineas(k, ls, 1);
-    const grupo = (sufijo, t, grp) => { const id = `${k}-${sufijo}`, xs = G.map(g => grp.reduce((s, li) => s + lin(g, li), 0));
+    const nom = ls.filter(esNomina), tra = ls.filter(li => !esNomina(li) && esTraslado(D, li)), cos = ls.filter(li => !esNomina(li) && !tra.includes(li));
+    if (!tra.length && (!nom.length || !cos.length)) return lineas(k, ls, 1);
+    const grupo = (sufijo, t, grp) => { if (!grp.length) return ''; const id = `${k}-${sufijo}`, xs = G.map(g => grp.reduce((s, li) => s + lin(g, li), 0));
       return hayValor(xs) ? fila(1, k, t, xs, id, lineas(id, grp, 2)) : ''; };
-    return grupo('gN', 'Nómina', nom) + grupo('gC', 'Costos y gastos', cos);
+    return grupo('gN', 'Nómina', nom) + grupo('gC', 'Costos y gastos', cos) + grupo('gT', 'Traslados entre unidades', tra);
   }
   c.innerHTML = `${D && !D.cuadra ? '<p class="nota neg">El detalle se calculó de nuevo en el navegador y no coincide del todo con lo guardado (el motor cambió). Edite y guarde un supuesto para recalcular la versión.</p>' : ''}
     <div class="tarjeta"><h2>Estado de resultados ${v.ejercicio} · tres escenarios frente a 2026E</h2>
@@ -379,11 +381,11 @@ async function vUnidades(c, v, escenario) {
   /* Rubro → nómina (N y C) / costos y gastos → línea */
   const lineas = (k, tipo) => {
     const ls = tipo === 'det' && k !== 'DS' && D ? lineasDe(D, k) : [];
-    const nom = ls.filter(li => D.L[li][1] === 'N' || D.L[li][1] === 'C'), cos = ls.filter(li => !nom.includes(li));
-    if (!nom.length || !cos.length) return filas(k, ls, 1);
-    const grupo = (suf, t, grp) => { const id = `${k}-${suf}`, xs = xsDe(grp[0]).map((_, j) => grp.reduce((s, li) => s + xsDe(li)[j], 0));
+    const nom = ls.filter(li => D.L[li][1] === 'N' || D.L[li][1] === 'C'), tra = ls.filter(li => !nom.includes(li) && esTraslado(D, li)), cos = ls.filter(li => !nom.includes(li) && !tra.includes(li));
+    if (!tra.length && (!nom.length || !cos.length)) return filas(k, ls, 1);
+    const grupo = (suf, t, grp) => { if (!grp.length) return ''; const id = `${k}-${suf}`, xs = xsDe(grp[0]).map((_, j) => grp.reduce((s, li) => s + xsDe(li)[j], 0));
       return hayValor(xs) ? `<tr class="hijo n1" data-de="${k}" hidden><td>${botonAbrir(id, t)}</td>${xs.map(celda).join('')}</tr>${filas(id, grp, 2)}` : ''; };
-    return grupo('gN', 'Nómina', nom) + grupo('gC', 'Costos y gastos', cos);
+    return grupo('gN', 'Nómina', nom) + grupo('gC', 'Costos y gastos', cos) + grupo('gT', 'Traslados entre unidades', tra);
   };
   const tTot = todas ? 'Total' : 'Total elegidas';
   c.innerHTML = `<div class="tarjeta"><h2>Estado de resultados por unidad · ${escenario}</h2><p class="nota">${enPct || ambos ? `${ambos ? 'Millones de pesos y, al lado, ' : ''}cada rubro como % del ingreso neto de la unidad (en ${tTot}, del ingreso neto ${todas ? 'de CEIPA' : 'de las unidades elegidas'}).` : 'Millones de pesos.'}${todas ? '' : ' El total suma solo las unidades elegidas.'}${D ? ' Toque un rubro para ver sus líneas del presupuesto en cada unidad.' : ''}</p>
