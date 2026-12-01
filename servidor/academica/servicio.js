@@ -235,6 +235,8 @@ function calcular(baseId, base, entradas) {
   if (!cache.has(clave)) {
     if (cache.size > 6) cache.clear();
     const s = { ...SUPUESTOS_POR_DEFECTO, ...entradas.supuestos };
+    /* regreso escalonado: si no se ha escrito, se usa el medido en la historia (si la base lo trae) */
+    if (!(s.regresoPorTiempo && Object.keys(s.regresoPorTiempo).length)) s.regresoPorTiempo = supuestosMedidos(base.tasas, s)?.regresoPorTiempo || null;
     const r = planeacionAcademica(base, { supuestos: s, asignacion: entradas.asignacion, planta: entradas.planta, price: s.price, ipc: s.ipc });
     const P = r.proyeccion;
     const porTipo = {};

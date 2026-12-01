@@ -269,8 +269,9 @@ function vSupuestos(c, d, mod) {
         <label class="campo">IPC para cátedra y mentores %${inp('ac-ipc', pct(S.ipc))}</label>
       </div>
       <h3>Regreso de la reserva según el tiempo por fuera</h3>
-      ${(() => { const RM = d.base?.tasas?.regresoPorTiempo || {}, RS = S.regresoPorTiempo || {}; return tabla(['Periodos por fuera', 'Regreso por periodo %', 'Medido', 'Casos'], TRAMOS.map((t, i) => fila([t, inp(`rt-${i}`, RS[t] != null ? pct(RS[t]) : ''), RM[t] ? P(RM[t].regreso) : '—', RM[t] ? n0(RM[t].observaciones) : '—']))); })()}
-      <p class="nota">Con estas tasas el regreso es escalonado: cada periodo, quien está en reserva vuelve con la tasa del tiempo que lleva por fuera; si no vuelve, sigue en reserva y lo intenta el periodo siguiente. Los que ya están en reserva siguen así en el periodo en curso. Vacío: se usa la recuperación de una sola vez.</p>
+      ${(() => { const RM = d.base?.tasas?.regresoPorTiempo || {}, RS = S.regresoPorTiempo && Object.keys(S.regresoPorTiempo).length ? S.regresoPorTiempo : (d.medidos?.regresoPorTiempo || {}); return tabla(['Periodos por fuera', 'Regreso por periodo %', 'Medido', 'Casos'], TRAMOS.map((t, i) => fila([t, inp(`rt-${i}`, RS[t] != null ? pct(RS[t]) : ''), RM[t] ? P(RM[t].regreso) : '—', RM[t] ? n0(RM[t].observaciones) : '—']))); })()}
+      ${d.base && !d.medidos?.regresoPorTiempo ? '<p class="nota"><b>La base cargada no trae el tiempo por fuera de los estudiantes</b>, así que no se puede medir el regreso por tramo. Vuelva a cargar la historia completa (con FECHA_RETIRO) en Archivos; la tabla se llena sola.</p>' : ''}
+      <p class="nota">El regreso es escalonado: cada periodo, quien está en reserva vuelve con la tasa del tiempo que lleva por fuera; si no vuelve, sigue en reserva y lo intenta el periodo siguiente. Los que ya están en reserva siguen así en el periodo en curso. Mientras no se escriban otras, se usan las tasas medidas en la historia; si la base no las trae, se usa la recuperación de una sola vez.</p>
       <h3>Calendario académico</h3>
       ${(() => { const CD = d.porDefecto.supuestos.calendario, CA = S.calendario || CD;
         return `<p class="nota">Cargado con la ${esc(CA.resolucion || CD.resolucion)}. Las fechas son editables: si el Consejo Académico expide otra resolución, actualícelas aquí y guarde.</p>`
