@@ -137,6 +137,18 @@ describe('Base académica con la historia completa', () => {
 describe('Proyección, asignación e ingreso', () => {
   const B = construirBase({ historial: HIST, planes: PLANES, listado: LIS });
   const P = proyectar(B, SUP);
+  test('reglas: núcleo sin grupo, equivalencias de nombre y nocturno de Barranquilla', () => {
+    const tot = r => r.programacion.reduce((a, x) => a + x.grupos, 0);
+    const nus = [...new Set(P.programacion.map(x => x.nucleo))], [a, b] = nus;
+    const R1 = proyectar(B, { ...SUP, sinGrupo: [a.toLowerCase()] });
+    assert.ok(R1.programacion.filter(x => x.nucleo === a).every(x => x.grupos === 0) && R1.programacion.some(x => x.nucleo === a), 'se cursa pero sin grupo');
+    const R2 = proyectar(B, { ...SUP, equivalencias: { [a]: b } });
+    assert.ok(!R2.programacion.some(x => x.nucleo === a), 'se programa con el nombre nuevo');
+    assert.ok(tot(R2) <= tot(proyectar(B, { ...SUP, equivalencias: {} })) + 2);
+    const R3 = proyectar(B, { ...SUP, nocturnaBarranquillaPropia: false }), R4 = proyectar(B, { ...SUP, nocturnaBarranquillaPropia: true });
+    const bq = r => r.programacion.filter(x => x.jornada === 'HN').reduce((a, x) => a + x.Barranquilla, 0);
+    assert.ok(bq(R4) <= bq(R3));
+  });
   test('reproducible con la misma semilla; grupos enteros que respetan el tope', () => {
     assert.deepEqual(proyectar(B, SUP).programacion, P.programacion);
     const alReves = { ...B, mixProg: {}, estudiantes: B.estudiantes.map(e => ({ ...e, mix: Object.fromEntries(Object.entries(e.mix).reverse()) })) };

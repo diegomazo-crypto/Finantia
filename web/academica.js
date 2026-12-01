@@ -272,6 +272,11 @@ function vSupuestos(c, d, mod) {
       ${(() => { const RM = d.base?.tasas?.regresoPorTiempo || {}, RS = S.regresoPorTiempo && Object.keys(S.regresoPorTiempo).length ? S.regresoPorTiempo : (d.medidos?.regresoPorTiempo || {}); return tabla(['Periodos por fuera', 'Regreso por periodo %', 'Medido', 'Casos'], TRAMOS.map((t, i) => fila([t, inp(`rt-${i}`, RS[t] != null ? pct(RS[t]) : ''), RM[t] ? P(RM[t].regreso) : '—', RM[t] ? n0(RM[t].observaciones) : '—']))); })()}
       ${d.base && !d.medidos?.regresoPorTiempo ? '<p class="nota"><b>La base cargada no trae el tiempo por fuera de los estudiantes</b>, así que no se puede medir el regreso por tramo. Vuelva a cargar la historia completa (con FECHA_RETIRO) en Archivos; la tabla se llena sola.</p>' : ''}
       <p class="nota">El regreso es escalonado: cada periodo, quien está en reserva vuelve con la tasa del tiempo que lleva por fuera; si no vuelve, sigue en reserva y lo intenta el periodo siguiente. Los que ya están en reserva siguen así en el periodo en curso. Mientras no se escriban otras, se usan las tasas medidas en la historia; si la base no las trae, se usa la recuperación de una sola vez.</p>
+      <h3>Reglas de programación</h3>
+      ${(() => { const D = d.porDefecto.supuestos, Q = S.equivalencias || D.equivalencias, SG = S.sinGrupo || D.sinGrupo, BQ = S.nocturnaBarranquillaPropia ?? D.nocturnaBarranquillaPropia;
+        return `<div class="formfila"><label class="campo"><input type="checkbox" id="ac-bnprop" ${BQ ? 'checked' : ''} ${edita ? '' : 'disabled'}> El nocturno de Barranquilla toma los núcleos comunes en grupos propios (BN) y los específicos con Sabaneta (HN); la virtual se junta con Sabaneta</label></div>`
+          + `<label class="campo">Mismo núcleo en el plan anterior y en el nuevo (uno por línea: nombre anterior = nombre nuevo); se programan juntos<textarea id="ac-equiv" rows="5" style="width:100%" ${edita ? '' : 'disabled'}>${esc(Object.entries(Q).map(([a, b]) => `${a} = ${b}`).join('\n'))}</textarea></label>`
+          + `<label class="campo">Núcleos que se cursan sin grupo programado (uno por línea)<textarea id="ac-singrupo" rows="2" style="width:100%" ${edita ? '' : 'disabled'}>${esc(SG.join('\n'))}</textarea></label>`; })()}
       <h3>Calendario académico</h3>
       ${(() => { const CD = d.porDefecto.supuestos.calendario, CA = S.calendario || CD;
         return `<p class="nota">Cargado con la ${esc(CA.resolucion || CD.resolucion)}. Las fechas son editables: si el Consejo Académico expide otra resolución, actualícelas aquí y guarde.</p>`
@@ -330,6 +335,9 @@ function vSupuestos(c, d, mod) {
     tope: Object.fromEntries(JOR.map(j => [j, num(`tope-${j}`)])), minimo: Object.fromEntries(JOR.map(j => [j, num(`min-${j}`)])),
     pausa: num('ac-pausa') / 100, recuperacion: num('ac-recup') / 100, ventana: num('ac-ventana'), replicas: num('ac-replicas'), price: num('ac-price') / 100, ipc: num('ac-ipc') / 100,
     metas: Object.fromEntries(['Sabaneta', 'Barranquilla'].map(u => [u, [0, 1, 2, 3, 4].map(i => num(`meta-${u}-${i}`))])),
+    nocturnaBarranquillaPropia: $('#ac-bnprop').checked,
+    equivalencias: Object.fromEntries($('#ac-equiv').value.split('\n').map(l => l.split('=').map(x => x.trim())).filter(x => x.length === 2 && x[0] && x[1])),
+    sinGrupo: $('#ac-singrupo').value.split('\n').map(x => x.trim()).filter(Boolean),
     calendario: (() => { const CD = d.porDefecto.supuestos.calendario, CA = S.calendario || CD; return { resolucion: CA.resolucion || CD.resolucion, periodos: CA.periodos.map((q, i) => ({ periodo: q.periodo, inicio: $(`#cp-${i}-a`).value, fin: $(`#cp-${i}-b`).value })) }; })(),
     posgrado: (() => { const D = d.porDefecto.supuestos.posgrado, G = { ...D, ...(S.posgrado || {}) };
       const fechas = (q, pre) => (Array.isArray(q.bloques) ? q.bloques.map((x, j) => ({ nombre: x.nombre, fecha: $(`#${pre}-f${j}`).value })).filter(x => x.fecha) : q.bloques);

@@ -173,6 +173,12 @@ function validarSupuestos(s) {
       }
     }
   }
+  if (s.equivalencias != null) {
+    const Q = s.equivalencias;
+    if (typeof Q !== 'object' || Array.isArray(Q) || Object.keys(Q).length > 200 || !Object.entries(Q).every(([a, b]) => a.length <= 150 && typeof b === 'string' && b.length <= 150 && b.trim())) falla(DATOS_INVALIDOS, 'Equivalencias de núcleos inválidas');
+  }
+  if (s.sinGrupo != null && !(Array.isArray(s.sinGrupo) && s.sinGrupo.length <= 50 && s.sinGrupo.every(x => typeof x === 'string' && x.length <= 150))) falla(DATOS_INVALIDOS, 'Núcleos sin grupo inválidos');
+  if (s.nocturnaBarranquillaPropia != null && typeof s.nocturnaBarranquillaPropia !== 'boolean') falla(DATOS_INVALIDOS, 'Valor inválido en nocturna de Barranquilla');
   if (s.calendario != null) {
     const C = s.calendario;
     if (typeof C !== 'object' || Array.isArray(C) || !Array.isArray(C.periodos) || C.periodos.length > 10) falla(DATOS_INVALIDOS, 'Calendario inválido');

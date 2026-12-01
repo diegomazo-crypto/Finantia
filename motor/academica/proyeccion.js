@@ -33,8 +33,20 @@ export const SUPUESTOS_ACADEMICOS = {
   replicas: 30,
   semilla: 7,
   periodos: 10,                /* periodos a simular después del periodo en curso */
-  alterna: { BD: ['BN', 'V'], BN: ['BD', 'V'], PN: ['HN', 'PD'], HN: ['PN'], HV: ['V'], PD: [], V: [] }
+  alterna: { BD: ['BN', 'V'], BN: ['BD', 'V'], PN: ['HN', 'PD'], HN: ['PN'], HV: ['V'], PD: [], V: [] },
+  /* el mismo núcleo con el nombre del plan anterior → nombre del plan nuevo: se programan juntos */
+  equivalencias: {
+    'BUSINESS TOOLS AND TECHNIQUES': 'ALDEA GLOBAL 2: BUSINESS TOOLS AND TECHNIQUES',
+    'NEGOCIOS Y MERCADOS': 'BUSINESS INTELLIGENCE 1: NEGOCIOS Y MERCADOS',
+    'MERCADOS Y TENDENCIAS': 'PROSPECTIVA 1: MERCADOS Y TENDENCIAS',
+    'ANALISIS DEL ENTORNO Y CREATIVIDAD': 'LABORATORIO DE IDEAS DE NEGOCIOS 1: ANALISIS DE ENTORNO Y CREATIVIDAD',
+    'ANALISIS CONTABLE TRIDIMENSIONAL': 'GESTION DE INFORMACION 2: ANALISIS CONTABLE TRIDIMENSIONAL'
+  },
+  sinGrupo: ['PROYECCION PROFESIONAL'],  /* núcleos que el estudiante cursa sin grupo programado (como lo hace el equipo) */
+  nocturnaBarranquillaPropia: true      /* el híbrido nocturno de Barranquilla va en grupos propios (BN), no con Sabaneta; la virtual sí se junta */
 };
+/** Nombre de núcleo para comparar: sin tildes, mayúsculas y espacios simples. */
+export const claveNucleo = n => String(n ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().replace(/\s+/g, ' ').trim();
 
 /** Generador reproducible (mulberry32). */
 export function generador(semilla) {
@@ -74,8 +86,16 @@ export function proyectar(base, sup = {}) {
   const PER = periodosDesde(base.periodoActual, S.periodos);
   const RT = S.regresoPorTiempo && Object.keys(S.regresoPorTiempo).length ? S.regresoPorTiempo : null;
   const anio0 = Number(base.periodoActual.slice(0, 4)), anioObjetivo = anio0 + 1;
-  const nombre = c => base.nombres[c] || c;
-  const comunes = new Set(base.comunes);
+  const EQ = Object.fromEntries(Object.entries(S.equivalencias || {}).map(([a, b]) => [claveNucleo(a), claveNucleo(b)]));
+  const canon = {}; for (const n of Object.values(base.nombres)) canon[claveNucleo(n)] ||= n.replace(/\s+/g, ' ').trim();
+  const memo = new Map();
+  const nombre = c => { let v = memo.get(c); if (v === undefined) { const k = claveNucleo(base.nombres[c] || c), d = EQ[k] || k; v = canon[d] || d; memo.set(c, v); } return v; };
+  const comunes = new Set(base.comunes.map(n => nombre(n)));
+  const sinGrupo = new Set((S.sinGrupo || []).map(n => nombre(n)));
+  const bnPropia = (u, seg) => !!S.nocturnaBarranquillaPropia && u === 'Barranquilla' && seg === 'HN';
+  const segDe = (u, seg) => (bnPropia(u, seg) ? 'BN' : seg);
+  /* jornada en la que el estudiante toma el núcleo: el nocturno de Barranquilla ve los comunes en BN y los específicos con Sabaneta (HN) */
+  const jor = (s, o) => (s.bq && !comunes.has(o) ? 'HN' : s.seg);
   /* Pensum más reciente por programa (el que toman los nuevos) */
   const ultimoPlan = {};
   for (const k of Object.keys(base.planes)) { const [pr, pe] = k.split('|').map(Number); if (!(pr in ultimoPlan) || pe > ultimoPlan[pr]) ultimoPlan[pr] = pe; }
@@ -100,7 +120,7 @@ export function proyectar(base, sup = {}) {
     const E = base.estudiantes.map((e, i) => {
       const m = mezE[i], [sede, seg] = m.claves[elegir(rnd, m.pesos, m.total)].split('|');
       const activo = e.estado === 'MATRICULADO';
-      return { pend: e.pend.slice(), seg, u: unidad(sede), st: activo ? 'A' : 'R', k: activo ? 0 : (e.fuera || 1), forz: activo && !e.enCurso, skip: activo ? e.enCurso : true, cur: -1 };
+      return { pend: e.pend.slice(), seg: segDe(unidad(sede), seg), bq: bnPropia(unidad(sede), seg), u: unidad(sede), st: activo ? 'A' : 'R', k: activo ? 0 : (e.fuera || 1), forz: activo && !e.enCurso, skip: activo ? e.enCurso : true, cur: -1 };
     });
     PER.forEach((t, ti) => {
       const [ty, tp] = t.split('-').map(Number);
@@ -112,7 +132,7 @@ export function proyectar(base, sup = {}) {
           for (let q = 0; q < n; q++) {
             const [pr, seg] = z.claves[elegir(rnd, z.pesos, z.total)].split('|');
             const plan = base.planes[`${pr}|${ultimoPlan[pr]}`]; if (!plan) continue;
-            E.push({ pend: plan.slice(), seg, u, st: 'A', forz: true, skip: false, cur: -1 });
+            E.push({ pend: plan.slice(), seg: segDe(u, seg), bq: bnPropia(u, seg), u, st: 'A', forz: true, skip: false, cur: -1 });
           }
         }
       }
@@ -131,20 +151,20 @@ export function proyectar(base, sup = {}) {
       }
       /* oferta */
       const primera = {};
-      for (const s of mat) sumar(primera, `${s.seg}|${nombre(s.pend[0])}`);
-      const abiertos = new Set(Object.keys(primera).filter(k => primera[k] >= S.minimo[k.split('|')[0]]));
+      for (const s of mat) { const o = nombre(s.pend[0]); sumar(primera, `${jor(s, o)}|${o}`); }
+      const abiertos = new Set(Object.keys(primera).filter(k => primera[k] >= S.minimo[k.split('|')[0]] || sinGrupo.has(k.split('|')[1])));
       const asign = {};
       for (const s of mat) {
         const opts = s.pend.slice(0, S.ventana).map(nombre);
-        let el = opts.findIndex(o => abiertos.has(`${s.seg}|${o}`)), seg = s.seg;
+        let el = opts.findIndex(o => abiertos.has(`${jor(s, o)}|${o}`)), seg = el >= 0 ? jor(s, opts[el]) : s.seg;
         if (el < 0) for (const a of S.alterna[s.seg] || []) { const j = opts.findIndex(o => abiertos.has(`${a}|${o}`)); if (j >= 0) { el = j; seg = a; break; } }
-        if (el < 0) { el = 0; abiertos.add(`${seg}|${opts[0]}`); }
+        if (el < 0) { el = 0; seg = jor(s, opts[0]); abiertos.add(`${seg}|${opts[0]}`); }
         s.cur = el;
         sumar(asign, `${seg}|${opts[el]}`);
         sumar(dem, `${t}|${s.u}|${seg}|${opts[el]}`);
         if (seg !== s.seg) sumar(alt, `${t}|${s.seg}|${seg}`);
       }
-      for (const [k, n] of Object.entries(asign)) sumar(grp, `${t}|${k}`, Math.ceil(n / S.tope[k.split('|')[0]]));
+      for (const [k, n] of Object.entries(asign)) if (!sinGrupo.has(k.split('|')[1])) sumar(grp, `${t}|${k}`, Math.ceil(n / S.tope[k.split('|')[0]]));
       /* resultado del periodo */
       for (const s of E) {
         if (s.st === 'D' || s.st === 'G') continue;
