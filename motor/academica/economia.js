@@ -21,7 +21,7 @@ export function ingresoPregrado(proy, precios, { price }) {
     const v = valorMatricula(precios, e.unidad, e.jornada); if (!v) continue;
     const desc = v.bruto ? 1 - v.neto / v.bruto : 0, valor = v.bruto * (1 + price);
     const bruto = e.matriculados * valor, descuentos = bruto * desc;
-    filas.push({ periodo: e.periodo, unidad: e.unidad, jornada: e.jornada, matriculados: e.matriculados, valorBase: v.bruto, descuento: desc, valor, fuente: v.fuente, bruto, descuentos, neto: bruto - descuentos });
+    filas.push({ periodo: e.periodo, unidad: e.unidad, jornada: e.jornada, matriculados: e.matriculados, valorBase: v.bruto, nBase: v.n, descuento: desc, valor, fuente: v.fuente, bruto, descuentos, neto: bruto - descuentos });
     const u = (porUnidad[e.unidad] ||= { matriculados: 0, bruto: 0, descuentos: 0, neto: 0 });
     u.matriculados += e.matriculados; u.bruto += bruto; u.descuentos += descuentos; u.neto += bruto - descuentos;
   }

@@ -7,10 +7,11 @@
  */
 import { $, M, P, accion, api, app, esc, fecha, modulo, nf0, nf1 } from './comun.js';
 import { libroXlsx } from './xlsx.js';
+import { vCalculo } from './academica_calculo.js';
 
 const JOR = ['PD', 'PN', 'HN', 'HV', 'V', 'BD', 'BN'];
 const JOR_N = { PD: 'Presencial diurna', PN: 'Presencial nocturna', HN: 'Híbrida nocturna', HV: 'Híbrida virtual', V: 'Virtual', BD: 'Barranquilla diurna', BN: 'Barranquilla nocturna' };
-const VISTAS = [['resumen', 'Resumen'], ['programacion', 'Programación'], ['tc', 'Tiempos completos'], ['ingreso', 'Ingreso'], ['supuestos', 'Supuestos y archivos']];
+const VISTAS = [['resumen', 'Resumen'], ['programacion', 'Programación'], ['tc', 'Tiempos completos'], ['ingreso', 'Ingreso'], ['calculo', 'Cómo se calcula'], ['supuestos', 'Supuestos y archivos']];
 const est = { vista: 'resumen', periodo: null, jornada: '' };
 const n0 = v => (v == null || !isFinite(v) ? '—' : nf0.format(Math.round(v)));
 const descargar = (nombre, blob) => {
@@ -42,6 +43,7 @@ export async function pantallaAcademica() {
   if (est.vista === 'programacion') return vProgramacion(c, r);
   if (est.vista === 'tc') return vTC(c, r, d);
   if (est.vista === 'ingreso') return vIngreso(c, r);
+  if (est.vista === 'calculo') return vCalculo(c, r);
   return vResumen(c, r);
 }
 

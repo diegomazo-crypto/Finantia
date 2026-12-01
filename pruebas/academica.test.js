@@ -10,6 +10,7 @@ import { desdePGlite, migrar } from '../servidor/db/conexion.js';
 import { cargarActor } from '../servidor/admin/permisos.js';
 import * as A from '../servidor/admin/admin.js';
 import * as AC from '../servidor/academica/servicio.js';
+import { explicarCostos, costosGrupo, mentorPorEstudiante } from '../motor/academica/asignacion.js';
 import { construirBase, periodoNota, jornadaGrupo, proyectar, asignar, tiemposCompletos, ingresoPregrado, planeacionAcademica, generador } from '../motor/academica/index.js';
 
 /* ---------- datos inventados: dos carreras de 10 núcleos con 3 comunes ---------- */
@@ -144,5 +145,16 @@ describe('Servicio de planeación académica', () => {
     assert.equal(e.resultado.anioObjetivo, 2027);
     const bit = (await db.query(`SELECT accion FROM bitacora WHERE modulo = 'ACADEMICA' ORDER BY id`)).rows.map(r => r.accion);
     assert.deepEqual(bit, ['CARGAR_BASE_ACADEMICA', 'CARGAR_PLANTA_ACADEMICA', 'EDITAR_SUPUESTOS_ACADEMICOS', 'EDITAR_SUPUESTOS_ACADEMICOS']);
+  });
+});
+
+describe('Cómo se calcula', () => {
+  test('el costo por grupo y de mentores que se explica es el mismo que usa la asignación', () => {
+    const K = explicarCostos(0.05), cg = costosGrupo(0.05);
+    for (const x of K.filas) {
+      assert.ok(Math.abs(x.costoGrupo - cg(x.jornada, x.tipo)) < 1e-6);
+      if (x.gruposCatedra) assert.ok(Math.abs(x.costoGrupo - x.costoGrupo2026 * 1.05) < 1e-6);
+    }
+    assert.ok(Math.abs(K.mentores.porEstudiante - mentorPorEstudiante(0.05)) < 1e-9);
   });
 });

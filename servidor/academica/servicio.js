@@ -17,7 +17,7 @@ import { falla, DATOS_INVALIDOS, NO_ENCONTRADO } from '../errores.js';
 import { leerXlsx, esZip } from '../presupuesto/xlsx.js';
 import { leerCsv } from '../presupuesto/nomina.js';
 import { DEFAULTS } from '../../motor/parametros.js';
-import { construirBase, aObjetos, planeacionAcademica, resumenPorPeriodo, SUPUESTOS_ACADEMICOS, PARAMETROS_ASIGNACION, JORNADAS } from '../../motor/academica/index.js';
+import { construirBase, aObjetos, planeacionAcademica, resumenPorPeriodo, SUPUESTOS_ACADEMICOS, PARAMETROS_ASIGNACION, JORNADAS, explicarCostos } from '../../motor/academica/index.js';
 
 const M = 'ACADEMICA';
 export const TAMANO_MAXIMO = 60 * 1024 * 1024;
@@ -156,13 +156,15 @@ function calcular(baseId, base, entradas) {
     for (const x of r.asignacion.detalle) {
       const k = `${x.modelo}|${x.sede}|${x.jornada}|${x.tipo}`;
       const o = (porTipo[k] ||= { modelo: x.modelo, sede: x.sede, jornada: x.jornada, tipo: x.tipo, grupos: 0, planta: 0, catedraGrupos: 0, catedra: 0, mentores: 0, lideradosTC: 0, costoGrupo: x.costoGrupo });
-      o.grupos += x.grupos; o.planta += x.planta; o.catedraGrupos += x.catedraGrupos; o.catedra += x.catedra; o.mentores += x.mentores; o.lideradosTC += x.liderTC ? 1 : 0;
+      o.estudiantes = (o.estudiantes || 0) + x.estudiantes; o.mentor = x.mentor; o.grupos += x.grupos; o.planta += x.planta; o.catedraGrupos += x.catedraGrupos; o.catedra += x.catedra; o.mentores += x.mentores; o.lideradosTC += x.liderTC ? 1 : 0;
     }
     cache.set(clave, {
       anioObjetivo: P.anioObjetivo, periodos: P.periodos, rango: P.rango, replicas: s.replicas,
       porPeriodo: resumenPorPeriodo(P), estados: P.estados, programacion: P.programacion, alternas: P.alternas,
       asignacion: { resumen: r.asignacion.resumen, porTipo: Object.values(porTipo), fte: r.asignacion.fte, mentorEst: r.asignacion.mentorEst },
-      ingreso: r.ingreso, price: s.price, ipc: s.ipc
+      ingreso: r.ingreso, price: s.price, ipc: s.ipc,
+      costos: explicarCostos(s.ipc, { ...PARAMETROS_ASIGNACION, ...entradas.asignacion, vertice: { ...PARAMETROS_ASIGNACION.vertice, ...entradas.asignacion.vertice } }),
+      parametrosAsignacion: { ...PARAMETROS_ASIGNACION, ...entradas.asignacion, tradicional: { ...PARAMETROS_ASIGNACION.tradicional, ...entradas.asignacion.tradicional }, vertice: { ...PARAMETROS_ASIGNACION.vertice, ...entradas.asignacion.vertice } }
     });
   }
   return cache.get(clave);

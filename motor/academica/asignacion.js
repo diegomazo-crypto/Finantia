@@ -69,7 +69,7 @@ export function asignar(grupos, planta, par = PARAMETROS_ASIGNACION, { ipc }) {
     const f = F[sede] || 0, vert = modelo === 'Vértice' && sede === 'Sabaneta', V = P.vertice;
     const nP = periodos.length || 1;
     const capT = reparto(f * P.tradicional.grupos_por_TC_anio, nP), capD = reparto(f * V.grupos_dia_por_TC_anio, nP), capN = reparto(f * V.nucleos_noche_por_TC_anio, nP);
-    const r = { modelo, sede, tc: f, grupos: 0, planta: 0, catedraGrupos: 0, catedra: 0, mentores: 0, mentoresAhorrados: 0, lideradosTC: 0, capacidadSinUsar: 0 };
+    const r = { modelo, sede, tc: f, capacidad: vert ? { dia: capD.reduce((a, b) => a + b, 0), lider: capN.reduce((a, b) => a + b, 0), porPeriodoDia: capD, porPeriodoLider: capN } : { grupos: capT.reduce((a, b) => a + b, 0), porPeriodo: capT }, grupos: 0, planta: 0, catedraGrupos: 0, catedra: 0, mentores: 0, mentoresAhorrados: 0, lideradosTC: 0, capacidadSinUsar: 0 };
     periodos.forEach((p, i) => {
       const g = grupos.filter(x => x.periodo === p && jors.includes(x.jornada)).map(x => {
         const mentor = vert && V.comunes_con_mentores.includes(x.jornada) && x.tipo === 'Común';
@@ -105,4 +105,22 @@ export function asignar(grupos, planta, par = PARAMETROS_ASIGNACION, { ipc }) {
     resumen.push(r);
   }
   return { detalle, resumen, fte: F, mentorEst: mEst };
+}
+
+/**
+ * De dónde sale cada costo: por jornada y tipo, la cátedra de la programación 2027 de Registro (SEGS, precios 2026),
+ * los grupos con cátedra (grupos × (1 − % con planta)) y el costo por grupo con IPC; y el costo de mentores por estudiante.
+ */
+export function explicarCostos(ipc, par = PARAMETROS_ASIGNACION) {
+  const k = {};
+  SEGS.forEach(([, t, J, E, pt, cv, cn], i) => {
+    const jo = PERIODOS_ACAD.segs[i], ti = t === 'c' ? 'Común' : 'Específico', x = (k[`${jo}|${ti}`] ||= { jornada: jo, tipo: ti, grupos: 0, estudiantes: 0, gruposCatedra: 0, catedraTradicional: 0, catedraVertice: 0 });
+    x.grupos += J; x.estudiantes += E; x.gruposCatedra += J * (1 - pt); x.catedraTradicional += cn; x.catedraVertice += cv;
+  });
+  const cg = costosGrupo(ipc);
+  const filas = Object.values(k).map(x => ({ ...x, costoGrupo2026: x.gruposCatedra ? x.catedraTradicional / x.gruposCatedra : null, costoGrupo: cg(x.jornada, x.tipo) }));
+  let E = 0; SEGS.forEach(([, t, , Es], i) => { if (t === 'c' && par.vertice.comunes_con_mentores.includes(PERIODOS_ACAD.segs[i])) E += Es; });
+  const m = { equipos: FIXED.doc.teams_sab, horas: FIXED.vertice.hours, tarifa: FIXED.vertice.rate };
+  m.total2026 = m.equipos * m.horas * m.tarifa; m.estudiantesComunes = E; m.porEstudiante2026 = E ? m.total2026 / E : 0; m.porEstudiante = m.porEstudiante2026 * (1 + ipc);
+  return { ipc, filas, mentores: m };
 }
