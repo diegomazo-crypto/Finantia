@@ -356,15 +356,21 @@ async function vResumen(c, v) {
 }
 
 async function vUnidades(c, v, escenario) {
-  const r = v.resultados[escenario], U = r.eerrUnidades, B = v.base.eerr2026Unidades, n = v.base.names;
+  const r = v.resultados[escenario], UA = r.eerrUnidades, B = v.base.eerr2026Unidades, nA = v.base.names;
   const D = await detalleSeguro(v), G = D?.esc[escenario];
+  /* Unidades incluidas en el análisis (por defecto, todas); el Total suma solo las elegidas */
+  let sel = []; try { sel = JSON.parse(almacen.leer('finantia.unidadesSel') || '[]'); } catch { sel = []; }
+  sel = sel.filter(i => Number.isInteger(i) && i >= 0 && i < UA.length); if (!sel.length) sel = UA.map((_, i) => i);
+  const todas = sel.length === UA.length, U = sel.map(i => UA[i]), n = sel.map(i => nA[i]);
+  const sumar = f => sel.reduce((s, i) => s + (f(i) || 0), 0);
+  const totK = k => todas ? r.eerr[k] : sumar(i => UA[i][k]);
   const max = Math.max(...U.map(u => Math.abs(u.EBITDA)), 1);
   /* Cifras en millones o en % del ingreso neto de cada unidad (y del total) */
-  const enPct = almacen.leer('finantia.unidadesPct') === '1', netos = [...U.map(u => u.NET), r.eerr.NET];
+  const enPct = almacen.leer('finantia.unidadesPct') === '1', netos = [...U.map(u => u.NET), totK('NET')];
   const celda = (x, j) => enPct ? `<td class="${cls(x)}">${pctIng(x, netos[j])}</td>` : `<td class="${cls(x)}">${Mn(x)}</td>`;
-  const xsDe = li => [...G.units.map(u => u.ln[li] || 0), G.tot.ln[li] || 0];
+  const xsDe = li => [...sel.map(i => G.units[i].ln[li] || 0), todas ? G.tot.ln[li] || 0 : sumar(i => G.units[i].ln[li])];
   const filas = (de, ls, d) => ls.map(li => ({ li, xs: xsDe(li) })).filter(x => hayValor(x.xs))
-    .sort((a, z) => Math.abs(z.xs[7]) - Math.abs(a.xs[7]))
+    .sort((a, z) => Math.abs(z.xs[z.xs.length - 1]) - Math.abs(a.xs[a.xs.length - 1]))
     .map(({ li, xs }) => `<tr class="hijo n${d}" data-de="${de}" hidden><td>${esc(D.LN[li])}</td>${xs.map(celda).join('')}</tr>`).join('');
   /* Rubro → nómina (N y C) / costos y gastos → línea */
   const lineas = (k, tipo) => {
@@ -375,21 +381,32 @@ async function vUnidades(c, v, escenario) {
       return hayValor(xs) ? `<tr class="hijo n1" data-de="${k}" hidden><td>${botonAbrir(id, t)}</td>${xs.map(celda).join('')}</tr>${filas(id, grp, 2)}` : ''; };
     return grupo('gN', 'Nómina', nom) + grupo('gC', 'Costos y gastos', cos);
   };
-  c.innerHTML = `<div class="tarjeta"><h2>Estado de resultados por unidad · ${escenario}</h2><p class="nota">${enPct ? 'Cada rubro como % del ingreso neto de la unidad (en Total, del ingreso neto de CEIPA).' : 'Millones de pesos.'}${D ? ' Toque un rubro para ver sus líneas del presupuesto en cada unidad.' : ''}</p>
+  const tTot = todas ? 'Total' : 'Total elegidas';
+  c.innerHTML = `<div class="tarjeta"><h2>Estado de resultados por unidad · ${escenario}</h2><p class="nota">${enPct ? `Cada rubro como % del ingreso neto de la unidad (en ${tTot}, del ingreso neto ${todas ? 'de CEIPA' : 'de las unidades elegidas'}).` : 'Millones de pesos.'}${todas ? '' : ' El total suma solo las unidades elegidas.'}${D ? ' Toque un rubro para ver sus líneas del presupuesto en cada unidad.' : ''}</p>
+    <fieldset class="sel-unidades"><legend>Unidades en el análisis</legend>
+      ${nA.map((x, i) => `<label class="chip"><input type="checkbox" data-uni="${i}" ${sel.includes(i) ? 'checked' : ''}> ${esc(x)}</label>`).join('')}
+      <button class="btn" type="button" id="uni-todas" ${todas ? 'disabled' : ''}>Todas</button></fieldset>
     <div class="fila-drill"><label>Cifras <select id="unidades-pct"><option value="0" ${enPct ? '' : 'selected'}>Millones de pesos</option><option value="1" ${enPct ? 'selected' : ''}>% del ingreso neto</option></select></label></div>
-    <div class="tabla-cont"><table id="t-unidades"><thead><tr><th>Rubro</th>${n.map(x => `<th>${esc(x)}</th>`).join('')}<th>Total</th></tr></thead><tbody>
-    ${EERR.map(([k, t, tipo]) => { const h = lineas(k, tipo); return `<tr class="${tipo}"><td>${h ? botonAbrir(k, t) : t}</td>${[...U.map(u => u[k]), r.eerr[k]].map(celda).join('')}</tr>${h}`; }).join('')}
-    ${enPct ? '' : `<tr><td>Margen EBITDA</td>${U.map(u => `<td>${P(u.NET ? u.EBITDA / u.NET : null)}</td>`).join('')}<td>${P(r.eerr.EBITDA / r.eerr.NET)}</td></tr>`}
+    <div class="tabla-cont"><table id="t-unidades"><thead><tr><th>Rubro</th>${n.map(x => `<th>${esc(x)}</th>`).join('')}<th>${tTot}</th></tr></thead><tbody>
+    ${EERR.map(([k, t, tipo]) => { const h = lineas(k, tipo); return `<tr class="${tipo}"><td>${h ? botonAbrir(k, t) : t}</td>${[...U.map(u => u[k]), totK(k)].map(celda).join('')}</tr>${h}`; }).join('')}
+    ${enPct ? '' : `<tr><td>Margen EBITDA</td>${U.map(u => `<td>${P(u.NET ? u.EBITDA / u.NET : null)}</td>`).join('')}<td>${P(totK('NET') ? totK('EBITDA') / totK('NET') : null)}</td></tr>`}
     </tbody></table></div></div>
     <div class="rejilla">
     <div class="tarjeta"><h3>EBITDA por unidad</h3><div class="barras">
       ${U.map((u, i) => { const w = Math.abs(u.EBITDA) / max * 50; return `<div class="barra"><span>${esc(n[i])}</span><span class="pista"><span class="llenado ${u.EBITDA < 0 ? 'neg' : ''}" data-w="${w.toFixed(2)}" data-l="${(u.EBITDA < 0 ? 50 - w : 50).toFixed(2)}"></span></span><span>${M(u.EBITDA)}</span></div>`; }).join('')}
     </div><p class="nota">El centro de la barra es cero.</p></div>
     <div class="tarjeta"><h3>Ingreso neto frente a 2026E</h3><div class="tabla-cont"><table><thead><tr><th>Unidad</th><th>2026E</th><th>${v.ejercicio}</th><th>Var.</th></tr></thead><tbody>
-      ${U.map((u, i) => `<tr><td>${esc(n[i])}</td><td>${Mn(B[i].IB - B[i].DS)}</td><td>${Mn(u.NET)}</td><td>${P((B[i].IB - B[i].DS) ? u.NET / (B[i].IB - B[i].DS) - 1 : null)}</td></tr>`).join('')}
+      ${sel.map(i => { const u = UA[i], b = B[i].IB - B[i].DS; return `<tr><td>${esc(nA[i])}</td><td>${Mn(b)}</td><td>${Mn(u.NET)}</td><td>${P(b ? u.NET / b - 1 : null)}</td></tr>`; }).join('')}
     </tbody></table></div></div></div>`;
   arbol($('#t-unidades'));
   $('#unidades-pct').onchange = e => { almacen.poner('finantia.unidadesPct', e.target.value); vUnidades(c, v, escenario); };
+  const guardarSel = xs => { almacen.poner('finantia.unidadesSel', JSON.stringify(xs)); vUnidades(c, v, escenario); };
+  c.querySelectorAll('[data-uni]').forEach(x => x.onchange = () => {
+    const xs = [...c.querySelectorAll('[data-uni]:checked')].map(y => Number(y.dataset.uni));
+    if (!xs.length) { x.checked = true; return aviso('Deje al menos una unidad', true); }
+    guardarSel(xs.length === UA.length ? [] : xs);
+  });
+  $('#uni-todas').onclick = () => guardarSel([]);
 }
 
 /* ---------- supuestos ---------- */
