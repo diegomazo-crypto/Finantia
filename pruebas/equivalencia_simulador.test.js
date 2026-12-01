@@ -62,7 +62,8 @@ for (const esc of ESCS) {
     });
 
     test('programación académica optimizada (3 palancas)', () => {
-      const o = optimizarProgramacion(modelo.run, p), R = P.optimizacion;
+      /* El simulador 1.0 usaba tope de Barranquilla 30 (hoy 40 por defecto): se compara con ese tope */
+      const o = optimizarProgramacion(modelo.run, Object.assign({}, p, { tope: Object.assign({}, p.tope, { baq: 30 }) })), R = P.optimizacion;
       cuadra(o.catedra[0], R[0].catedra, TOL_COP, 'cátedra actual');
       cuadra(o.ahorro.vertice, R[1].ahorro, TOL_COP, 'Vértice'); cuadra(o.catedra[1], R[1].catedra, TOL_COP, 'cátedra tras Vértice');
       cuadra(o.ahorro.comunes, R[2].ahorro, TOL_COP, 'comunes'); cuadra(o.catedra[2], R[2].catedra, TOL_COP, 'cátedra tras comunes');

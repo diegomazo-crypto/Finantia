@@ -293,7 +293,7 @@ export async function vCosto(c, v, escenario, ctx) {
       </tbody></table></div></div>
 
     <div class="tarjeta"><h2>Tope de estudiantes por grupo</h2>
-      <p class="nota">Máximo por grupo en cada sede; aplica a los tres escenarios. Referencia de la Rectoría: presencial 40, virtual 60, Barranquilla 30.</p>
+      <p class="nota">Máximo por grupo en cada sede; aplica a los tres escenarios. Referencia de la Rectoría: presencial 40, virtual 60, Barranquilla 40.</p>
       <form class="formfila" id="topes">
         ${[['pres', 'Presencial'], ['virt', 'Virtual'], ['baq', 'Barranquilla']].map(([k, t]) => `<label class="campo">${t}${ed ? `<input class="inp-num" type="number" min="5" max="200" step="1" name="${k}" value="${tope[k]}">` : `<b>${tope[k]}</b>`}</label>`).join('')}
         ${ed ? '<button class="btn" type="submit">Guardar topes</button>' : ''}

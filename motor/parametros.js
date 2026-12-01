@@ -82,9 +82,9 @@ export const DEFAULTS = {
 
 /* Tamaño de grupo por segmento (hoja Docencia2027): [sede/modalidad, c = cursos comunes / e = específicos,
    grupos 2027, estudiantes 2027, % de grupos con planta 2026, cátedra con Vértice, cátedra sin Vértice].
-   Medellín presencial = PD, PN, HN y HV de Sabaneta; virtual = V. Tope por grupo (GMAX): presencial 40, virtual 60, Barranquilla 30. */
+   Medellín presencial = PD, PN, HN y HV de Sabaneta; virtual = V. Tope por grupo (GMAX): presencial 40, virtual 60, Barranquilla 40 (aprobado por Diego el 2026-12-01; antes 30). */
 export const SEGS = [["pres", "c", 123, 3981, 0.430894, 0, 465607940], ["pres", "e", 142, 2111, 0.301205, 445142900, 445142900], ["pres", "c", 23, 439, 0, 0, 141817034], ["pres", "e", 21, 196, 0, 102777591, 102777591], ["pres", "e", 197, 2350, 0.138462, 775839487, 775839487], ["pres", "e", 16, 160, 0.472222, 45809633, 45809633], ["virt", "c", 84, 4751, 0.663793, 0, 190809406], ["virt", "e", 139, 1912, 0.472222, 397971190, 397971190], ["baq", "c", 21, 223, 0, 127395009, 127395009], ["baq", "c", 38, 746, 0.193548, 196465823, 196465823], ["baq", "e", 4, 59, 0.333333, 15961832, 15961832]];
-export const GMAX = { pres: 40, virt: 60, baq: 30 };
+export const GMAX = { pres: 40, virt: 60, baq: 40 };
 /* Programación 2027 por periodo académico (Detallegrupos2027_ajustado.xlsx, 808 grupos): grupos por jornada en 2027-1 … 2027-5.
    Fila de SEGS a la que pertenece cada jornada; reparte la cátedra programada de Pregrado y Barranquilla entre periodos. */
 export const PERIODOS_ACAD = {
