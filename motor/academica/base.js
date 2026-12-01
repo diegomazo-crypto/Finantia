@@ -86,6 +86,18 @@ export function leerPlanes(planes) {
 const rangoEstado = e => (e.startsWith('MATRICULADO') ? 0 : e.startsWith('RETIRADO') ? 3 : e.includes('RESERVA') ? 1 : 2);
 const normalizar = o => { const t = Object.values(o).reduce((a, b) => a + b, 0); return Object.fromEntries(Object.entries(o).map(([k, v]) => [k, v / t])); };
 
+/** Nombre de núcleo para comparar: sin tildes, mayúsculas y espacios simples. */
+export const claveNucleo = n => String(n ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().replace(/\s+/g, ' ').trim();
+
+/** El mismo núcleo con el nombre del plan anterior → nombre del plan nuevo: aprobar uno cumple el otro y se programan juntos. */
+export const EQUIVALENCIAS_NUCLEOS = {
+  'BUSINESS TOOLS AND TECHNIQUES': 'ALDEA GLOBAL 2: BUSINESS TOOLS AND TECHNIQUES',
+  'NEGOCIOS Y MERCADOS': 'BUSINESS INTELLIGENCE 1: NEGOCIOS Y MERCADOS',
+  'MERCADOS Y TENDENCIAS': 'PROSPECTIVA 1: MERCADOS Y TENDENCIAS',
+  'ANALISIS DEL ENTORNO Y CREATIVIDAD': 'LABORATORIO DE IDEAS DE NEGOCIOS 1: ANALISIS DE ENTORNO Y CREATIVIDAD',
+  'ANALISIS CONTABLE TRIDIMENSIONAL': 'GESTION DE INFORMACION 2: ANALISIS CONTABLE TRIDIMENSIONAL'
+};
+
 export function construirBase({ historial, planes, listado = null, periodoListado = null }) {
   const P = leerPlanes(planes);
   /* historial por estudiante (con la historia completa, también la jornada propia del estudiante) */
@@ -136,13 +148,19 @@ export function construirBase({ historial, planes, listado = null, periodoListad
   let ultimo = '';
   for (const e of porDoc.values()) if (e.nivel === 'PREGRADO') for (const p of e.normales) if (p > ultimo && esPeriodoPregrado(p)) ultimo = p;
   /* núcleos que le faltan a cada estudiante de pregrado, con el pensum de su programa que más tiene aprobado */
+  /* un núcleo del plan cuenta como aprobado si se aprobó su código, otro código con el mismo nombre o su equivalente
+     del plan nuevo (p. ej. NEGOCIOS Y MERCADOS ↔ BUSINESS INTELLIGENCE 1: NEGOCIOS Y MERCADOS) */
+  const EQ = Object.fromEntries(Object.entries(EQUIVALENCIAS_NUCLEOS).map(([a, b]) => [claveNucleo(a), claveNucleo(b)]));
+  const claveDe = c => { const k = claveNucleo(P.nombres[c] || c); return EQ[k] || k; };
+  const aprobado = e => { if (!e.claves) e.claves = new Set([...e.cods].filter(c => P.nombres[c]).map(claveDe)); return c => e.cods.has(c) || e.claves.has(claveDe(c)); };
   const faltantes = (e, prog = e.prog) => {
+    const ok = aprobado(e);
     let best = null, bv = -1;
     for (const k of P.porProg[prog] || []) {
-      const v = P.planes[k].filter(c => e.cods.has(c)).length;
+      const v = P.planes[k].filter(ok).length;
       if (v > bv || (v === bv && Number(k.split('|')[1]) > Number(best.split('|')[1]))) { best = k; bv = v; }
     }
-    return best ? P.planes[best].filter(c => !e.cods.has(c)) : null;
+    return best ? P.planes[best].filter(c => !ok(c)) : null;
   };
   const estudiantes = [];
   let retirados = 0, graduados = 0;

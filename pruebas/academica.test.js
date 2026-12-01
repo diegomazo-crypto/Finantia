@@ -309,6 +309,21 @@ describe('Servicio de planeación académica', () => {
     assert.equal((await AC.estado(db, su, { baseId: r.id - 1 })).medidos, null, 'con el listado no hay tasas de la historia');
     await db.query('DELETE FROM academica_base WHERE id = $1', [r.id]);
   });
+  test('planta desde la lista de docentes por persona: se agrega sin nombres ni salarios', () => {
+    const filas = [[], [null, 'LISTA DE DOCENTES'], [], ['No', 'DOCENTE', null, 'nucleos pregrado', 'salario docente'],
+      [1, 'A', 'TC', 'bloque común', 1000], [2, 'B', 'TCO', 'Ingenierias', 2000], [3, 'C', 'MT', null, 500], [4, 'D', null, 'Derecho', 900], [null, null, null, null, null]];
+    const p = AC.leerPlanta(filas);
+    assert.deepEqual(p.map(x => [x.sede, x.dedicacion, x.continuan]), [['Sabaneta', 1, 3], ['Sabaneta', 0.5, 1]]);
+    assert.ok(!/salario|1000|"A"/.test(JSON.stringify(p)), 'no guarda nombres ni salarios');
+  });
+  test('equivalencias: aprobar el núcleo con el nombre nuevo cumple el del plan anterior', () => {
+    const pl = [['NIVEL', 'PROGRAMA', 'NOMBRE_PROGRAMA', 'PENSUM', 'PERIODO', 'NUCLEO', 'NOMBRE'],
+      ['PREGRADO', 1, 'P', 1, 1, 'OLD', 'NEGOCIOS Y MERCADOS'], ['PREGRADO', 1, 'P', 1, 2, 'X2', 'OTRO'], ['PREGRADO', 2, 'Q', 1, 1, 'NEW', 'BUSINESS INTELLIGENCE 1: NEGOCIOS Y MERCADOS']];
+    const planes = pl.slice(1).map(r => Object.fromEntries(pl[0].map((k, i) => [k, r[i]])));
+    const h = c => ({ DOCUMENTO: '9', PROGRAMA: 1, NIVEL: 'PREGRADO', ESTADO: 'MATRICULADO', SEDE: 'SABANETA', MODALIDAD: 'PRESENCIAL', JORNADA: 'DIURNA', CODIGO: c, PERIODO_NOTA: '2026-01', TIPO_NOTA: 'CALIFICACION NORMAL' });
+    const B = construirBase({ historial: [h('NEW')], planes });
+    assert.deepEqual(B.estudiantes[0].pend, ['X2']);
+  });
   test('planta desde la nómina por cargo (solo docentes) y supuestos validados', async () => {
     const nom = [{ rubro: 'Docentes', proceso: 'Docentes Tiempo Completo Sabaneta', cargo: 'Docente de tiempo completo', continuan: 3, nuevos: 1, vacantes: 0, costo_anual: 1 },
       { rubro: 'Docentes', proceso: 'Docentes Medio Tiempo Sabaneta', cargo: 'Docente medio tiempo', continuan: 2, nuevos: 0, vacantes: 0, costo_anual: 1 },

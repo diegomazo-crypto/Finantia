@@ -16,7 +16,7 @@
  * Los estudiantes (matriculados, reserva, graduados, desertores) son el promedio de las réplicas; la programación
  * (núcleos y grupos) es la de la réplica mediana en grupos del año objetivo, para que los grupos sean enteros.
  */
-import { JORNADAS, tramoFuera } from './base.js';
+import { JORNADAS, tramoFuera, claveNucleo, EQUIVALENCIAS_NUCLEOS } from './base.js';
 
 export const SUPUESTOS_ACADEMICOS = {
   desercion: { PD: 0.017, PN: 0.017, HN: 0.043, HV: 0.043, V: 0.043, BD: 0.047, BN: 0.047 },
@@ -35,13 +35,7 @@ export const SUPUESTOS_ACADEMICOS = {
   periodos: 10,                /* periodos a simular después del periodo en curso */
   alterna: { BD: ['BN', 'V'], BN: ['BD', 'V'], PN: ['HN', 'PD'], HN: ['PN'], HV: ['V'], PD: [], V: [] },
   /* el mismo núcleo con el nombre del plan anterior → nombre del plan nuevo: se programan juntos */
-  equivalencias: {
-    'BUSINESS TOOLS AND TECHNIQUES': 'ALDEA GLOBAL 2: BUSINESS TOOLS AND TECHNIQUES',
-    'NEGOCIOS Y MERCADOS': 'BUSINESS INTELLIGENCE 1: NEGOCIOS Y MERCADOS',
-    'MERCADOS Y TENDENCIAS': 'PROSPECTIVA 1: MERCADOS Y TENDENCIAS',
-    'ANALISIS DEL ENTORNO Y CREATIVIDAD': 'LABORATORIO DE IDEAS DE NEGOCIOS 1: ANALISIS DE ENTORNO Y CREATIVIDAD',
-    'ANALISIS CONTABLE TRIDIMENSIONAL': 'GESTION DE INFORMACION 2: ANALISIS CONTABLE TRIDIMENSIONAL'
-  },
+  equivalencias: EQUIVALENCIAS_NUCLEOS,
   sinGrupo: ['PROYECCION PROFESIONAL'],
   /* núcleos distintos que se dictan en un mismo grupo (como lo hace el equipo con las introducciones a las ingenierías) */
   gruposCompartidos: [
@@ -73,8 +67,7 @@ export const SUPUESTOS_ACADEMICOS = {
     ]
   }
 };
-/** Nombre de núcleo para comparar: sin tildes, mayúsculas y espacios simples. */
-export const claveNucleo = n => String(n ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().replace(/\s+/g, ' ').trim();
+export { claveNucleo };
 
 /** Generador reproducible (mulberry32). */
 export function generador(semilla) {

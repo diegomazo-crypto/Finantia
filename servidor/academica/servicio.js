@@ -113,8 +113,32 @@ export async function subirBase(db, actor, archivos) {
   return { id, resumen };
 }
 
+/** Lista de docentes por persona (docente, dedicación TC/MT/TCO, núcleos, salario): se agrega por sede y dedicación.
+ *  No se guardan nombres, núcleos ni salarios: solo cuántos continúan por cargo. Sin columna de sede, todos van a Sabaneta;
+ *  TC y TCO cuentan como tiempo completo, MT como medio tiempo, y la dedicación vacía como tiempo completo. */
+function plantaDesdeLista(filas) {
+  const h = filas.findIndex((f, i) => i < 15 && f.some(c => norm(c) === 'docente'));
+  if (h < 0 || filas[h].some(c => norm(c) === 'cargo')) return null;
+  const enc = filas[h].map(norm), cDoc = enc.indexOf('docente'), cSede = enc.findIndex(c => c === 'sede' || c === 'unidad');
+  const datos = filas.slice(h + 1).filter(f => String(f[cDoc] ?? '').trim());
+  const ded = x => { const t = norm(x); return t === 'tc' || t === 'tco' || /tiempocompleto/.test(t) ? 1 : t === 'mt' || /mediotiempo/.test(t) ? 0.5 : null; };
+  let cDed = enc.findIndex(c => /dedicacion|tipo|vinculacion/.test(c));
+  if (cDed < 0) { let mejor = 0; for (let j = 0; j < filas[h].length; j++) { const n = datos.filter(f => ded(f[j]) != null).length; if (n > mejor) { mejor = n; cDed = j; } } }
+  const sedeDe = x => (/barranquilla/i.test(String(x ?? '')) ? 'Barranquilla' : /plus/i.test(String(x ?? '')) ? 'Plus' : 'Sabaneta');
+  const por = {};
+  for (const f of datos) {
+    const d = (cDed >= 0 && ded(f[cDed])) || 1, sede = cSede >= 0 ? sedeDe(f[cSede]) : 'Sabaneta';
+    const cargo = d === 0.5 ? 'Docente medio tiempo' : 'Docente de tiempo completo';
+    (por[`${sede}|${cargo}`] ||= { sede, proceso: 'Lista de docentes', cargo, dedicacion: d, continuan: 0, nuevos: 0, vacantes: 0 }).continuan++;
+  }
+  const out = Object.values(por);
+  if (!out.length) falla(DATOS_INVALIDOS, 'La lista de docentes no trae nombres en la columna DOCENTE');
+  return out;
+}
+
 /** Planta docente desde un CSV/Excel: por cargo y sede, o la nómina por cargo del presupuesto (solo procesos «Docentes…»). */
 export function leerPlanta(filas) {
+  const lista = plantaDesdeLista(filas); if (lista) return lista;
   const o = aObjetos(filas, ['cargo']);
   const k = Object.fromEntries(Object.keys(o[0] || {}).map(c => [norm(c), c]));
   const v = (r, c) => r[k[c]];
