@@ -145,3 +145,20 @@ describe('Servicio de ejecución', () => {
     await assert.rejects(EJ.borrarMes(db, su, 2026, 9), e => e.codigo === 'NO_ENCONTRADO');
   });
 });
+
+describe('ESIC por fuera', () => {
+  test('con centro de costos, todo el movimiento de ESIC va aparte y no entra en el real', async () => {
+    const { mapaDesdeBase, clasificarBalance, participacion } = await import('../motor/ejecucion.js');
+    const mapa = mapaDesdeBase(datos); if (!mapa) return;
+    const part = participacion(datos.L.map(l => l[3]), datos);
+    const cta = [...mapa.cuenta.keys()].find(c => /^72/.test(c)), ing = [...mapa.cuenta.keys()].find(c => /^4305/.test(c));
+    const filas = [
+      { cuenta: cta, cc: '1701003', nombreCC: 'DOCENCIA PREGRADO ESIC', movimiento: 100 },
+      { cuenta: ing, cc: '1701001', nombreCC: 'CONVENIO EDUCATIVO ESIC', movimiento: -300 }
+    ];
+    const x = clasificarBalance(filas, datos, mapa, part);
+    assert.equal(x.real.flat().reduce((s, v) => s + Math.abs(v), 0), 0);
+    assert.equal(x.aparte.GASTO, 100);
+    assert.equal((x.aparte.IB || 0) + (x.aparte.OI || 0), 300);
+  });
+});
