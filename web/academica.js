@@ -123,9 +123,15 @@ function vIngreso(c, r) {
 }
 
 /* ------------------------------------------------------------------ supuestos y archivos */
+function notaTasas(t) {
+  if (!t) return '<p class="nota">Tasas por periodo de 8 semanas. Sin base cargada no hay tasas medidas.</p>';
+  if (t.metodo === 'historia') return `<p class="nota">Tasas por periodo de 8 semanas. «Medida» sale de la historia completa: estudiantes que entraron desde ${esc(t.ingresoDesde)} (planes de estudio nuevos), periodos ${esc(t.desde)} a ${esc(t.hasta)} (${t.periodos} periodos cerrados). Deserta: su última nota es de ese periodo y está retirado sin haber completado el plan. Ausente: no aprueba nada en el periodo siguiente sin haber desertado (pausa o pérdida de lo cursado). Regresa: de los ausentes, los que vuelven al periodo después. ${t.periodoListado ? `Pérdida: con el listado de matrícula (${esc(t.periodoListado)}), la proporción de estudiantes vigentes que no aprobó el núcleo.` : 'La pérdida no se puede medir sin el listado: la historia solo trae núcleos aprobados.'}</p>`;
+  return `<p class="nota">Tasas por periodo de 8 semanas. «Medida» sale de la base: deserción y pérdida de quienes estaban en el listado de matrícula (${esc(t.periodoListado)}, ${t.periodos} periodos hasta hoy).</p>`;
+}
+
 function vSupuestos(c, d, mod) {
   const edita = mod?.editar, S = { ...d.porDefecto.supuestos, ...d.entradas.supuestos }, A0 = d.porDefecto.asignacion, Ae = d.entradas.asignacion;
-  const T = d.base?.tasas?.por || {};
+  const T = d.base?.tasas?.por || {}, H = d.base?.tasas?.metodo === 'historia';
   const inp = (id, v, paso = '0.1') => `<input class="inp-num" type="number" step="${paso}" id="${id}" value="${v}" ${edita ? '' : 'disabled'}>`;
   const pct = v => Math.round(v * 1000) / 10;
   const fte = {}; for (const p of d.entradas.planta) fte[p.sede] = (fte[p.sede] || 0) + ((+p.continuan || 0) + (+p.nuevos || 0)) * (+p.dedicacion || 0);
@@ -133,19 +139,22 @@ function vSupuestos(c, d, mod) {
     <div class="tarjeta"><h2>Base académica</h2>
       ${d.bases.length ? tabla(['Archivos', 'Periodo en curso', 'Estudiantes', 'En reserva', 'Cargada'], d.bases.slice(0, 5).map((b, i) => fila([esc(b.nombre) + (i ? '' : ' <small>(en uso)</small>'), esc(b.resumen.periodoActual), n0(b.resumen.estudiantes), n0(b.resumen.reserva), `${fecha(b.cargadoEn)} · ${esc(b.cargadoPor)}`]))) : '<p class="nota">Todavía no hay base cargada.</p>'}
       ${edita ? `<h3>Cargar una base nueva</h3><div class="formfila">
-        <label class="campo">Historial de estudiantes activos (Excel)<input type="file" id="ac-historial" accept=".xlsx,.csv"></label>
+        <label class="campo">Historia académica (Excel: la completa, con retirados, o la de los activos)<input type="file" id="ac-historial" accept=".xlsx,.csv"></label>
         <label class="campo">Planes de estudio (Excel)<input type="file" id="ac-planes" accept=".xlsx,.csv"></label>
-        <label class="campo">Listado de matrícula con sede y jornada (Excel, hoja del listado)<input type="file" id="ac-listado" accept=".xlsx,.csv"></label>
+        <label class="campo">Listado de matrícula (opcional si la historia trae SEDE, MODALIDAD y JORNADA)<input type="file" id="ac-listado" accept=".xlsx,.csv"></label>
         <button type="button" class="btn primario" id="ac-subir">Cargar</button></div>
         <p class="nota">Los archivos se leen en el servidor y no se guardan: solo queda la base sin documentos ni nombres (programa, estado, núcleos pendientes y jornada de cada estudiante), las tasas medidas y el valor promedio de matrícula.</p>` : ''}
     </div>
     <div class="tarjeta"><h2>Supuestos de la proyección</h2>
-      <p class="nota">Tasas por periodo de 8 semanas. «Medida» sale de la base: deserción y pérdida de quienes estaban en el listado de matrícula${T.Total ? ` (${esc(d.base.tasas.periodoListado)}, ${d.base.tasas.periodos} periodos hasta hoy)` : ''}.</p>
-      ${tabla(['Jornada', 'Deserción %', 'Medida', 'Pérdida %', 'Medida', 'Tope de grupo', 'Mínimo para abrir'], JOR.map(j => fila([`${j} · ${JOR_N[j]}`,
-        inp(`des-${j}`, pct(S.desercion[j])), T[j] ? P(T[j].desercion) : '—', inp(`per-${j}`, pct(S.perdida[j])), T[j] ? P(T[j].perdida) : '—', inp(`tope-${j}`, S.tope[j], '1'), inp(`min-${j}`, S.minimo[j], '1')])))}
+      ${notaTasas(d.base?.tasas)}
+      ${tabla(['Jornada', 'Deserción %', 'Medida', 'Pérdida %', 'Medida', ...(H ? ['Ausente al siguiente', 'Regresa al siguiente'] : []), 'Tope de grupo', 'Mínimo para abrir'], JOR.map(j => fila([`${j} · ${JOR_N[j]}`,
+        inp(`des-${j}`, pct(S.desercion[j])), T[j] ? P(T[j].desercion) : '—', inp(`per-${j}`, pct(S.perdida[j])), T[j]?.perdida != null ? P(T[j].perdida) : '—',
+        ...(H ? [T[j] ? P(T[j].ausencia) : '—', T[j]?.regreso != null ? P(T[j].regreso) : '—'] : []), inp(`tope-${j}`, S.tope[j], '1'), inp(`min-${j}`, S.minimo[j], '1')])))}
+      ${H ? `<p class="nota">Medido por unidad: Sabaneta deserción ${P(T.Sabaneta?.desercion)}, ausencia ${P(T.Sabaneta?.ausencia)}, regreso ${P(T.Sabaneta?.regreso)} · Barranquilla deserción ${P(T.Barranquilla?.desercion)}, ausencia ${P(T.Barranquilla?.ausencia)}, regreso ${P(T.Barranquilla?.regreso)} · Total deserción ${P(T.Total?.desercion)}, ausencia ${P(T.Total?.ausencia)}, regreso ${P(T.Total?.regreso)}.</p>` : ''}
+      ${H && d.medidos && edita ? `<p class="nota">Con las tasas medidas: deserción por jornada la medida; pausa ${P(d.medidos.pausa)} (la ausencia medida menos la parte que explica la pérdida); recuperación ${P(d.medidos.recuperacion)} (el regreso medido). <button type="button" class="btn" id="ac-medidos">Usar las tasas medidas</button> (llena los campos; revise y guarde).</p>` : ''}
       <div class="formfila">
         <label class="campo">Reserva (pausa) por periodo %${inp('ac-pausa', pct(S.pausa))}</label>
-        <label class="campo">Recuperación por periodo % (ESTIMADO, no medido)${inp('ac-recup', pct(S.recuperacion))}</label>
+        <label class="campo">Recuperación por periodo %${H ? '' : ' (ESTIMADO, no medido)'}${inp('ac-recup', pct(S.recuperacion))}</label>
         <label class="campo">Núcleos pendientes que puede tomar (ventana)${inp('ac-ventana', S.ventana, '1')}</label>
         <label class="campo">Réplicas${inp('ac-replicas', S.replicas, '1')}</label>
         <label class="campo">Incremento de precio %${inp('ac-price', pct(S.price))}</label>
@@ -172,8 +181,8 @@ function vSupuestos(c, d, mod) {
   if (!edita) return;
   const num = id => Number($('#' + id).value);
   $('#ac-subir').onclick = async e => {
-    const roles = ['historial', 'planes', 'listado'], fs = roles.map(r => $('#ac-' + r).files[0]);
-    if (fs.some(f => !f)) return accion(async () => { throw new Error('Elija los tres archivos'); }).catch(() => {});
+    const roles = ['historial', 'planes', 'listado'].filter(r => $('#ac-' + r).files[0]), fs = roles.map(r => $('#ac-' + r).files[0]);
+    if (!roles.includes('historial') || !roles.includes('planes')) return accion(async () => { throw new Error('Elija al menos la historia académica y los planes de estudio'); }).catch(() => {});
     const b = e.currentTarget; b.disabled = true; b.textContent = 'Cargando…';
     const cab = { 'X-Archivos': encodeURIComponent(JSON.stringify(roles.map((r, i) => ({ rol: r, nombre: fs[i].name, tamano: fs[i].size })))) };
     try { await accion(() => api('POST', '/api/academica/base', new Blob(fs), { cab }), 'Base académica cargada'); est.vista = 'resumen'; await pantallaAcademica(); }
@@ -190,6 +199,11 @@ function vSupuestos(c, d, mod) {
     pausa: num('ac-pausa') / 100, recuperacion: num('ac-recup') / 100, ventana: num('ac-ventana'), replicas: num('ac-replicas'), price: num('ac-price') / 100, ipc: num('ac-ipc') / 100,
     metas: Object.fromEntries(['Sabaneta', 'Barranquilla'].map(u => [u, [0, 1, 2, 3, 4].map(i => num(`meta-${u}-${i}`))]))
   }, 'Supuestos guardados');
+  if ($('#ac-medidos')) $('#ac-medidos').onclick = () => {
+    const m = d.medidos;
+    for (const j of JOR) { $(`#des-${j}`).value = pct(m.desercion[j]); $(`#per-${j}`).value = pct(m.perdida[j]); }
+    $('#ac-pausa').value = pct(m.pausa); $('#ac-recup').value = pct(m.recuperacion);
+  };
   $('#ac-def-sup').onclick = () => guardar('supuestos', {}, 'Supuestos de por defecto');
   $('#ac-guardar-as').onclick = () => guardar('asignacion', {
     incluir_vacantes: $('#as-vac').checked, incluir_nuevos: $('#as-nue').checked,

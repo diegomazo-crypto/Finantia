@@ -71,15 +71,8 @@ function columna(ref) {
   return c - 1;
 }
 
-/**
- * @param {Uint8Array} b         contenido del .xlsx
- * @param {(datos: Uint8Array, max: number) => Promise<Uint8Array>|Uint8Array} inflar
- * @param {{ hojas?: string[], elegir?: (nombre: string) => boolean, grande?: boolean }} [op]  hojas preferidas por nombre (sin tildes ni mayúsculas); si no está ninguna, la primera que cumpla `elegir`; si no, la primera.
- *   `grande`: límites amplios (150 MB y 3 millones de celdas) para archivos contables como el balance de prueba por tercero
- * @returns {Promise<Array<Array<string|number>>>} filas de la hoja (sin filas vacías)
- */
-export async function leerXlsx(b, inflar, { hojas = [], elegir = null, grande = false } = {}) {
-  const maxB = grande ? 150 * 1024 * 1024 : MAX_DESCOMPRIMIDO, maxC = grande ? 3000000 : MAX_CELDAS;
+/** Ubica la hoja pedida y lee los textos compartidos. */
+async function ubicarHoja(b, inflar, hojas, elegir, maxB) {
   if (!esZip(b)) malo('no es un .xlsx');
   const archivos = directorio(b);
   const libro = await extraer(b, archivos, 'xl/workbook.xml', inflar);
@@ -94,17 +87,35 @@ export async function leerXlsx(b, inflar, { hojas = [], elegir = null, grande = 
   const rel = [...rels.matchAll(/<Relationship\b[^>]*>/g)].map(m => m[0]).find(t => attr(t, 'Id') === rid);
   let ruta = rel ? attr(rel, 'Target') : 'worksheets/sheet1.xml';
   ruta = ruta.startsWith('/') ? ruta.slice(1) : 'xl/' + ruta.replace(/^\.\//, '');
-  const hoja = await extraer(b, archivos, ruta, inflar, maxB);
-  if (!hoja) malo('no se encontró la primera hoja');
   const sst = await extraer(b, archivos, 'xl/sharedStrings.xml', inflar, maxB);
   const compartidos = sst ? [...sst.matchAll(/<si>([\s\S]*?)<\/si>|<si\/>/g)].map(m => tes(m[1] || '')) : [];
+  if (!archivos.get(ruta)) malo('no se encontró la primera hoja');
+  return { archivos, ruta, compartidos };
+}
 
-  const filas = []; let celdas = 0;
-  for (const fm of hoja.matchAll(/<row\b[^>]*?(?:\/>|>([\s\S]*?)<\/row>)/g)) {
+/**
+ * @param {Uint8Array} b         contenido del .xlsx
+ * @param {(datos: Uint8Array, max: number) => Promise<Uint8Array>|Uint8Array} inflar
+ * @param {{ hojas?: string[], elegir?: (nombre: string) => boolean, grande?: boolean }} [op]  hojas preferidas por nombre (sin tildes ni mayúsculas); si no está ninguna, la primera que cumpla `elegir`; si no, la primera.
+ *   `grande`: límites amplios (150 MB y 3 millones de celdas) para archivos contables como el balance de prueba por tercero
+ * @returns {Promise<Array<Array<string|number>>>} filas de la hoja (sin filas vacías)
+ */
+export async function leerXlsx(b, inflar, { hojas = [], elegir = null, grande = false } = {}) {
+  const maxB = grande ? 150 * 1024 * 1024 : MAX_DESCOMPRIMIDO, maxC = grande ? 3000000 : MAX_CELDAS;
+  const { archivos, ruta, compartidos } = await ubicarHoja(b, inflar, hojas, elegir, maxB);
+  const hoja = await extraer(b, archivos, ruta, inflar, maxB);
+  const filas = [];
+  filasDeXml(hoja, compartidos, { celdas: 0, max: maxC }, f => filas.push(f));
+  return filas;
+}
+
+/** Recorre las filas de un fragmento de XML de hoja (filas completas) y llama alFila con cada una. */
+function filasDeXml(xml, compartidos, estado, alFila) {
+  for (const fm of xml.matchAll(/<row\b[^>]*?(?:\/>|>([\s\S]*?)<\/row>)/g)) {
     const fila = [];
     let siguiente = 0;
     for (const cm of (fm[1] || '').matchAll(/<c\b([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g)) {
-      if (++celdas > maxC) malo('demasiadas celdas');
+      if (++estado.celdas > estado.max) malo('demasiadas celdas');
       const tag = ' ' + cm[1], cuerpo = cm[2] || '';
       const i = columna(attr(tag, 'r')) ?? siguiente;
       if (i > 16383) malo('columna fuera de rango');
@@ -121,7 +132,35 @@ export async function leerXlsx(b, inflar, { hojas = [], elegir = null, grande = 
       fila[i] = val;
     }
     for (let k = 0; k < fila.length; k++) if (fila[k] === undefined) fila[k] = '';
-    if (fila.some(x => String(x).trim() !== '')) filas.push(fila);
+    if (fila.some(x => String(x).trim() !== '')) alFila(fila);
   }
-  return filas;
+}
+
+/**
+ * Como leerXlsx, pero para hojas muy grandes (p. ej. la historia académica completa, cientos de miles de filas):
+ * descomprime la hoja por partes y entrega cada fila a `alFila` sin guardar el texto completo en memoria.
+ * @param {(datos: Uint8Array) => AsyncIterable<Uint8Array>} inflarPorPartes  descompresión deflate sin encabezado, por trozos
+ * @param {{ hojas?: string[], elegir?: Function, alFila: (fila: Array) => void, maxCeldas?: number, maxBytes?: number }} op
+ */
+export async function recorrerXlsx(b, inflar, inflarPorPartes, { hojas = [], elegir = null, alFila, maxCeldas = 8000000, maxBytes = 600 * 1024 * 1024 }) {
+  const { archivos, ruta, compartidos } = await ubicarHoja(b, inflar, hojas, elegir, 150 * 1024 * 1024);
+  const a = archivos.get(ruta);
+  if (a.largo > maxBytes) malo('demasiado grande');
+  const h = a.local;
+  if (h + 30 > b.length || u32(b, h) !== 0x04034b50) malo('archivo interno dañado');
+  const ini = h + 30 + u16(b, h + 26) + u16(b, h + 28), datos = b.subarray(ini, ini + a.comprimido);
+  const estado = { celdas: 0, max: maxCeldas }, dec = new TextDecoder();
+  let resto = '', total = 0;
+  const partes = a.metodo === 0 ? [datos] : a.metodo === 8 ? inflarPorPartes(datos) : malo('compresión no soportada');
+  try {
+    for await (const t of partes) {
+      total += t.length; if (total > maxBytes) malo('demasiado grande');
+      resto += dec.decode(t, { stream: true });
+      const k = resto.lastIndexOf('</row>');
+      if (k < 0) continue;
+      filasDeXml(resto.slice(0, k + 6), compartidos, estado, alFila);
+      resto = resto.slice(k + 6);
+    }
+  } catch (e) { if (typeof e?.code === 'string' && e.code.startsWith('Z_')) malo('compresión dañada'); throw e; }
+  filasDeXml(resto + dec.decode(), compartidos, estado, alFila);
 }

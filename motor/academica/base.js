@@ -5,8 +5,12 @@
  *  - historial: hoja de vida académica de los estudiantes activos (DOCUMENTO, PROGRAMA, NIVEL, ESTADO, CODIGO,
  *    PERIODO_NOTA, TIPO_NOTA, NRO_MATRICULA, VALOR_MATRICULA, VALOR_NETO…), una fila por núcleo aprobado.
  *  - planes: planes de estudio (NIVEL, PROGRAMA, NOMBRE_PROGRAMA, PENSUM, PERIODO, NUCLEO, NOMBRE, ORDEN…).
- *  - listado: matrícula de un periodo con la sede, modalidad y jornada del grupo de cada estudiante
+ *  - listado (opcional): matrícula de un periodo con la sede, modalidad y jornada del grupo de cada estudiante
  *    (Cédula, Cod. Programa, Sede Estudiante, Sede grupo, Modalidad grupo, Jornada grupo, Tipo Nota, Núcleo).
+ *
+ * El historial puede ser solo de los activos o la historia completa (activos y retirados, con SEDE, MODALIDAD y
+ * JORNADA del estudiante). Con la historia completa las tasas se miden periodo a periodo (tasasDesdeHistoria) y
+ * el listado deja de ser necesario; los retirados no entran a la proyección.
  *
  * La base que sale NO tiene documentos ni nombres: cada estudiante queda como programa, estado, núcleos
  * pendientes y la mezcla de sede|jornada. Los documentos solo se usan en memoria para cruzar los archivos.
@@ -26,12 +30,22 @@ export function periodoNota(t) {
 /** Periodos de pregrado: 5 de 8 semanas por año ('AAAA-01' … 'AAAA-05'); los demás números son de posgrado o reconocimientos. */
 export const esPeriodoPregrado = p => /^\d{4}-0[1-5]$/.test(p || '');
 
-/** Jornada del grupo: PD, PN, HN (Sabaneta), HV, V (virtual), BD, BN (nodo Barranquilla). */
+/** Jornada del grupo: PD, PN, HN (Sabaneta), HV, V (virtual), BD, BN (nodo Barranquilla). «VIRTUAL BARRANQUILLA» es virtual. */
 export function jornadaGrupo(sede, modalidad, jornada) {
   const s = S(sede).toUpperCase(), m = S(modalidad).toUpperCase(), j = S(jornada).toUpperCase();
-  if (s.includes('BARRANQUILLA')) return j === 'DIURNA' ? 'BD' : 'BN';
-  if (s === 'SABANETA') return j === 'DIURNA' ? 'PD' : m === 'HIBRIDA' ? 'HN' : 'PN';
+  if (s.includes('BARRANQUILLA') && !s.includes('VIRTUAL')) return j === 'DIURNA' ? 'BD' : 'BN';
+  if (s === 'SABANETA' || s === 'CENTRO') return j === 'DIURNA' ? 'PD' : m === 'HIBRIDA' ? 'HN' : 'PN';
   return m === 'HIBRIDA' ? 'HV' : 'V';
+}
+/**
+ * Jornada del estudiante con su propia sede, modalidad y jornada (columnas SEDE, MODALIDAD, JORNADA de la historia).
+ * Como la del grupo, salvo el nodo Barranquilla híbrido nocturno: en el listado esos estudiantes toman los grupos
+ * híbridos nocturnos de Sabaneta (HN). Es la jornada más probable; con listado se usa la mezcla observada por perfil.
+ */
+export function jornadaEstudiante(sede, modalidad, jornada) {
+  const s = S(sede).toUpperCase(), m = S(modalidad).toUpperCase(), j = S(jornada).toUpperCase();
+  if (s.includes('BARRANQUILLA') && !s.includes('VIRTUAL') && m === 'HIBRIDA' && j === 'NOCTURNA') return 'HN';
+  return jornadaGrupo(sede, modalidad, jornada);
 }
 
 /** Planes ordenados por programa|pensum (periodo del plan, orden, fila), nombres de núcleo y núcleos comunes. */
@@ -55,10 +69,32 @@ export function leerPlanes(planes) {
   return { planes: planes_, nombres, niveles, comunes, anioPlan, porProg };
 }
 
-export function construirBase({ historial, planes, listado, periodoListado = null }) {
+const rangoEstado = e => (e.startsWith('MATRICULADO') ? 0 : e.startsWith('RETIRADO') ? 3 : e.includes('RESERVA') ? 1 : 2);
+const normalizar = o => { const t = Object.values(o).reduce((a, b) => a + b, 0); return Object.fromEntries(Object.entries(o).map(([k, v]) => [k, v / t])); };
+
+export function construirBase({ historial, planes, listado = null, periodoListado = null }) {
   const P = leerPlanes(planes);
+  /* historial por estudiante (con la historia completa, también la jornada propia del estudiante) */
+  const porDoc = new Map();
+  for (const r of historial) {
+    const doc = S(r.DOCUMENTO); if (!doc) continue;
+    let e = porDoc.get(doc);
+    if (!e) porDoc.set(doc, e = { rango: 9, progs: new Set(), cods: new Set(), normales: [] });
+    /* quien tiene varios programas (2.200 en la historia) queda con el registro vigente: matriculado, luego en
+       reserva, luego retirado; así un retiro de un programa anterior no saca a un estudiante activo */
+    const estado = S(r.ESTADO).toUpperCase(), rango = rangoEstado(estado);
+    e.progs.add(N(r.PROGRAMA));
+    if (rango < e.rango) {
+      const sede = S(r.SEDE).toUpperCase();
+      Object.assign(e, { rango, prog: N(r.PROGRAMA), nivel: S(r.NIVEL).toUpperCase(), estado,
+        seg: sede ? `${sede}|${jornadaEstudiante(sede, r.MODALIDAD, r.JORNADA)}` : null, perfil: sede ? `${sede}|${S(r.MODALIDAD).toUpperCase()}|${S(r.JORNADA).toUpperCase()}` : null });
+    }
+    e.cods.add(S(r.CODIGO));
+    const per = periodoNota(r.PERIODO_NOTA);
+    if (S(r.TIPO_NOTA).toUpperCase() === 'CALIFICACION NORMAL' && per) e.normales.push(per);
+  }
   /* listado: jornada y sede de cada estudiante matriculado (calificación normal) */
-  const seg = new Map(), mixProg = {};
+  const seg = new Map(), mixLis = {}, porPerfil = {};
   const lis = [];
   for (const r of listado || []) {
     if (S(r['Tipo Nota']).toUpperCase() !== 'CALIFICACION NORMAL') continue;
@@ -67,40 +103,60 @@ export function construirBase({ historial, planes, listado, periodoListado = nul
     const sede = S(r['Sede Estudiante']).toUpperCase();
     seg.set(doc, `${sede}|${j}`);
     const prog = N(r['Cod. Programa']);
-    const m = (mixProg[prog] ||= {}); m[`${sede}|${j}`] = (m[`${sede}|${j}`] || 0) + 1;
+    const m = (mixLis[prog] ||= {}); m[`${sede}|${j}`] = (m[`${sede}|${j}`] || 0) + 1;
     lis.push({ doc, j, unidad: unidadDeSede(sede), nucleo: S(r['Núcleo']).toUpperCase() });
+    /* mezcla de jornadas de grupo por perfil del estudiante (sede|modalidad|jornada propios): un estudiante del
+       nodo con modalidad virtual toma grupos del nodo y virtuales, por ejemplo */
+    const pf = porDoc.get(doc)?.perfil;
+    if (pf) { const q = (porPerfil[pf] ||= {}); q[`${pf.split('|')[0]}|${j}`] = (q[`${pf.split('|')[0]}|${j}`] || 0) + 1; }
   }
-  for (const k in mixProg) { const t = Object.values(mixProg[k]).reduce((a, b) => a + b, 0); for (const x in mixProg[k]) mixProg[k][x] /= t; }
-  /* historial por estudiante */
-  const porDoc = new Map();
-  for (const r of historial) {
-    const doc = S(r.DOCUMENTO); if (!doc) continue;
-    let e = porDoc.get(doc);
-    if (!e) porDoc.set(doc, e = { prog: N(r.PROGRAMA), nivel: S(r.NIVEL).toUpperCase(), sub: S(r.SUBNIVEL).toUpperCase(), estado: S(r.ESTADO).toUpperCase(), cods: new Set(), normales: [] });
-    e.cods.add(S(r.CODIGO));
-    const per = periodoNota(r.PERIODO_NOTA);
-    if (S(r.TIPO_NOTA).toUpperCase() === 'CALIFICACION NORMAL' && per) e.normales.push(per);
+  const retirado = e => e.estado.startsWith('RETIRADO');
+  /* mezcla sede|jornada por programa: la del listado; sin listado, la de los activos de la historia */
+  let mixProg = mixLis;
+  if (!lis.length) {
+    mixProg = {};
+    for (const e of porDoc.values()) if (e.nivel === 'PREGRADO' && e.seg && !retirado(e)) { const m = (mixProg[e.prog] ||= {}); m[e.seg] = (m[e.seg] || 0) + 1; }
   }
+  for (const k in mixProg) mixProg[k] = normalizar(mixProg[k]);
   /* periodo en curso: el más reciente con notas normales; quien ya aprobó en él no vuelve a cursarlo */
   let ultimo = '';
   for (const e of porDoc.values()) if (e.nivel === 'PREGRADO') for (const p of e.normales) if (p > ultimo && esPeriodoPregrado(p)) ultimo = p;
-  const estudiantes = [];
-  for (const [doc, e] of porDoc) {
-    if (e.nivel !== 'PREGRADO') continue;
+  /* núcleos que le faltan a cada estudiante de pregrado, con el pensum de su programa que más tiene aprobado */
+  const faltantes = (e, prog = e.prog) => {
     let best = null, bv = -1;
-    for (const k of P.porProg[e.prog] || []) {
+    for (const k of P.porProg[prog] || []) {
       const v = P.planes[k].filter(c => e.cods.has(c)).length;
       if (v > bv || (v === bv && Number(k.split('|')[1]) > Number(best.split('|')[1]))) { best = k; bv = v; }
     }
-    const pend = best ? P.planes[best].filter(c => !e.cods.has(c)) : [];
-    if (!pend.length) continue;
+    return best ? P.planes[best].filter(c => !e.cods.has(c)) : null;
+  };
+  const estudiantes = [];
+  let retirados = 0, graduados = 0;
+  for (const [doc, e] of porDoc) {
+    if (e.nivel !== 'PREGRADO') continue;
+    const pend = faltantes(e);
+    if (retirado(e)) {
+      retirados++;
+      e.graduado = [...e.progs].some(pr => { const f = faltantes(e, pr); return f != null && f.length <= 1; });
+      if (e.graduado) graduados++;
+      continue;
+    }
+    if (!pend || !pend.length) continue;
     const first = e.normales.length ? e.normales.reduce((a, b) => (a < b ? a : b)) : null;
-    const mix = seg.has(doc) ? { [seg.get(doc)]: 1 } : (mixProg[e.prog] || {});
+    const pf = porPerfil[e.perfil];
+    const mix = seg.has(doc) ? { [seg.get(doc)]: 1 } : pf && Object.values(pf).reduce((x, y) => x + y, 0) >= 20 ? normalizar(pf) : e.seg ? { [e.seg]: 1 } : (mixProg[e.prog] || {});
     estudiantes.push({ prog: e.prog, estado: e.estado.startsWith('MATRICULADO') ? 'MATRICULADO' : 'RESERVA', pend, first, enCurso: e.normales.includes(ultimo), mix });
   }
+  const segDe = doc => seg.get(doc) || porDoc.get(doc)?.seg || null;
+  const tl = tasasHistoricas({ listado: lis, porDoc, P, periodoListado: periodoListado || `${ultimo.slice(0, 4)}-01`, periodoActual: ultimo });
+  const th = retirados ? tasasDesdeHistoria({ porDoc, periodoActual: ultimo }) : null;
+  let tasas = th || tl;
+  if (th && tl) for (const c in th.por) if (tl.por[c]) th.por[c].perdida = tl.por[c].perdida;
+  if (th && tl) Object.assign(th, { periodoListado: tl.periodoListado });
   const { porProg, ...planesSinIndice } = P;
-  return { estudiantes, ...planesSinIndice, mixProg, tasas: tasasHistoricas({ listado: lis, porDoc, P, periodoListado: periodoListado || `${ultimo.slice(0, 4)}-01`, periodoActual: ultimo }),
-    precios: precios(historial, seg, mixProg, ultimo), periodoActual: ultimo, resumen: { estudiantes: estudiantes.length, historial: porDoc.size, listado: lis.length } };
+  return { estudiantes, ...planesSinIndice, mixProg, tasas,
+    precios: precios(historial, segDe, mixProg, ultimo), periodoActual: ultimo,
+    resumen: { estudiantes: estudiantes.length, historial: porDoc.size, listado: lis.length, retirados, graduados } };
 }
 
 /** Periodos de 8 semanas entre dos periodos 'AAAA-MM' (5 por año). */
@@ -121,11 +177,11 @@ function tasasHistoricas({ listado, porDoc, P, periodoListado, periodoActual }) 
     if (vivo) { o.nVivos++; if (aprobo) o.aprobaron++; }
   };
   for (const r of listado) {
-    const e = porDoc.get(r.doc), vivo = !!e, aprobo = !!e && e.normales.includes(periodoListado);
+    const e = porDoc.get(r.doc), vivo = !!e && !e.estado.startsWith('RETIRADO'), aprobo = !!e && e.normales.includes(periodoListado);
     const niv = P.anioPlan[r.nucleo], mide = niv == null || niv < 4;
     for (const c of [r.j, r.unidad, 'Total']) sumar(c, vivo, aprobo, mide);
   }
-  const out = { periodoListado, periodos: k, por: {} };
+  const out = { metodo: 'listado', periodoListado, periodos: k, por: {} };
   for (const c in acc) {
     const o = acc[c];
     out.por[c] = { matriculados: o.n, desercion: o.n ? 1 - Math.pow(o.vivos / o.n, 1 / k) : null, perdida: o.nVivos ? 1 - o.aprobaron / o.nVivos : null };
@@ -133,8 +189,78 @@ function tasasHistoricas({ listado, porDoc, P, periodoListado, periodoActual }) 
   return out;
 }
 
+/**
+ * Tasas por periodo medidas con la historia completa, por jornada del estudiante, unidad y total.
+ * Para cada estudiante con nota normal en un periodo p (de los `ventana` periodos cerrados más recientes que
+ * tienen dos periodos siguientes cerrados):
+ *  - deserta: p es su última nota normal, está RETIRADO y no se graduó (le falta más de un núcleo del plan);
+ *  - se gradúa: p es su última nota y está RETIRADO con el plan completo (o le falta uno);
+ *  - ausente: no tiene nota en p+1 sin haber desertado ni haberse graduado (pausa o pérdida de todo lo cursado);
+ *  - regresa: de los ausentes, los que tienen nota en p+2.
+ * El periodo en curso no se usa (sus notas están incompletas). Solo cuentan quienes entraron desde `ingresoDesde`
+ * (2018: planes de estudio nuevos). Sin documentos en la salida.
+ */
+export function tasasDesdeHistoria({ porDoc, periodoActual, ventana = 7, ingresoDesde = '2018-01' }) {
+  const per = new Set(), docs = [];
+  for (const e of porDoc.values()) {
+    if (e.nivel !== 'PREGRADO') continue;
+    const ps = [...new Set(e.normales.filter(esPeriodoPregrado))].sort(); if (!ps.length) continue;
+    if (ps[0] < ingresoDesde) continue; /* solo quienes entraron con los planes de estudio nuevos */
+    for (const p of ps) per.add(p);
+    docs.push({ e, ps: new Set(ps), last: ps[ps.length - 1] });
+  }
+  const cerrados = [...per].filter(p => p < periodoActual).sort();
+  const medir = cerrados.slice(0, Math.max(0, cerrados.length - 2)).slice(-ventana);
+  if (!medir.length) return null;
+  const sig = Object.fromEntries(medir.map(p => { const i = cerrados.indexOf(p); return [p, [cerrados[i + 1], cerrados[i + 2]]]; }));
+  const acc = {};
+  for (const { e, ps, last } of docs) {
+    const j = e.seg ? e.seg.split('|')[1] : null, u = unidadDeSede(e.seg ? e.seg.split('|')[0] : '');
+    for (const p of medir) {
+      if (!ps.has(p)) continue;
+      const ret = e.estado.startsWith('RETIRADO') && last === p;
+      const des = ret && !e.graduado, gr = ret && !!e.graduado;
+      const aus = !ps.has(sig[p][0]) && !des && !gr, vuelve = aus && ps.has(sig[p][1]);
+      for (const c of [j, u, 'Total']) {
+        if (!c) continue;
+        const o = (acc[c] ||= { n: 0, des: 0, gr: 0, aus: 0, vuelve: 0 });
+        o.n++; o.des += des; o.gr += gr; o.aus += aus; o.vuelve += vuelve;
+      }
+    }
+  }
+  const out = { metodo: 'historia', ingresoDesde, desde: medir[0], hasta: medir[medir.length - 1], periodos: medir.length, por: {} };
+  for (const c in acc) {
+    const o = acc[c];
+    out.por[c] = { matriculados: Math.round(o.n / medir.length), observaciones: o.n, desercion: o.des / o.n, graduacion: o.gr / o.n, ausencia: o.aus / o.n, regreso: o.aus ? o.vuelve / o.aus : null, perdida: null };
+  }
+  return out;
+}
+
+/**
+ * Supuestos con las tasas medidas en la historia (método 'historia'):
+ *  - deserción por jornada = la medida (si la jornada no tiene observaciones, queda la actual);
+ *  - pausa = la ausencia medida sin la parte que explica la pérdida: en la historia, «ausente» es no aprobar nada en
+ *    el periodo siguiente, que incluye a quien se matriculó y perdió. pausa = (ausencia − p̄) / (1 − p̄), con p̄ la
+ *    pérdida de los supuestos ponderada por los estudiantes de cada jornada (o la medida, si hubo listado);
+ *  - recuperación = el regreso medido al periodo siguiente.
+ */
+export function supuestosMedidos(tasas, sup) {
+  if (!tasas || tasas.metodo !== 'historia') return null;
+  const T = tasas.por, out = { desercion: { ...sup.desercion }, perdida: { ...sup.perdida } };
+  for (const j of JORNADAS) {
+    if (T[j]?.observaciones >= 30) out.desercion[j] = T[j].desercion;
+    if (T[j]?.perdida != null) out.perdida[j] = T[j].perdida;
+  }
+  let n = 0, pp = 0;
+  for (const j of JORNADAS) if (T[j]) { n += T[j].observaciones; pp += T[j].observaciones * out.perdida[j]; }
+  const pb = n ? pp / n : 0;
+  out.pausa = Math.max(0, (T.Total.ausencia - pb) / (1 - pb));
+  if (T.Total.regreso != null) out.recuperacion = T.Total.regreso;
+  return out;
+}
+
 /** Valor de matrícula promedio (bruto y neto) por unidad|jornada, de las matrículas del último año del historial. */
-function precios(historial, seg, mixProg, anio) {
+function precios(historial, segDe, mixProg, anio) {
   const vistos = new Set(), acc = {};
   const y = anio.slice(0, 4);
   for (const r of historial) {
@@ -143,7 +269,7 @@ function precios(historial, seg, mixProg, anio) {
     const p = periodoNota(r.PERIODO_NOTA); if (!p || !p.startsWith(y) || p === anio) continue;
     vistos.add(nm);
     const doc = S(r.DOCUMENTO);
-    let k = seg.get(doc);
+    let k = segDe(doc);
     if (!k) { const m = mixProg[N(r.PROGRAMA)] || {}; k = Object.keys(m).sort((a, c) => m[c] - m[a])[0]; }
     if (!k) continue;
     const [sede, j] = k.split('|'); const u = unidadDeSede(sede);

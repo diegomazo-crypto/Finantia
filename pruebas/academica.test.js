@@ -11,7 +11,11 @@ import { cargarActor } from '../servidor/admin/permisos.js';
 import * as A from '../servidor/admin/admin.js';
 import * as AC from '../servidor/academica/servicio.js';
 import { explicarCostos, costosGrupo, mentorPorEstudiante } from '../motor/academica/asignacion.js';
-import { construirBase, periodoNota, jornadaGrupo, proyectar, asignar, tiemposCompletos, ingresoPregrado, planeacionAcademica, generador } from '../motor/academica/index.js';
+import { inflateRawSync, createInflateRaw } from 'node:zlib';
+import { Readable } from 'node:stream';
+import { leerXlsx, recorrerXlsx } from '../servidor/presupuesto/xlsx.js';
+import { libroXlsx } from '../web/xlsx.js';
+import { construirBase, periodoNota, jornadaGrupo, jornadaEstudiante, tasasDesdeHistoria, supuestosMedidos, SUPUESTOS_ACADEMICOS, proyectar, asignar, tiemposCompletos, ingresoPregrado, planeacionAcademica, generador } from '../motor/academica/index.js';
 
 /* ---------- datos inventados: dos carreras de 10 núcleos con 3 comunes ---------- */
 const COMUNES = ['MATEMATICAS', 'ETICA', 'INGLES'];
@@ -61,6 +65,71 @@ describe('Base académica', () => {
     assert.equal(B.precios.anio, '2026');
     assert.equal(B.precios.valores['Barranquilla|BN'].neto, 1400000);
     assert.equal(B.precios.valores['Sabaneta|PD'].bruto, 2000000);
+  });
+});
+
+/* ---------- historia completa (activos y retirados, con la sede del estudiante), sin listado ---------- */
+const per = (y, m) => `15${m}-${m} - ${y}`;
+const PERS = [[2025, 1], [2025, 2], [2025, 3], [2025, 4], [2025, 5], [2026, 1], [2026, 2], [2026, 3], [2026, 4], [2026, 5]];
+const SEDES_C = [['SABANETA', 'PRESENCIAL', 'DIURNA'], ['VIRTUAL SABANETA', 'VIRTUAL', 'VIRTUAL'], ['NODO BARRANQUILLA', 'VIRTUAL', 'NOCTURNA'], ['VIRTUAL BARRANQUILLA', 'VIRTUAL', 'VIRTUAL']];
+const HISTC = [];
+const alumno = (i, estado, periodos, prog = 11, k = i % 4) => periodos.forEach((pi, a) => HISTC.push({ DOCUMENTO: `80000${1000 + i}`, PROGRAMA: prog, NIVEL: 'PREGRADO', ESTADO: estado,
+  SEDE: SEDES_C[k][0], MODALIDAD: SEDES_C[k][1], JORNADA: SEDES_C[k][2], CODIGO: `${prog}-${a}`, PERIODO_NOTA: per(...PERS[pi]), TIPO_NOTA: 'CALIFICACION NORMAL',
+  NRO_MATRICULA: i * 100 + a, VALOR_MATRICULA: 2000000, VALOR_NETO: 1600000 }));
+for (let i = 0; i < 40; i++) alumno(i, 'MATRICULADO', [0, 1, 2, 3, 4, 5, 6, 8, 9]);         /* activos: 9 aprobados, ausentes en 2026-3 */
+for (let i = 40; i < 50; i++) alumno(i, 'RETIRADO', [0, 1, 2]);                          /* desertan en 2025-3 */
+for (let i = 50; i < 55; i++) alumno(i, 'RETIRADO', [0, 1, 2, 3, 3, 3, 3, 3, 3, 3]);     /* se gradúan en 2025-4 (10 núcleos) */
+for (let i = 55; i < 65; i++) alumno(i, 'CON RESERVA DE CUPO', [0, 2, 3, 4]);           /* ausentes en 2025-2, regresan en 2025-3; en reserva desde 2026 */
+for (let i = 70; i < 75; i++) alumno(i, 'MATRICULADO', [7, 8, 9], 22);                /* nuevos de 2026-3: fuera de la ventana medida */
+for (let i = 65; i < 70; i++) alumno(i, 'RETIRADO', [0, 1], 11, 0);                      /* entraron antes de 2018: no cuentan en las tasas */
+HISTC.filter(r => Number(r.DOCUMENTO) >= 800001065 && Number(r.DOCUMENTO) < 800001070).forEach(r => { if (r.PERIODO_NOTA === per(2025, 1)) r.PERIODO_NOTA = per(2017, 4); });
+
+describe('Base académica con la historia completa', () => {
+  const B = construirBase({ historial: HISTC, planes: PLANES });
+  test('jornada del estudiante: la virtual de Barranquilla es virtual y va a la unidad Barranquilla', () => {
+    assert.deepEqual(SEDES_C.map(([s, m, j]) => jornadaEstudiante(s, m, j)), ['PD', 'V', 'BN', 'V']);
+    assert.equal(jornadaEstudiante('CENTRO', 'PRESENCIAL', 'NOCTURNA'), 'PN');
+  });
+  test('los retirados no entran a la proyección; se reconocen los graduados; sin documentos', () => {
+    assert.equal(B.estudiantes.length, 55);
+    assert.equal(B.resumen.retirados, 20); assert.equal(B.resumen.graduados, 5); assert.equal(B.resumen.listado, 0);
+    assert.equal(B.estudiantes.filter(e => e.estado === 'RESERVA').length, 10);
+    assert.ok(!/80000\d{4}/.test(JSON.stringify(B)));
+    assert.deepEqual(B.estudiantes[3].mix, { 'VIRTUAL BARRANQUILLA|V': 1 });
+    assert.ok(Math.abs(Object.values(B.mixProg[11]).reduce((a, b) => a + b, 0) - 1) < 1e-9);
+  });
+  test('tasas por periodo: deserción, graduación, ausencia y regreso, solo con quienes entraron desde 2018', () => {
+    const T = B.tasas;
+    assert.equal(T.metodo, 'historia'); assert.equal(T.ingresoDesde, '2018-01');
+    assert.deepEqual([T.desde, T.hasta, T.periodos], ['2025-01', '2026-02', 7]);
+    /* observaciones: 40 activos × 7 + 10 desertores × 3 + 5 graduados × 4 + 10 en reserva × 4 (2025-1, 3, 4, 5) */
+    assert.equal(T.por.Total.observaciones, 280 + 30 + 20 + 40);
+    assert.equal(T.por.Total.desercion, 10 / 370);
+    assert.equal(T.por.Total.graduacion, 5 / 370);
+    /* ausentes: los 10 de reserva en 2025-1 (regresan en 2025-3) y en 2025-5 (no regresan); los 40 activos en 2026-2 (regresan en 2026-4) */
+    assert.equal(T.por.Total.ausencia, 60 / 370);
+    assert.equal(T.por.Total.regreso, 50 / 60);
+    assert.equal(T.por.PD.observaciones + T.por.V.observaciones + T.por.BN.observaciones, 370);
+    assert.equal(T.por.Barranquilla.observaciones + T.por.Sabaneta.observaciones, 370);
+    assert.equal(tasasDesdeHistoria({ porDoc: new Map(), periodoActual: '2026-05' }), null);
+  });
+  test('supuestos con las tasas medidas', () => {
+    const m = supuestosMedidos(B.tasas, SUPUESTOS_ACADEMICOS);
+    assert.equal(m.desercion.PD, B.tasas.por.PD.desercion);
+    assert.equal(m.desercion.HV, SUPUESTOS_ACADEMICOS.desercion.HV, 'sin observaciones queda la actual');
+    assert.equal(m.recuperacion, 50 / 60);
+    assert.ok(m.pausa > 0 && m.pausa < B.tasas.por.Total.ausencia);
+    assert.equal(supuestosMedidos(construirBase({ historial: HIST, planes: PLANES, listado: LIS }).tasas, SUPUESTOS_ACADEMICOS), null);
+    assert.ok(proyectar(B, { ...SUP, ...m }).programacion.length > 0);
+  });
+  test('el Excel grande se lee por partes igual que entero', async () => {
+    const filas = [['DOCUMENTO', 'CODIGO', 'NOTA'], ...Array.from({ length: 3000 }, (_, i) => [`D${i}`, `C-${i % 37}`, i / 10])];
+    const x = Buffer.from(await libroXlsx(filas).arrayBuffer());
+    const enteras = await leerXlsx(x, (d, max) => inflateRawSync(d, { maxOutputLength: max }));
+    const partes = [];
+    await recorrerXlsx(x, (d, max) => inflateRawSync(d, { maxOutputLength: max }), d => Readable.from([d]).pipe(createInflateRaw({ chunkSize: 1024 })), { alFila: f => partes.push(f) });
+    assert.deepEqual(partes, enteras);
+    await assert.rejects(recorrerXlsx(x, (d, max) => inflateRawSync(d, { maxOutputLength: max }), d => Readable.from([d]).pipe(createInflateRaw()), { alFila: () => {}, maxCeldas: 100 }), /demasiadas celdas/);
   });
 });
 
@@ -121,12 +190,22 @@ describe('Servicio de planeación académica', () => {
   test('carga la base desde los tres archivos y no guarda documentos', async () => {
     const arch = [archivo('historial', 'hist.csv', HIST), archivo('planes', 'planes.csv', PLANES), archivo('listado', 'listado.csv', LIS)];
     await assert.rejects(AC.subirBase(db, vis, arch), e => e.codigo === 'NO_AUTORIZADO');
-    await assert.rejects(AC.subirBase(db, su, arch.slice(0, 2)), /Faltan archivos: listado/);
+    await assert.rejects(AC.subirBase(db, su, arch.slice(0, 2)), /SEDE, MODALIDAD y JORNADA/);
+    await assert.rejects(AC.subirBase(db, su, [arch[0]]), /Faltan archivos: planes/);
     await assert.rejects(AC.subirBase(db, su, [arch[0], archivo('planes', 'p.csv', [{ X: 1 }]), arch[2]]), /columnas|NUCLEO/);
     const r = await AC.subirBase(db, su, arch);
     assert.equal(r.resumen.estudiantes, 160); assert.equal(r.resumen.periodoActual, '2026-05');
     const g = (await db.query('SELECT contenido::text AS t FROM academica_base')).rows[0].t;
     assert.ok(!/90000\d{4}/.test(g));
+  });
+  test('carga la historia completa sin listado y ofrece las tasas medidas', async () => {
+    const r = await AC.subirBase(db, su, [archivo('historial', 'historia.csv', HISTC), archivo('planes', 'planes.csv', PLANES)]);
+    assert.equal(r.resumen.estudiantes, 55); assert.equal(r.resumen.retirados, 20);
+    const e = await AC.estado(db, su, { baseId: r.id });
+    assert.equal(e.base.tasas.metodo, 'historia');
+    assert.equal(e.medidos.recuperacion, 50 / 60);
+    assert.equal((await AC.estado(db, su, { baseId: r.id - 1 })).medidos, null, 'con el listado no hay tasas de la historia');
+    await db.query('DELETE FROM academica_base WHERE id = $1', [r.id]);
   });
   test('planta desde la nómina por cargo (solo docentes) y supuestos validados', async () => {
     const nom = [{ rubro: 'Docentes', proceso: 'Docentes Tiempo Completo Sabaneta', cargo: 'Docente de tiempo completo', continuan: 3, nuevos: 1, vacantes: 0, costo_anual: 1 },
@@ -146,7 +225,7 @@ describe('Servicio de planeación académica', () => {
     assert.ok(!('prestacion' in e), 'sin detalle sensible no ve planta ni otros costos del presupuesto');
     assert.equal((await AC.estado(db, su)).prestacion, null, 'sin versión del presupuesto 2027 no hay costos que sumar');
     const bit = (await db.query(`SELECT accion FROM bitacora WHERE modulo = 'ACADEMICA' ORDER BY id`)).rows.map(r => r.accion);
-    assert.deepEqual(bit, ['CARGAR_BASE_ACADEMICA', 'CARGAR_PLANTA_ACADEMICA', 'EDITAR_SUPUESTOS_ACADEMICOS', 'EDITAR_SUPUESTOS_ACADEMICOS']);
+    assert.deepEqual(bit, ['CARGAR_BASE_ACADEMICA', 'CARGAR_BASE_ACADEMICA', 'CARGAR_PLANTA_ACADEMICA', 'EDITAR_SUPUESTOS_ACADEMICOS', 'EDITAR_SUPUESTOS_ACADEMICOS']);
   });
 });
 

@@ -10,20 +10,24 @@
  *
  * Permisos (módulo ACADEMICA): ver con 'ver'; subir y editar con 'editar'.
  */
-import { inflateRawSync } from 'node:zlib';
+import { inflateRawSync, createInflateRaw } from 'node:zlib';
+import { Readable } from 'node:stream';
 import { exigir, veDetalleSensible } from '../admin/permisos.js';
 import { modeloDe } from '../presupuesto/servicio.js';
 import { cpsPorPeriodo } from '../../motor/cps.js';
 import { registrar } from '../admin/bitacora.js';
 import { falla, DATOS_INVALIDOS, NO_ENCONTRADO } from '../errores.js';
-import { leerXlsx, esZip } from '../presupuesto/xlsx.js';
+import { leerXlsx, recorrerXlsx, esZip } from '../presupuesto/xlsx.js';
 import { leerCsv } from '../presupuesto/nomina.js';
 import { DEFAULTS } from '../../motor/parametros.js';
-import { construirBase, aObjetos, planeacionAcademica, resumenPorPeriodo, SUPUESTOS_ACADEMICOS, PARAMETROS_ASIGNACION, JORNADAS, explicarCostos } from '../../motor/academica/index.js';
+import { construirBase, aObjetos, planeacionAcademica, resumenPorPeriodo, SUPUESTOS_ACADEMICOS, PARAMETROS_ASIGNACION, JORNADAS, explicarCostos, supuestosMedidos } from '../../motor/academica/index.js';
 
 const M = 'ACADEMICA';
 export const TAMANO_MAXIMO = 60 * 1024 * 1024;
 const ROLES = ['historial', 'planes', 'listado'];
+const OBLIGATORIOS = ['historial', 'planes'];
+/* columnas del historial que usa el motor (el resto, como el nombre, no se lee) */
+const COLS_HISTORIAL = ['DOCUMENTO', 'PROGRAMA', 'NIVEL', 'ESTADO', 'SEDE', 'MODALIDAD', 'JORNADA', 'CODIGO', 'PERIODO_NOTA', 'TIPO_NOTA', 'NRO_MATRICULA', 'VALOR_MATRICULA', 'VALOR_NETO'];
 const json = x => (typeof x === 'string' ? JSON.parse(x) : x);
 const norm = x => String(x ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '');
 const nombreArchivo = n => String(n || '').normalize('NFC').replace(/[\\/\x00-\x1f"<>|:*?]/g, '_').trim().slice(0, 180) || 'archivo';
@@ -37,6 +41,31 @@ async function filasDe(nombre, bytes, op = {}) {
   let t = new TextDecoder().decode(bytes);
   if (t.includes('�')) t = new TextDecoder('windows-1252').decode(bytes);
   return leerCsv(t);
+}
+
+/**
+ * Lee el historial fila por fila (la historia completa puede pasar de 250.000 filas) y deja solo las columnas
+ * que usa el motor. Devuelve un arreglo de objetos con la marca `conSede` si trae la sede del estudiante.
+ */
+async function leerHistorial(nombre, bytes) {
+  const out = []; let idx = null, h = 0;
+  const alFila = f => {
+    if (!idx) {
+      const n = f.map(norm);
+      if (n.includes('documento') && n.includes('codigo')) idx = COLS_HISTORIAL.map(c => [c, n.indexOf(norm(c))]).filter(x => x[1] >= 0);
+      else if (++h > 10) falla(DATOS_INVALIDOS, 'El historial no trae la fila de encabezados con DOCUMENTO y CODIGO');
+      return;
+    }
+    const o = {}; for (const [c, i] of idx) o[c] = f[i]; out.push(o);
+  };
+  if (/\.xlsx$/i.test(nombre) || esZip(bytes)) {
+    await recorrerXlsx(bytes, (d, max) => inflateRawSync(d, { maxOutputLength: max }), d => Readable.from([d]).pipe(createInflateRaw()), { alFila });
+  } else (await filasDe(nombre, bytes)).forEach(alFila);
+  if (!idx) falla(DATOS_INVALIDOS, 'El historial no trae la fila de encabezados con DOCUMENTO y CODIGO');
+  const faltan = ['DOCUMENTO', 'PROGRAMA', 'NIVEL', 'ESTADO', 'CODIGO', 'PERIODO_NOTA', 'TIPO_NOTA'].filter(c => !idx.some(x => x[0] === c));
+  if (faltan.length) falla(DATOS_INVALIDOS, `Al historial le faltan las columnas: ${faltan.join(', ')}`);
+  out.conSede = ['SEDE', 'MODALIDAD', 'JORNADA'].every(c => idx.some(x => x[0] === c));
+  return out;
 }
 
 /** Exige columnas en las filas leídas (comparando sin tildes ni mayúsculas). */
@@ -54,18 +83,18 @@ export async function subirBase(db, actor, archivos) {
   exigir(actor, M, 'editar');
   const por = {};
   for (const a of archivos || []) { if (!ROLES.includes(a.rol)) falla(DATOS_INVALIDOS, `Archivo sin rol válido: ${a.rol}`); por[a.rol] = a; }
-  const faltan = ROLES.filter(r => !por[r]);
+  const faltan = OBLIGATORIOS.filter(r => !por[r]);
   if (faltan.length) falla(DATOS_INVALIDOS, `Faltan archivos: ${faltan.join(', ')}`);
-  const historial = aObjetos(await filasDe(por.historial.nombre, por.historial.contenido, { grande: true }), ['DOCUMENTO', 'CODIGO']);
+  const historial = await leerHistorial(por.historial.nombre, por.historial.contenido);
   const planes = aObjetos(await filasDe(por.planes.nombre, por.planes.contenido, { grande: true }), ['NUCLEO', 'PROGRAMA']);
-  const listado = aObjetos(await filasDe(por.listado.nombre, por.listado.contenido, { grande: true, elegir: n => n.includes('listado') }), ['Cédula', 'Núcleo']);
-  exigirColumnas(historial, ['DOCUMENTO', 'PROGRAMA', 'NIVEL', 'ESTADO', 'CODIGO', 'PERIODO_NOTA', 'TIPO_NOTA'], 'historial');
+  const listado = por.listado ? aObjetos(await filasDe(por.listado.nombre, por.listado.contenido, { grande: true, elegir: n => n.includes('listado') }), ['Cédula', 'Núcleo']) : null;
   exigirColumnas(planes, ['NIVEL', 'PROGRAMA', 'NOMBRE_PROGRAMA', 'PENSUM', 'PERIODO', 'NUCLEO', 'NOMBRE'], 'archivo de planes de estudio');
-  exigirColumnas(listado, ['Cédula', 'Cod. Programa', 'Sede Estudiante', 'Sede grupo', 'Modalidad grupo', 'Jornada grupo', 'Tipo Nota', 'Núcleo'], 'listado de matrícula');
+  if (listado) exigirColumnas(listado, ['Cédula', 'Cod. Programa', 'Sede Estudiante', 'Sede grupo', 'Modalidad grupo', 'Jornada grupo', 'Tipo Nota', 'Núcleo'], 'listado de matrícula');
+  if (!listado && !historial.conSede) falla(DATOS_INVALIDOS, 'Sin listado de matrícula, el historial debe traer las columnas SEDE, MODALIDAD y JORNADA del estudiante');
   const base = construirBase({ historial, planes, listado });
   if (!base.estudiantes.length) falla(DATOS_INVALIDOS, 'El historial no dejó estudiantes de pregrado con núcleos pendientes; revise que sea el historial de estudiantes activos');
   const resumen = { ...base.resumen, periodoActual: base.periodoActual, reserva: base.estudiantes.filter(e => e.estado === 'RESERVA').length };
-  const nombre = ROLES.map(r => nombreArchivo(por[r].nombre)).join(' · ');
+  const nombre = ROLES.filter(r => por[r]).map(r => nombreArchivo(por[r].nombre)).join(' · ');
   const id = await db.tx(async t => {
     const r = await t.query('INSERT INTO academica_base (nombre, contenido, resumen, cargado_por) VALUES ($1, $2, $3, $4) RETURNING id', [nombre, JSON.stringify(base), JSON.stringify(resumen), actor.id]);
     const nid = Number(r.rows[0].id);
@@ -210,6 +239,8 @@ export async function estado(db, actor, { baseId = null } = {}) {
   if (!b) falla(NO_ENCONTRADO, 'No existe esa base académica');
   const base = json(b.contenido);
   out.base = { id: Number(b.id), periodoActual: base.periodoActual, tasas: base.tasas, precios: base.precios, resumen: bases.find(x => x.id === Number(b.id))?.resumen };
+  /* supuestos que resultan de las tasas medidas (para el botón «Usar las tasas medidas»; no se aplican solos) */
+  out.medidos = supuestosMedidos(base.tasas, { ...SUPUESTOS_POR_DEFECTO, ...entradas.supuestos });
   out.resultado = calcular(Number(b.id), base, entradas);
   if (veDetalleSensible(actor, M)) out.prestacion = await prestacionPresupuesto(db, out.resultado.anioObjetivo).catch(() => null);
   return out;
