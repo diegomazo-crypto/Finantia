@@ -64,7 +64,7 @@ function vResumen(c, r) {
     </div>
     <div class="tarjeta"><h2>Estudiantes y grupos por periodo</h2>
       <p class="nota">Estudiantes: promedio de ${r.replicas} réplicas de la simulación. Núcleos y grupos: la réplica mediana en grupos de ${A}, para que los grupos sean enteros.</p>
-      ${tabla(['Periodo', 'Matriculados', 'En reserva', 'Graduados', 'Desertores', 'Estudiante-núcleo', 'Grupos'], r.porPeriodo.map(p => fila([p.periodo, n0(p.matriculados), n0(p.reserva), n0(p.graduados), n0(p.desertores), n0(p.estNucleo), n0(p.grupos)])))}
+      ${tabla(['Periodo', 'Matriculados', 'En reserva', 'Graduados', 'Desertores y reserva que no vuelve', 'Estudiante-núcleo', 'Grupos'], r.porPeriodo.map(p => fila([p.periodo, n0(p.matriculados), n0(p.reserva), n0(p.graduados), n0(p.desertores), n0(p.estNucleo), n0(p.grupos)])))}
     </div>
     <div class="tarjeta"><h2>${A} por jornada</h2>
       ${tabla(['Jornada', 'Estudiante-núcleo', 'Grupos', 'Estudiantes por grupo'], JOR.filter(j => porJ[j]).map(j => fila([`${j} · ${JOR_N[j]}`, n0(porJ[j].est), n0(porJ[j].grupos), nf1.format(porJ[j].est / porJ[j].grupos)])))}
@@ -190,7 +190,7 @@ function vIngreso(c, r) {
     <h3>De bruto a neto por unidad</h3>
     ${barrasH(UNIDADES.filter(u => U[u]).map(u => ({ etiqueta: u, partes: [{ v: U[u].neto, clase: 'neto', tip: `${u} · ingreso neto: ${M(U[u].neto)} (bruto ${M(U[u].bruto)})` }, { v: U[u].descuentos, clase: 'desc', tip: `${u} · descuentos: ${M(U[u].descuentos)} (${P(U[u].descuentos / U[u].bruto)} del bruto)` }], texto: `${M(U[u].neto)} neto · ${P(U[u].descuentos / U[u].bruto)} de descuento` })), { alto: 44 })}
     <div class="leyenda"><span><b class="neto"></b>Ingreso neto</span><span><b class="desc"></b>Descuentos (la barra completa es el ingreso bruto)</span></div>
-    <p class="nota">Solo matrículas de núcleo de pregrado: no incluye derechos pecuniarios, ESIC ni otros ingresos. La virtual de un estudiante de Barranquilla va a Barranquilla.</p></div>
+    <p class="nota">Solo matrículas de núcleo de pregrado: no incluye derechos pecuniarios, ESIC ni otros ingresos. La virtual de un estudiante de Barranquilla va a Barranquilla.${Object.entries(r.ingreso.calibracion || {}).filter(([, f]) => Math.abs(f - 1) > 1e-9).map(([u, f]) => ` Valor de ${u} calibrado con la facturación (${f > 1 ? '+' : ''}${nf1.format((f - 1) * 100)}% sobre el historial).`).join('')}</p></div>
 
     <div class="tarjeta"><h2>Ingreso neto por periodo</h2>
     <p class="nota">Los cinco periodos de 8 semanas de ${A}. Millones de pesos; encima de cada columna, el total del periodo.</p>
@@ -241,12 +241,15 @@ function vSupuestos(c, d, mod) {
       ${H && d.medidos && edita ? `<p class="nota">Con las tasas medidas: deserción por jornada la medida; pausa ${P(d.medidos.pausa)} (la ausencia medida menos la parte que explica la pérdida); recuperación ${P(d.medidos.recuperacion)} (el regreso medido). <button type="button" class="btn" id="ac-medidos">Usar las tasas medidas</button> (llena los campos; revise y guarde).</p>` : ''}
       <div class="formfila">
         <label class="campo">Reserva (pausa) por periodo %${inp('ac-pausa', pct(S.pausa))}</label>
-        <label class="campo">Recuperación por periodo %${H ? '' : ' (ESTIMADO, no medido)'}${inp('ac-recup', pct(S.recuperacion))}</label>
+        <label class="campo">Recuperación (una sola vez, el periodo siguiente) %${H ? '' : ' (ESTIMADO, no medido)'}${inp('ac-recup', pct(S.recuperacion))}</label>
         <label class="campo">Núcleos pendientes que puede tomar (ventana)${inp('ac-ventana', S.ventana, '1')}</label>
         <label class="campo">Réplicas${inp('ac-replicas', S.replicas, '1')}</label>
         <label class="campo">Incremento de precio %${inp('ac-price', pct(S.price))}</label>
         <label class="campo">IPC para cátedra y mentores %${inp('ac-ipc', pct(S.ipc))}</label>
       </div>
+      <h3>Valor de matrícula: calibración con la facturación</h3>
+      ${tabla(['Unidad', 'Bruto por matrícula en el historial', 'Bruto facturado por matrícula (opcional)', 'Ajuste'], ['Sabaneta', 'Barranquilla'].map(u => { const h = d.base?.precios?.valores?.[u]?.bruto, f = S.valorFacturado?.[u]; return fila([u, h ? pesos(h) : '—', inp(`vf-${u}`, f ?? '', '1000'), h && f ? P(f / h - 1) : 'sin ajuste']); }))}
+      <p class="nota">Si se escribe el bruto facturado por matrícula (estudiante-periodo) del año base, todos los valores de esa unidad se ajustan en esa proporción; el % de descuento no cambia. Vacío: se usa el historial.</p>
       <h3>Nuevos por intake (periodos 1 a 5)</h3>
       ${tabla(['Unidad', 'P1', 'P2', 'P3', 'P4', 'P5'], ['Sabaneta', 'Barranquilla'].map(u => fila([u, ...S.metas[u].map((v, i) => inp(`meta-${u}-${i}`, v, '1'))])))}
       <p class="nota">Por defecto, las metas del escenario Moderado del presupuesto.</p>
@@ -284,7 +287,8 @@ function vSupuestos(c, d, mod) {
     desercion: Object.fromEntries(JOR.map(j => [j, num(`des-${j}`) / 100])), perdida: Object.fromEntries(JOR.map(j => [j, num(`per-${j}`) / 100])),
     tope: Object.fromEntries(JOR.map(j => [j, num(`tope-${j}`)])), minimo: Object.fromEntries(JOR.map(j => [j, num(`min-${j}`)])),
     pausa: num('ac-pausa') / 100, recuperacion: num('ac-recup') / 100, ventana: num('ac-ventana'), replicas: num('ac-replicas'), price: num('ac-price') / 100, ipc: num('ac-ipc') / 100,
-    metas: Object.fromEntries(['Sabaneta', 'Barranquilla'].map(u => [u, [0, 1, 2, 3, 4].map(i => num(`meta-${u}-${i}`))]))
+    metas: Object.fromEntries(['Sabaneta', 'Barranquilla'].map(u => [u, [0, 1, 2, 3, 4].map(i => num(`meta-${u}-${i}`))])),
+    valorFacturado: Object.fromEntries(['Sabaneta', 'Barranquilla'].map(u => [u, $(`#vf-${u}`).value.trim() ? num(`vf-${u}`) : null]))
   }, 'Supuestos guardados');
   if ($('#ac-medidos')) $('#ac-medidos').onclick = () => {
     const m = d.medidos;

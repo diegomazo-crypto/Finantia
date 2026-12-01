@@ -149,7 +149,7 @@ describe('Proyección, asignación e ingreso', () => {
     assert.ok(P.rango.min <= P.rango.mediana && P.rango.mediana <= P.rango.max);
   });
   test('los estados cuadran: nadie se pierde entre matriculados, reserva y salidas', () => {
-    const p0 = P.estados.filter(e => e.periodo === '2026-5').reduce((s, e) => s + e.matriculados + e.reserva, 0);
+    const p0 = P.estados.filter(e => e.periodo === '2026-5').reduce((s, e) => s + e.matriculados + e.reserva + e.noVuelven, 0);
     assert.ok(Math.abs(p0 - 160) < 1e-9, `periodo en curso ${p0}`);
   });
   test('tradicional: la planta no pasa de su capacidad; Vértice: comunes con mentores sin cátedra', () => {
@@ -173,6 +173,27 @@ describe('Proyección, asignación e ingreso', () => {
     assert.ok(Math.abs(f.neto - f.matriculados * 2200000 * 0.7) < 1e-3);
     const tot = planeacionAcademica(B, { supuestos: SUP, planta: PLANTA, price: 0.1, ipc: 0.05 });
     assert.ok(tot.ingreso.porUnidad.Sabaneta.neto > 0);
+  });
+  test('calibración: el bruto facturado ajusta el valor de la unidad y no el % de descuento', () => {
+    const h = B.precios.valores.Barranquilla.bruto;
+    const ing = ingresoPregrado(P, B.precios, { price: 0.1, valorFacturado: { Barranquilla: h * 0.8 } });
+    const f = ing.filas.find(x => x.unidad === 'Barranquilla' && x.jornada === 'BN');
+    assert.ok(Math.abs(f.valor - 2200000 * 0.8) < 1e-6); assert.ok(Math.abs(f.descuento - 0.3) < 1e-9);
+    assert.ok(Math.abs(ing.calibracion.Barranquilla - 0.8) < 1e-12); assert.equal(ing.calibracion.Sabaneta, 1);
+    const sinAjuste = ingresoPregrado(P, B.precios, { price: 0.1 });
+    assert.ok(Math.abs(ing.porUnidad.Sabaneta.neto - sinAjuste.porUnidad.Sabaneta.neto) < 1e-6);
+  });
+  test('reserva: una sola oportunidad de volver; quien no vuelve sale como desertor', () => {
+    const soloReserva = { ...B, estudiantes: B.estudiantes.map(e => ({ ...e, estado: 'RESERVA', enCurso: false })) };
+    const S0 = { ...SUP, pausa: 0, recuperacion: 0, desercion: Object.fromEntries(Object.keys(SUPUESTOS_ACADEMICOS.desercion).map(j => [j, 0])), metas: { Sabaneta: [0, 0, 0, 0, 0], Barranquilla: [0, 0, 0, 0, 0] } };
+    const Q = proyectar(soloReserva, S0);
+    const tot = (p, c) => Q.estados.filter(e => e.periodo === p).reduce((s, e) => s + e[c], 0);
+    const n = soloReserva.estudiantes.length;
+    assert.equal(tot('2026-5', 'matriculados'), 0); assert.equal(tot('2026-5', 'reserva'), n, 'en el periodo en curso siguen en reserva');
+    assert.equal(tot('2027-1', 'noVuelven'), n);
+    assert.equal(tot('2027-2', 'matriculados') + tot('2027-2', 'reserva'), 0, 'nadie vuelve después');
+    const Q1 = proyectar(soloReserva, { ...S0, recuperacion: 1 });
+    assert.equal(Q1.estados.filter(e => e.periodo === '2027-1').reduce((s, e) => s + e.matriculados, 0), n);
   });
 });
 
@@ -214,6 +235,7 @@ describe('Servicio de planeación académica', () => {
       { rubro: 'Admin', proceso: 'Rectoría', cargo: 'Asistente', continuan: 1, nuevos: 0, vacantes: 0, costo_anual: 1 }];
     await AC.subirPlanta(db, su, { nombre: 'nomina.csv', contenido: Buffer.from(csv(nom)) });
     await assert.rejects(AC.guardarEntrada(db, su, 'supuestos', { pausa: 2 }), /pausa/);
+    await assert.rejects(AC.guardarEntrada(db, su, 'supuestos', { valorFacturado: { Barranquilla: 5 } }), /facturado/);
     await assert.rejects(AC.guardarEntrada(db, vis, 'supuestos', {}), e => e.codigo === 'NO_AUTORIZADO');
     await AC.guardarEntrada(db, su, 'supuestos', SUP);
     await AC.guardarEntrada(db, su, 'asignacion', { tradicional: { grupos_por_TC_anio: 6 } });
