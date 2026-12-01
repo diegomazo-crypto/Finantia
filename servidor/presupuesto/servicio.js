@@ -127,11 +127,17 @@ function resumenEscenario(x) {
  * Datos base cargados antes de que existiera el reparto de nómina por unidad (REP, Nomina_Asignacion):
  * se completa con el de datos/base2026.json de la instalación si la estructura de líneas coincide.
  */
+let baseInstalada;
 async function completarDatos(datos) {
-  if (datos.REP) return datos;
+  if (datos.REP && datos.DD) return datos;
   try {
-    const f = JSON.parse((await import('node:fs')).readFileSync(new URL('../../datos/base2026.json', import.meta.url)));
-    if (f.REP && f.LP?.length === datos.LP?.length) return { ...datos, REP: f.REP };
+    const f = baseInstalada ??= JSON.parse((await import('node:fs')).readFileSync(new URL('../../datos/base2026.json', import.meta.url)));
+    let d = datos;
+    if (!d.REP && f.REP && f.LP?.length === d.LP?.length) d = { ...d, REP: f.REP };
+    /* Sin el auxiliar (sitio de pruebas): el reparto por centro de costos y cuenta de la base 2026 de la
+       instalación, si las líneas coinciden; es el mismo que usa Ejecución. Solo llega a quien ve el detalle sensible. */
+    if (!d.DD && f.DD && f.LN?.length === d.LN?.length && f.LN.every((n, i) => n === d.LN[i])) d = { ...d, DD: f.DD, CCN: f.CCN, CTN: f.CTN };
+    return d;
   } catch { /* sin archivo: se deja como está */ }
   return datos;
 }
