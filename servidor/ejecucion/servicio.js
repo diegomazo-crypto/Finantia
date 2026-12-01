@@ -19,6 +19,7 @@ import { inflateRawSync } from 'node:zlib';
 import { readFileSync } from 'node:fs';
 import { exigir, veDetalleSensible } from '../admin/permisos.js';
 import { registrar } from '../admin/bitacora.js';
+import { cifrar, descifrar } from '../cifrado.js';
 import { falla, DATOS_INVALIDOS, NO_ENCONTRADO, NO_AUTORIZADO } from '../errores.js';
 import { leerXlsx, esZip } from '../presupuesto/xlsx.js';
 import { leerCsv } from '../presupuesto/nomina.js';
@@ -128,7 +129,41 @@ export async function tablero(db, actor, anio) {
   };
 }
 
-/** Detalle de una línea por centro de costos y cuenta, acumulado a `hasta` (solo con el detalle sensible). */
+const aadTerceros = (anio, mes) => `ejecucion_mes:${anio}-${mes}:terceros`;
+
+/**
+ * Terceros del año acumulados en los meses cargados hasta `hasta`: Map "cc|cuenta" → Map nit → { nit, nombre, valor }.
+ * `conAnterior`: suma también el saldo anterior del primer mes cargado (lo acumulado desde enero), para tener el año
+ * completo aunque solo se haya subido el último balance.
+ */
+export async function tercerosDelAnio(db, anio, { hasta = 12, conAnterior = false } = {}) {
+  const filas = (await db.query('SELECT mes, terceros, terceros_iv, terceros_etiqueta FROM ejecucion_mes WHERE anio = $1 AND mes <= $2 AND terceros IS NOT NULL ORDER BY mes', [anio, hasta])).rows;
+  const acc = new Map(); let primero = true, meses = 0;
+  for (const r of filas) {
+    const xs = descifrar({ cifrado: r.terceros, iv: r.terceros_iv, etiqueta: r.terceros_etiqueta }, aadTerceros(anio, r.mes));
+    if (!xs) continue;
+    meses++;
+    for (const [cuenta, cc, nit, nombre, mov, ant] of xs) {
+      const k = `${cc || ''}|${cuenta}`; let m = acc.get(k); if (!m) acc.set(k, (m = new Map()));
+      const t = m.get(nit) || { nit, nombre, valor: 0 }; if (!t.nombre && nombre) t.nombre = nombre;
+      t.valor += (mov || 0) + (conAnterior && primero ? ant || 0 : 0); m.set(nit, t);
+    }
+    primero = false;
+  }
+  return { porCuenta: acc, meses };
+}
+
+/** Reparte `valor` entre los terceros de la cuenta según su peso; los más pequeños se agrupan. */
+export function repartirTerceros(valor, terceros, max = 40) {
+  const xs = [...(terceros?.values() || [])].filter(t => Math.abs(t.valor) >= 1), tot = xs.reduce((s, t) => s + t.valor, 0);
+  if (!xs.length || Math.abs(tot) < 1) return [];
+  const r = xs.map(t => ({ nit: t.nit, nombre: t.nombre, valor: valor * t.valor / tot })).sort((a, b) => Math.abs(b.valor) - Math.abs(a.valor));
+  if (r.length <= max) return r;
+  const resto = r.slice(max);
+  return [...r.slice(0, max), { nit: '', nombre: `Otros ${resto.length} terceros`, valor: resto.reduce((s, t) => s + t.valor, 0) }];
+}
+
+/** Detalle de una línea por centro de costos, cuenta y tercero, acumulado a `hasta` (solo con el detalle sensible). */
 export async function detalleLinea(db, actor, anio, { linea, hasta = 12, unidad = null }) {
   exigir(actor, M, 'ver');
   if (!veDetalleSensible(actor, M)) falla(NO_AUTORIZADO, 'El detalle por centro de costos y cuenta requiere el detalle sensible del módulo Ejecución');
@@ -141,7 +176,9 @@ export async function detalleLinea(db, actor, anio, { linea, hasta = 12, unidad 
     const k = `${d.cc}|${d.cuenta}`, a = acc.get(k) || { cc: d.cc, cuenta: d.cuenta, valor: 0, meses: Array(12).fill(0) };
     a.valor += d.valor; a.meses[m] += d.valor; acc.set(k, a);
   }
-  return [...acc.values()].filter(a => Math.abs(a.valor) >= 1).map(a => ({ ...a, nombreCC: mapa.nombresCC.get(a.cc) || '', nombreCuenta: mapa.nombresCuenta.get(a.cuenta) || '' }))
+  const { porCuenta } = await tercerosDelAnio(db, anio, { hasta });
+  return [...acc.values()].filter(a => Math.abs(a.valor) >= 1).map(a => ({ ...a, nombreCC: mapa.nombresCC.get(a.cc) || '', nombreCuenta: mapa.nombresCuenta.get(a.cuenta) || '',
+    terceros: repartirTerceros(a.valor, porCuenta.get(`${a.cc || ''}|${a.cuenta}`) || porCuenta.get(`|${a.cuenta}`)) }))
     .sort((x, y) => Math.abs(y.valor) - Math.abs(x.valor));
 }
 
@@ -165,7 +202,7 @@ export async function subirMes(db, actor, anio, mes, { nombre, contenido }) {
   if (!Number.isInteger(mes) || mes < 1 || mes > 12) falla(DATOS_INVALIDOS, 'Mes inválido');
   if (!contenido?.length) falla(DATOS_INVALIDOS, 'El archivo está vacío');
   const n = nombreArchivo(nombre);
-  const { filas, forma, conCC, fecha } = leerBalance(await celdasDe(n, contenido, { hojas: ['Balance de prueba', 'Balance', 'BP', 'Datos'], grande: true }));
+  const { filas, terceros, forma, conCC, fecha } = leerBalance(await celdasDe(n, contenido, { hojas: ['Balance de prueba', 'Balance', 'BP', 'Datos'], grande: true }));
   if (fecha && (fecha.mes !== mes || fecha.anio !== anio))
     falla(DATOS_INVALIDOS, `El archivo dice que es el balance de ${MESES_LARGOS[fecha.mes - 1]} de ${fecha.anio}, pero se está subiendo como ${MESES_LARGOS[mes - 1]} de ${anio}. Elija el mes correcto.`);
   const deResultados = filas.filter(f => /^[4-7]/.test(f.cuenta) && (f.movimiento || f.anterior));
@@ -177,8 +214,12 @@ export async function subirMes(db, actor, anio, mes, { nombre, contenido }) {
     await t.query(`INSERT INTO ejecucion_mes (anio, mes, nombre, huella, forma, con_cc, filas, cargado_por) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
       ON CONFLICT (anio, mes) DO UPDATE SET nombre = EXCLUDED.nombre, huella = EXCLUDED.huella, forma = EXCLUDED.forma, con_cc = EXCLUDED.con_cc, filas = EXCLUDED.filas, cargado_por = EXCLUDED.cargado_por, cargado_en = now()`,
       [anio, mes, n, huella, forma, conCC, JSON.stringify(deResultados.map(f => [f.cuenta, f.cc, r2(f.movimiento), f.nombre || '', f.nombreCC || '', r2(f.anterior)])), actor.id]);
-    await registrar(t, { usuarioId: actor.id, modulo: M, accion: 'SUBIR_BALANCE', entidad: 'ejecucion_mes', entidadId: `${anio}-${mes}`, antes, despues: { anio, mes, nombre: n, huella, forma, conCC, filas: deResultados.length } });
-    return { anio, mes, filas: deResultados.length, forma, conCC };
+    /* Terceros (NIT y nombre): cifrados; sin llave del servidor no se guardan */
+    const c = terceros.length ? cifrar(terceros.map(([cu, cc, nit, nom, mov, ant]) => [cu, cc, nit, nom, r2(mov), r2(ant)]), aadTerceros(anio, mes)) : null;
+    await t.query('UPDATE ejecucion_mes SET terceros = $3, terceros_iv = $4, terceros_etiqueta = $5, n_terceros = $6 WHERE anio = $1 AND mes = $2',
+      [anio, mes, c?.cifrado ?? null, c?.iv ?? null, c?.etiqueta ?? null, c ? terceros.length : 0]);
+    await registrar(t, { usuarioId: actor.id, modulo: M, accion: 'SUBIR_BALANCE', entidad: 'ejecucion_mes', entidadId: `${anio}-${mes}`, antes, despues: { anio, mes, nombre: n, huella, forma, conCC, filas: deResultados.length, terceros: c ? terceros.length : 0 } });
+    return { anio, mes, filas: deResultados.length, forma, conCC, terceros: c ? terceros.length : 0, tercerosSinLlave: terceros.length > 0 && !c };
   });
 }
 

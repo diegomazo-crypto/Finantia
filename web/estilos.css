@@ -163,6 +163,9 @@ tr.hijo.n1 td:first-child { padding-left: 40px }
 tr.hijo.n2 td:first-child { padding-left: 64px }
 tr.hijo.n3 td:first-child { padding-left: 88px }
 tr.hijo.n4 td:first-child { padding-left: 112px }
+tr.hijo.n5 td:first-child { padding-left: 136px }
+tr.hijo.tercero td { color: var(--muted) }
+tr.tercero td { color: var(--muted) }
 tr.hijo.n3 .enlace { color: var(--ink) }
 tr.hijo i { font-style: normal; color: var(--muted); font-size: 11px; margin-left: 4px }
 tr.hijo.n2 .enlace { color: var(--ink) }

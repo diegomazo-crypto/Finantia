@@ -6,7 +6,7 @@
  * prueba (Excel o CSV) y el tablero muestra la ejecución a la fecha con semáforos, gráficos, lectura
  * automática, análisis por unidad y drill down rubro → línea → centro de costos y cuenta.
  */
-import { $, M, Mn, P, accion, api, app, esc, fecha, modulo, nf0 } from './comun.js';
+import { $, M, Mn, P, accion, api, app, aviso, esc, fecha, modulo, nf0 } from './comun.js';
 import { vPreguntasModulo } from './preguntas.js';
 import { analizar, interpretar, RUBROS, UMBRAL } from '/motor/ejecucion.js';
 
@@ -159,8 +159,13 @@ function abrirLinea(b, t) {
   const q = new URLSearchParams({ hasta: est.hasta }); if (est.unidad != null) q.set('unidad', est.unidad);
   api('GET', `/api/ejecucion/${t.anio}/lineas/${li}?${q}`).then(xs => {
     fila.innerHTML = `<td colspan="8" class="izq">${xs.length ? `<table class="interna"><thead><tr><th>Centro de costos</th><th class="izq">Cuenta</th>${MES_C.slice(0, est.hasta).map(m => `<th>${m}</th>`).join('')}<th>Total</th></tr></thead><tbody>
-      ${xs.slice(0, 60).map(x => `<tr><td class="izq">${x.cc ? esc(x.cc + ' · ' + x.nombreCC) : '<i>sin centro de costos</i>'}</td><td class="izq">${esc(x.cuenta + ' · ' + x.nombreCuenta)}</td>${x.meses.slice(0, est.hasta).map(v => `<td>${Mn(v)}</td>`).join('')}<td><b>${Mn(x.valor)}</b></td></tr>`).join('')}
-      </tbody></table>${xs.length > 60 ? `<p class="nota">Se muestran 60 de ${nf0.format(xs.length)}.</p>` : ''}<p class="nota">Cifras en millones, solo los meses con balance cargado (los estimados con saldo anterior no tienen detalle).</p>` : '<span class="nota">Sin movimiento en el balance.</span>'}</td>`;
+      ${xs.slice(0, 60).map((x, i) => `<tr><td class="izq">${x.cc ? esc(x.cc + ' · ' + x.nombreCC) : '<i>sin centro de costos</i>'}</td><td class="izq">${x.terceros?.length ? `<button type="button" class="enlace" data-terceros="${i}" aria-expanded="false">▸ ${esc(x.cuenta + ' · ' + x.nombreCuenta)}</button>` : esc(x.cuenta + ' · ' + x.nombreCuenta)}</td>${x.meses.slice(0, est.hasta).map(v => `<td>${Mn(v)}</td>`).join('')}<td><b>${Mn(x.valor)}</b></td></tr>`
+        + (x.terceros || []).map(tt => `<tr class="tercero" data-de-cuenta="${i}" hidden><td></td><td class="izq">${esc(tt.nombre || 'Sin nombre')}${tt.nit ? ` <i>${esc(tt.nit)}</i>` : ''}</td><td colspan="${est.hasta}" class="nota">${x.valor ? P(tt.valor / x.valor) + ' de la cuenta' : ''}</td><td>${Mn(tt.valor)}</td></tr>`).join('')).join('')}
+      </tbody></table>${xs.length > 60 ? `<p class="nota">Se muestran 60 de ${nf0.format(xs.length)}.</p>` : ''}<p class="nota">Cifras en millones, solo los meses con balance cargado (los estimados con saldo anterior no tienen detalle). Toque una cuenta (▸) para ver sus terceros, según el balance de prueba por NIT${xs.some(x => !x.terceros?.length) ? '; las cuentas sin ▸ no traen terceros en los balances cargados' : ''}.</p>` : '<span class="nota">Sin movimiento en el balance.</span>'}</td>`;
+    fila.querySelectorAll('[data-terceros]').forEach(b => b.addEventListener('click', () => {
+      const abrir = b.getAttribute('aria-expanded') !== 'true'; b.setAttribute('aria-expanded', String(abrir)); b.textContent = (abrir ? '▾ ' : '▸ ') + b.textContent.slice(2);
+      fila.querySelectorAll(`tr[data-de-cuenta="${b.dataset.terceros}"]`).forEach(tr => { tr.hidden = !abrir; });
+    }));
   }).catch(e => { fila.innerHTML = `<td colspan="8" class="izq neg">${esc(e.message)}</td>`; });
 }
 
@@ -255,16 +260,21 @@ function vArchivos(c, t, mod) {
     }).join('')}</div>
     ${edita ? `<div class="formfila"><label class="campo">Mes <select id="ej-mes">${MESES_L.map((m, i) => `<option value="${i + 1}" ${i + 1 === sig ? 'selected' : ''}>${m}</option>`).join('')}</select></label>
       <label class="campo">Balance de prueba (Excel o CSV)<input type="file" id="ej-balance" accept=".xlsx,.csv,.txt"></label></div>
-      <p class="nota">Sirve el balance de prueba de Contai (por NIT o por centro de costos) o cualquier archivo con Cuenta y Movimiento, o Débitos y Créditos, o Saldo anterior y Saldo final. Solo se guardan las cuentas de resultados (clases 4 a 7) sin terceros. Un balance nuevo del mismo mes reemplaza al anterior.</p>` : ''}
+      <p class="nota">Sirve el balance de prueba de Contai (por NIT o por centro de costos) o cualquier archivo con Cuenta y Movimiento, o Débitos y Créditos, o Saldo anterior y Saldo final. Solo se guardan las cuentas de resultados (clases 4 a 7). Si el balance es por NIT, los terceros se guardan cifrados y solo los ve quien tiene el detalle sensible. Un balance nuevo del mismo mes reemplaza al anterior.</p>` : ''}
   </div>`;
   const subir = async (input, ruta, ok) => {
     const f = input.files[0]; if (!f) return;
     input.disabled = true;
-    try { await accion(() => api('POST', ruta(), f, { cab: { 'X-Nombre': encodeURIComponent(f.name) } }), ok); await pantallaEjecucion(t.anio); }
+    try {
+      const r = await accion(() => api('POST', ruta(), f, { cab: { 'X-Nombre': encodeURIComponent(f.name) } }), typeof ok === 'function' ? null : ok);
+      if (typeof ok === 'function') aviso(ok(r), !!r?.tercerosSinLlave);
+      await pantallaEjecucion(t.anio);
+    }
     catch { input.disabled = false; input.value = ''; }
   };
   $('#ej-base')?.addEventListener('change', e => subir(e.target, () => `/api/ejecucion/${t.anio}/base`, 'Informe cargado como base de comparación'));
-  $('#ej-balance')?.addEventListener('change', e => subir(e.target, () => `/api/ejecucion/${t.anio}/meses/${$('#ej-mes').value}`, 'Balance cargado'));
+  $('#ej-balance')?.addEventListener('change', e => subir(e.target, () => `/api/ejecucion/${t.anio}/meses/${$('#ej-mes').value}`,
+    r => r?.tercerosSinLlave ? 'Balance cargado, pero sin terceros: falta la llave de cifrado del servidor (FINANTIA_LLAVE_NOMINA)' : r?.terceros ? `Balance cargado con ${nf0.format(r.terceros)} filas por tercero` : 'Balance cargado'));
   $('#ej-quitar-base')?.addEventListener('click', confirmar(() => api('DELETE', `/api/ejecucion/${t.anio}/base`), 'Informe retirado', t));
   c.querySelectorAll('[data-borrar-mes]').forEach(b => b.addEventListener('click', confirmar(() => api('DELETE', `/api/ejecucion/${t.anio}/meses/${b.dataset.borrarMes}`), 'Balance retirado', t)));
 }

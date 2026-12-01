@@ -287,9 +287,30 @@ async function vResumen(c, v) {
   const porMod = (a, z) => Math.abs(z.xs[2]) - Math.abs(a.xs[2]);
   const nombre = ([cod, nom]) => `${esc(nom)} <i>${esc(cod)}</i>`;
   /* Niveles bajo un rubro: grupo (nómina / costos y gastos) → línea → centro de costos → cuenta. `d` = nivel de la línea. */
+  /* La cuenta se abre en terceros (se piden al servidor al abrirla): peso de cada tercero en la cuenta el año anterior */
+  let nTerc = 0;
   function cuentas(li, id, ens, d) {
     return ens.map(en => ({ en, xs: G.map(g => aux1(g, li, en)) })).filter(x => hayValor(x.xs, 5e4)).sort(porMod)
-      .map(({ en, xs }) => fila(d + 2, id, nombre(D.CTN[en[2]]), xs)).join('');
+      .map(({ en, xs }) => {
+        const tid = `${id}-t${nTerc++}`, cod = D.CTN[en[2]][0], cc = D.CCN[en[1]]?.[0] ?? '';
+        const t = `<button type="button" class="enlace" data-abrir="${tid}" data-terc data-cuenta="${esc(cod)}" data-cc="${esc(cc)}" data-xs="${xs.join(',')}" data-nivel="${d + 3}" aria-expanded="false">▸ ${nombre(D.CTN[en[2]])}</button>`;
+        return `<tr class="hijo n${d + 2}" data-de="${id}" hidden><td>${t}</td>${celdas(xs)}</tr>`;
+      }).join('');
+  }
+  const cacheTerc = new Map();
+  async function abrirTerceros(b) {
+    if (b.dataset.cargado) return; b.dataset.cargado = '1';
+    const tr = b.closest('tr'), xs = b.dataset.xs.split(',').map(Number), tid = b.dataset.abrir, k = `${b.dataset.cuenta}|${b.dataset.cc}`;
+    let r;
+    try {
+      if (!cacheTerc.has(k)) cacheTerc.set(k, api('GET', `/api/presupuesto/ejercicios/${v.ejercicio}/terceros?${new URLSearchParams({ cuenta: b.dataset.cuenta, cc: b.dataset.cc })}`));
+      r = await cacheTerc.get(k);
+    } catch (e) { cacheTerc.delete(k); delete b.dataset.cargado; return aviso(e.message, true); }
+    const visible = b.getAttribute('aria-expanded') === 'true', nv = b.dataset.nivel;
+    const html = r.terceros.length
+      ? r.terceros.map(t => `<tr class="hijo n${nv} tercero" data-de="${tid}" ${visible ? '' : 'hidden'}><td>${esc(t.nombre || 'Sin nombre')}${t.nit ? ` <i>${esc(t.nit)}</i>` : ''}</td>${celdas(xs.map(x => x * t.peso))}</tr>`).join('')
+      : `<tr class="hijo n${nv} tercero" data-de="${tid}" ${visible ? '' : 'hidden'}><td colspan="10" class="nota">${r.hasta ? `Esta cuenta no tiene terceros en el balance por NIT de ${r.anio}.` : `No hay balances por NIT de ${r.anio} cargados en Ejecución.`}</td></tr>`;
+    tr.insertAdjacentHTML('afterend', html);
   }
   function centros(li, id, d) {
     const por = new Map(); (D.DD[li] || []).forEach(en => { if (!por.has(en[1])) por.set(en[1], []); por.get(en[1]).push(en); });
@@ -313,7 +334,7 @@ async function vResumen(c, v) {
   }
   c.innerHTML = `${D && !D.cuadra ? '<p class="nota neg">El detalle se calculó de nuevo en el navegador y no coincide del todo con lo guardado (el motor cambió). Edite y guarde un supuesto para recalcular la versión.</p>' : ''}
     <div class="tarjeta"><h2>Estado de resultados ${v.ejercicio} · tres escenarios frente a 2026E</h2>
-    <p class="nota">Millones de pesos. La columna % es cada rubro sobre el ingreso neto de esa columna (en las filas por unidad, sobre el ingreso neto de la unidad). La variación es la del escenario Moderado frente a 2026E. ${!D ? 'El detalle por línea no está disponible en este momento.' : aux ? 'Toque un rubro (▸) para abrirlo en nómina y costos y gastos, y luego por línea, centro de costos y cuenta (reparto según el auxiliar contable 2026).' : 'Toque un rubro (▸) para verlo en nómina y costos y gastos, y luego por línea.'}${ui < 0 ? ' Los subtotales se abren por unidad.' : ''}</p>
+    <p class="nota">Millones de pesos. La columna % es cada rubro sobre el ingreso neto de esa columna (en las filas por unidad, sobre el ingreso neto de la unidad). La variación es la del escenario Moderado frente a 2026E. ${!D ? 'El detalle por línea no está disponible en este momento.' : aux ? 'Toque un rubro (▸) para abrirlo en nómina y costos y gastos, y luego por línea, centro de costos, cuenta (reparto según el auxiliar contable 2026) y tercero (peso de cada tercero en la cuenta según los balances por NIT del año anterior cargados en Ejecución; es una estimación).' : 'Toque un rubro (▸) para verlo en nómina y costos y gastos, y luego por línea.'}${ui < 0 ? ' Los subtotales se abren por unidad.' : ''}</p>
     <div class="fila-drill">
       <label>Ver <select id="ver-unidad">${['Total CEIPA', ...n].map((t, i) => `<option value="${i - 1}" ${i - 1 === ui ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select></label>
       <button type="button" class="btn" id="cerrar-todo">Cerrar todo</button>
@@ -330,6 +351,7 @@ async function vResumen(c, v) {
     ${EERR.filter(x => x[2] === 'det' && eerr('Moderado')['n_' + x[0]]).map(([k, t]) => { const e = eerr('Moderado'); return `<tr><td>${t}</td><td>${Mn(b['n_' + k])}</td><td>${Mn(e['n_' + k])}</td><td>${P(e[k] ? e['n_' + k] / e[k] : null)}</td></tr>`; }).join('')}
     </tbody></table></div></div>`;
   $('#cerrar-todo').onclick = arbol($('#t-eerr'));
+  $('#t-eerr').addEventListener('click', e => { const b = e.target.closest('[data-terc]'); if (b) abrirTerceros(b); });
   $('#ver-unidad').onchange = e => { almacen.poner('finantia.eerrUnidad', e.target.value); vResumen(c, v); };
 }
 
