@@ -82,11 +82,11 @@ const RENGLONES = [['nuevos', '+ Estudiantes nuevos (meta comercial)', 1], ['ter
 function cascada(r, X, pers) {
   const ant = t => r.periodos[r.periodos.indexOf(t) - 1];
   return pers.map(t => { const a = X[ant(t)] || {}, b = X[t] || {};
-    return { t, ini: a.matriculados || 0, nuevos: b.nuevos || 0, terminan: a.terminan || 0, aReserva: b.aReserva || 0, desertan: a.desertan || 0, recuperados: b.recuperados || 0, fin: b.matriculados || 0 }; });
+    return { t, ant: ant(t), ini: a.matriculados || 0, nuevos: b.nuevos || 0, terminan: a.terminan || 0, aReserva: b.aReserva || 0, desertan: a.desertan || 0, recuperados: b.recuperados || 0, fin: b.matriculados || 0 }; });
 }
 function graficoCascada(C, titulo) {
   const ini = C[0].ini, fin = C[C.length - 1].fin, suma = k => C.reduce((s, x) => s + x[k], 0);
-  const barras = [{ t: `${C[0].t.replace(/-\d+$/, '')} inicio`, v: ini, total: true }, ...RENGLONES.map(([k, n, sg]) => ({ t: n.slice(2).replace(/ \(.*\)/, ''), v: sg * suma(k) })), { t: 'Último periodo', v: fin, total: true }];
+  const barras = [{ t: `Matriculados ${C[0].ant}`, v: ini, total: true }, ...RENGLONES.map(([k, n, sg]) => ({ t: n.slice(2).replace(/ \(.*\)/, ''), v: sg * suma(k) })), { t: `Matriculados ${C[C.length - 1].t}`, v: fin, total: true }];
   let run = 0; const tops = barras.map(b => { if (b.total) { run = b.v; return [0, b.v]; } const a = run; run += b.v; return [Math.min(a, run), Math.max(a, run)]; });
   const max = Math.max(...tops.map(x => x[1])) * 1.12 || 1, W = 760, H = 260, izq = 10, base = 200, bw = (W - izq) / barras.length;
   const y = v => base - v / max * (base - 20);
