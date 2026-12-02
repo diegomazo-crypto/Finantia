@@ -7,7 +7,7 @@
  * automática, análisis por unidad y drill down rubro → línea → centro de costos y cuenta.
  */
 import { $, M, Mn, P, accion, api, app, aviso, esc, fecha, modulo, nf0 } from './comun.js';
-import { vPreguntasModulo } from './preguntas.js';
+import { fijarChat } from './chat.js';
 import { vProveedores } from './proveedores.js';
 import { analizar, interpretar, RUBROS, UMBRAL } from '/motor/ejecucion.js';
 
@@ -28,7 +28,7 @@ export async function pantallaEjecucion(anio) {
   if (est.anio !== anio) Object.assign(est, { anio, hasta: null, unidad: null, abiertos: new Set() });
   const t = await api('GET', `/api/ejecucion/${anio}`);
   const mod = modulo('EJECUCION'), lista = [...new Set([anio, ...anios])].sort((a, b) => a - b);
-  const vistas = [['tablero', 'Tablero'], ...(t.sensible ? [['proveedores', 'Proveedores']] : []), ...(mod.preguntas ? [['preguntas', 'Preguntas']] : [])];
+  const vistas = [['tablero', 'Tablero'], ...(t.sensible ? [['proveedores', 'Proveedores']] : [])];
   if (!vistas.some(([k]) => k === est.vista)) est.vista = 'tablero';
   app.innerHTML = `
     <div class="cabeza"><div><div class="miga">Ejecución presupuestal</div><h1>Seguimiento a la ejecución ${anio}</h1>
@@ -38,12 +38,7 @@ export async function pantallaEjecucion(anio) {
     <section id="ej-cuerpo"></section>
     <section id="ej-archivos"></section>`;
   app.querySelectorAll('[data-vista]').forEach(b => b.onclick = () => { est.vista = b.dataset.vista; pantallaEjecucion(anio); });
-  if (mod.preguntas && est.vista === 'preguntas') return vPreguntasModulo($('#ej-cuerpo'), {
-    titulo: `Preguntas sobre la ejecución ${anio}`,
-    nota: 'El asistente (Claude) responde con lo que muestra el tablero: real contra presupuesto a la fecha por rubro, por mes y por unidad, con sus semáforos. No recibe centros de costos, cuentas, terceros ni nómina por persona.',
-    historial: `/api/preguntas/EJECUCION/${anio}`, enviar: `/api/preguntas/EJECUCION/${anio}`,
-    sugerencias: ['¿Qué rubros se están pasando del presupuesto y por cuánto?', '¿Qué unidad va peor frente al presupuesto y por qué?', '¿Cómo vamos en ingresos netos a la fecha?', '¿Cuál fue el peor mes y qué lo explica?']
-  });
+  fijarChat({ modulo: 'EJECUCION', anio, pagina: (vistas.find(([k]) => k === est.vista) || vistas[0])[1] });
   vArchivos($('#ej-archivos'), t, mod);
   if (est.vista === 'proveedores') return vProveedores($('#ej-cuerpo'), anio, t.lineas?.names || []);
   vTablero($('#ej-cuerpo'), t, mod);

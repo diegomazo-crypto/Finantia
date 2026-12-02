@@ -156,9 +156,9 @@ export function rutasApi(db, auth, asistente, nomina) {
 
     /* Preguntas al asistente */
     ruta('GET', '/api/presupuesto/versiones/:id/preguntas', async ({ actor, params }) => ({ activo: asistente.activo, preguntas: await asistente.historial(db, actor, entero(params.id)) })),
-    ruta('POST', '/api/presupuesto/versiones/:id/preguntas', ({ actor, params, body }) => asistente.preguntar(db, actor, entero(params.id), { pregunta: body.pregunta, escenario: body.escenario || 'Moderado' })),
+    ruta('POST', '/api/presupuesto/versiones/:id/preguntas', ({ actor, params, body }) => asistente.preguntar(db, actor, entero(params.id), { pregunta: body.pregunta, escenario: body.escenario || 'Moderado', pagina: body.pagina || null })),
     ruta('GET', '/api/preguntas/:modulo/:anio', async ({ actor, params }) => ({ activo: asistente.activo, preguntas: await asistente.historialModulo(db, actor, params.modulo, entero(params.anio)) })),
-    ruta('POST', '/api/preguntas/:modulo/:anio', ({ actor, params, body }) => asistente.preguntarModulo(db, actor, params.modulo, entero(params.anio), { pregunta: body.pregunta, escenario: body.escenario || null, versionId: body.version ? entero(body.version) : null }))
+    ruta('POST', '/api/preguntas/:modulo/:anio', ({ actor, params, body }) => asistente.preguntarModulo(db, actor, params.modulo, entero(params.anio), { pregunta: body.pregunta, escenario: body.escenario || null, versionId: body.version ? entero(body.version) : null, pagina: body.pagina || null }))
   ];
   if (auth.modo === 'pruebas') rutas.push(
     ruta('GET', '/api/admin/claves-pruebas', ({ actor }) => PR.listarClaves(db, actor)),

@@ -8,21 +8,22 @@
  * Después: bancos y extractos mensuales para recalcular la caja hasta fin de año.
  */
 import { $, EERR, ESCS, M, MESES, Mn, P, accion, almacen, api, app, aviso, cls, esc, fecha, kpi, modulo, nf1, sesion, ESTADOS, ROLES } from './comun.js';
-import { vPreguntasModulo } from './preguntas.js';
+import { fijarChat } from './chat.js';
 
-const VISTAS = [['proforma', 'Proyección y valor'], ['caja', 'Bancos y caja del año'], ['mensual', 'Presupuesto mensual y caja'], ['preguntas', 'Preguntas']];
+const VISTAS = [['proforma', 'Proyección y valor'], ['caja', 'Bancos y caja del año'], ['mensual', 'Presupuesto mensual y caja']];
 export const OBJETIVO = 'Traducir la estrategia operativa de CEIPA en cifras proyectadas para garantizar su solvencia, rentabilidad y sostenibilidad a corto, mediano y largo plazo. Permite anticipar necesidades de liquidez, asignar recursos de manera eficiente y medir el impacto financiero de las decisiones estratégicas antes de ejecutarlas.';
 
 export async function pantallaPlaneacion(anio, versionId) {
-  const mod = modulo('PLANEACION'), vistas = VISTAS.filter(([k]) => k !== 'preguntas' || mod.preguntas);
+  const mod = modulo('PLANEACION'), vistas = VISTAS;
   const v0 = almacen.leer('finantia.plVista'), vista = vistas.some(([k]) => k === v0) ? v0 : 'proforma';
   const esc0 = almacen.leer('finantia.escenario');
   const q = new URLSearchParams(); if (anio) q.set('ejercicio', anio); if (versionId) q.set('version', versionId);
   const d = await api('GET', '/api/planeacion/flujo' + (q.size ? '?' + q : ''));
   const v = d.version;
   const escenario = ESCS.includes(esc0) ? esc0 : (v?.escenario_oficial || 'Moderado');
+  fijarChat({ modulo: 'PLANEACION', anio: d.ejercicio, version: v?.id || null, escenario, pagina: (VISTAS.find(([k]) => k === vista) || VISTAS[0])[1] });
   app.innerHTML = `
-    <div class="cabeza"><div><div class="miga">Planeación financiera</div><h1>${vista === 'preguntas' ? 'Preguntas' + (d.ejercicio ? ' ' + d.ejercicio : '') : vista === 'proforma' ? 'Proyección financiera y creación de valor' + (d.ejercicio ? ' ' + d.ejercicio : '') : vista === 'caja' ? 'Bancos y caja del año' : 'Resultado mensual y flujo de caja' + (d.ejercicio ? ' ' + d.ejercicio : '')}</h1>
+    <div class="cabeza"><div><div class="miga">Planeación financiera</div><h1>${vista === 'proforma' ? 'Proyección financiera y creación de valor' + (d.ejercicio ? ' ' + d.ejercicio : '') : vista === 'caja' ? 'Bancos y caja del año' : 'Resultado mensual y flujo de caja' + (d.ejercicio ? ' ' + d.ejercicio : '')}</h1>
       <p class="nota">Su rol: ${esc(ROLES[mod.rol] || 'Superusuario')}${v && vista !== 'caja' ? ` · Fuente: presupuesto ${d.ejercicio}, V${v.numero} · ${esc(v.nombre)} <span class="estado ${v.estado}">${ESTADOS[v.estado]}</span>${v.escenario_oficial ? ' · escenario oficial: ' + v.escenario_oficial : ''}` : ''}</p></div>
       ${v && vista !== 'caja' ? `<div class="acciones" role="group" aria-label="Escenario">${ESCS.map(e => `<button type="button" class="btn ${e === escenario ? 'primario' : ''}" data-esc="${e}" aria-pressed="${e === escenario}">${e}</button>`).join('')}</div>` : ''}
     </div>
@@ -39,13 +40,6 @@ export async function pantallaPlaneacion(anio, versionId) {
   if (!d.ejercicios.length) { cuerpo.innerHTML = '<div class="tarjeta"><p class="nota">Todavía no hay ejercicios presupuestales.</p></div>'; return; }
   if (!v || !v.resultados[escenario]) { cuerpo.innerHTML = '<div class="tarjeta"><p class="nota">Este ejercicio todavía no tiene una versión del presupuesto calculada.</p></div>'; return; }
   if (vista === 'mensual') return vMensual(cuerpo, v, escenario);
-  if (vista === 'preguntas') return vPreguntasModulo(cuerpo, {
-    titulo: `Preguntas sobre la planeación financiera ${d.ejercicio}`,
-    nota: 'El asistente (Claude) responde con la proyección proforma 2027–2031, el flujo de caja libre, VPN, TIR, payback, escenarios, sensibilidad, los supuestos de planeación, el flujo de caja mensual del presupuesto y la caja real de bancos (saldos por cuenta y destinación, caja libre real y proyectada). No recibe movimientos bancarios ni terceros, ni el pago a CINTANA aparte, ni nómina por persona.',
-    historial: `/api/preguntas/PLANEACION/${d.ejercicio}`, enviar: `/api/preguntas/PLANEACION/${d.ejercicio}`, cuerpo: { escenario },
-    sugerencias: ['¿Qué explica la diferencia de VPN entre escenarios?', '¿Qué variable mueve más el VPN?', '¿En qué año se aprieta la caja y por qué?', '¿Qué pasa con el VPN si la tasa sube a 14%?'],
-    pie: `Escenario de la pregunta: ${escenario} (cámbielo arriba).`
-  });
   const qp = new URLSearchParams({ ejercicio: d.ejercicio, version: v.id, escenario });
   const pf = await api('GET', '/api/planeacion/proforma?' + qp);
   vProforma(cuerpo, pf, { editar: !!mod.editar, recargar: () => pantallaPlaneacion(d.ejercicio, v.id) });

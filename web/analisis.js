@@ -1,13 +1,12 @@
 /*
  * Finantia 2.0 · pestañas de análisis de una versión: ingresos, costo de prestación,
- * sensibilidad y preguntas; y los archivos del ejercicio.
+ * y sensibilidad; y los archivos del ejercicio.
  *
  * Ingresos, costo de prestación y sensibilidad corren en el navegador el mismo motor
  * que usa el servidor (/motor/index.js) con los datos base y los supuestos de la
  * versión, porque necesitan muchos cálculos (tornado, punto de equilibrio, tablas).
  */
 import { $, ESCS, M, Mn, P, accion, anchos, api, cls, esc, fecha, modulo, nf0, nf1 } from './comun.js';
-import { vPreguntasModulo } from './preguntas.js';
 
 let motor = null;
 const datosBase = new Map();
@@ -478,20 +477,6 @@ export async function vSensibilidad(c, v, escenario) {
   f.onsubmit = e => { e.preventDefault(); pintar(Number(f.tgt.value) * 1e6 || 0); };
   f.querySelectorAll('[data-pct]').forEach(b => b.onclick = () => { const x = Math.round(base.tot.NET * Number(b.dataset.pct) / 1e6); f.tgt.value = x; pintar(x * 1e6); });
   pintar(0);
-}
-
-/* =========================================================
-   PREGUNTAS
-   ========================================================= */
-const SUGERENCIAS = ['¿Por qué cambia el EBITDA frente a 2026E?', '¿Qué unidades pierden plata y por qué?', '¿Cuál es el mes más apretado de caja y qué lo explica?', '¿Qué pasa con el resultado en el escenario Pesimista?'];
-
-export function vPreguntas(c, v, escenario) {
-  return vPreguntasModulo(c, {
-    titulo: 'Preguntas sobre esta versión',
-    nota: 'El asistente (Claude) responde con los supuestos y resultados de esta versión: estado de resultados total y por unidad, mensual y caja de los tres escenarios. No recibe nómina por persona ni por cargo; la proyección y el VPN están en Planeación financiera.',
-    historial: `/api/presupuesto/versiones/${v.id}/preguntas`, enviar: `/api/presupuesto/versiones/${v.id}/preguntas`, cuerpo: { escenario },
-    sugerencias: SUGERENCIAS, pie: `Escenario de la pregunta: ${escenario} (cámbielo arriba).`
-  });
 }
 
 /* =========================================================

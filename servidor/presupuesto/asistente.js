@@ -36,6 +36,8 @@ const MODULOS = {
     sistema: `Estás en el módulo Planeación financiera: respondes sobre la proyección proforma 2027–2031, el flujo de caja libre, VPN, TIR, payback, escenarios, sensibilidad, supuestos de planeación, el flujo de caja mensual del presupuesto y la caja real de bancos (saldos mensuales por cuenta y destinación, caja libre real y proyectada a diciembre). El dinero en cuentas con destinación específica no financia la operación. ${FUERA}` }
 };
 
+/** Nombre de la página desde donde se pregunta (texto corto, sin saltos de línea). */
+const limpiarPagina = p => (typeof p === 'string' && p.trim() ? p.replace(/[\r\n«»]/g, ' ').trim().slice(0, 80) : null);
 const mill = v => (v == null || !isFinite(v) ? null : Math.round(v / 1e6));
 const millObj = o => Object.fromEntries(Object.entries(o || {}).filter(([, v]) => typeof v === 'number').map(([k, v]) => [k, mill(v)]));
 
@@ -82,14 +84,14 @@ export function crearAsistente({ cliente = null, modelo = null, env = process.en
   }
 
   /** Llama a Claude con los datos del módulo y guarda la pregunta. `previas` filtra el historial propio. */
-  async function consultar(db, actor, { modulo, anio, versionId = null, escenario = null, q, datos, previas }) {
+  async function consultar(db, actor, { modulo, anio, versionId = null, escenario = null, q, datos, previas, pagina = null }) {
     const etiqueta = `Datos del módulo ${MODULOS[modulo].nombre} (JSON, millones de COP):\n${datos}`;
     const messages = [];
     previas.forEach((p, i) => {
       messages.push({ role: 'user', content: i === 0 ? [{ type: 'text', text: etiqueta, cache_control: { type: 'ephemeral' } }, { type: 'text', text: p.pregunta }] : p.pregunta });
       messages.push({ role: 'assistant', content: p.respuesta });
     });
-    const texto = `${escenario ? `Escenario por defecto: ${escenario}.\n\n` : ''}${q}`;
+    const texto = `${pagina ? `El usuario pregunta desde la página «${pagina}» del módulo.\n` : ''}${escenario ? `Escenario por defecto: ${escenario}.\n\n` : ''}${q}`;
     messages.push({ role: 'user', content: previas.length ? texto : [{ type: 'text', text: etiqueta, cache_control: { type: 'ephemeral' } }, { type: 'text', text: texto }] });
     let r;
     try {
@@ -113,13 +115,13 @@ export function crearAsistente({ cliente = null, modelo = null, env = process.en
   }
 
   /** Presupuesto: preguntas sobre una versión. */
-  async function preguntar(db, actor, versionId, { pregunta, escenario = 'Moderado' }) {
+  async function preguntar(db, actor, versionId, { pregunta, escenario = 'Moderado', pagina = null }) {
     const q = validar(actor, M, pregunta, escenario);
     const v = await obtenerVersion(db, actor, versionId);
     const base = await contextoBase(db, actor, v.datos_base_id);
     const previas = (await db.query("SELECT pregunta, respuesta FROM pregunta WHERE modulo = 'PRESUPUESTO' AND version_id = $1 AND usuario_id = $2 AND respuesta IS NOT NULL ORDER BY id DESC LIMIT $3",
       [versionId, actor.id, HISTORIAL])).rows.reverse();
-    return consultar(db, actor, { modulo: M, anio: v.ejercicio, versionId, escenario, q, datos: JSON.stringify(contextoVersion(v, base)), previas });
+    return consultar(db, actor, { modulo: M, anio: v.ejercicio, versionId, escenario, q, datos: JSON.stringify(contextoVersion(v, base)), previas, pagina: limpiarPagina(pagina) });
   }
 
   async function historial(db, actor, versionId) {
@@ -130,13 +132,13 @@ export function crearAsistente({ cliente = null, modelo = null, env = process.en
   }
 
   /** Ejecución y Planeación: preguntas sobre el año del módulo, con los datos agregados del módulo. */
-  async function preguntarModulo(db, actor, modulo, anio, { pregunta, escenario = null, versionId = null }) {
-    if (modulo === M) { if (!versionId) falla(DATOS_INVALIDOS, 'Falta la versión'); return preguntar(db, actor, versionId, { pregunta, escenario: escenario || 'Moderado' }); }
+  async function preguntarModulo(db, actor, modulo, anio, { pregunta, escenario = null, versionId = null, pagina = null }) {
+    if (modulo === M) { if (!versionId) falla(DATOS_INVALIDOS, 'Falta la versión'); return preguntar(db, actor, versionId, { pregunta, escenario: escenario || 'Moderado', pagina }); }
     const q = validar(actor, modulo, pregunta, escenario);
     const datos = JSON.stringify(await MODULOS[modulo].contexto(db, actor, anio, { escenario, versionId }));
     const previas = (await db.query('SELECT pregunta, respuesta FROM pregunta WHERE modulo = $1 AND anio = $2 AND usuario_id = $3 AND respuesta IS NOT NULL ORDER BY id DESC LIMIT $4',
       [modulo, anio, actor.id, HISTORIAL])).rows.reverse();
-    return consultar(db, actor, { modulo, anio, escenario, q, datos, previas });
+    return consultar(db, actor, { modulo, anio, escenario, q, datos, previas, pagina: limpiarPagina(pagina) });
   }
 
   async function historialModulo(db, actor, modulo, anio) {

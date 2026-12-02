@@ -1,10 +1,11 @@
 /* Finantia 2.0 · pantallas (JavaScript sin dependencias). Rutas con #/… */
 
-import { vIngresos, vCosto, vSensibilidad, vPreguntas, vArchivos, detalleLineas, vSupuestosOperativos } from './analisis.js';
+import { vIngresos, vCosto, vSensibilidad, vArchivos, detalleLineas, vSupuestosOperativos } from './analisis.js';
 import { vNomina, vEvaluacion } from './sensible.js';
 import { pantallaPlaneacion, aBancos } from './planeacion.js';
 import { pantallaEjecucion } from './ejecucion.js';
 import { pantallaAcademica, supuestosAcademicos } from './academica.js';
+import { fijarChat } from './chat.js';
 import { $, ACCIONES, EERR, ESCS, ESTADOS, M, MESES, Mn, P, ROLES, accion, almacen, anchos, api, app, aviso, cls, esc, fecha, ganchos, kpi, modulo, nf0, nf1, sesion } from './comun.js';
 
 async function iniciar() {
@@ -114,6 +115,7 @@ async function enrutar() {
   const partes = location.hash.replace(/^#\/?/, '').split('/').filter(Boolean);
   const [mod, ...resto] = partes;
   pintarMenu(mod);
+  fijarChat(null);
   try {
     if (!mod) {
       if (modulo('PRESUPUESTO')) return (location.hash = '#/presupuesto');
@@ -235,9 +237,9 @@ async function pantallaEjercicios(anio) {
 /* =========================================================
    PRESUPUESTO · una versión
    ========================================================= */
-const PESTANAS = [['resumen', 'Estado de resultados'], ['ingresos', 'Ingresos'], ['unidades', 'Por unidad'], ['costos', 'Costos y gastos'], ['costo', 'Costo de prestación'], ['nomina', 'Nómina por cargo', 'sensible'], ['sensibilidad', 'Sensibilidad'], ['evaluacion', 'Evaluación del equipo', 'sensible', 2027], ['preguntas', 'Preguntas'], ['aprobacion', 'Aprobación']];
+const PESTANAS = [['resumen', 'Estado de resultados'], ['ingresos', 'Ingresos'], ['unidades', 'Por unidad'], ['costos', 'Costos y gastos'], ['costo', 'Costo de prestación'], ['nomina', 'Nómina por cargo', 'sensible'], ['sensibilidad', 'Sensibilidad'], ['evaluacion', 'Evaluación del equipo', 'sensible', 2027], ['aprobacion', 'Aprobación']];
 /* Nómina por cargo y evaluación: solo con el detalle sensible; la evaluación del equipo existe solo para 2027. */
-const pestanasDe = v => PESTANAS.filter(([k, , sens, anio]) => (!sens || modulo('PRESUPUESTO')?.detalleSensible) && (!anio || anio === v.ejercicio) && (k !== 'preguntas' || modulo('PRESUPUESTO')?.preguntas));
+const pestanasDe = v => PESTANAS.filter(([k, , sens, anio]) => (!sens || modulo('PRESUPUESTO')?.detalleSensible) && (!anio || anio === v.ejercicio));
 let cacheVersion = null;
 
 async function pantallaVersion(id, pestana) {
@@ -265,10 +267,11 @@ async function pantallaVersion(id, pestana) {
     <section id="cuerpo"></section>`;
   app.querySelectorAll('[data-esc]').forEach(b => b.onclick = () => { almacen.poner('finantia.escenario', b.dataset.esc); pantallaVersion(id, pestana); });
   app.querySelector('.pestanas [aria-current]')?.scrollIntoView({ inline: 'center', block: 'nearest' });
+  fijarChat({ modulo: 'PRESUPUESTO', version: id, anio: v.ejercicio, escenario, pagina: (pestanas.find(([k]) => k === pestana) || PESTANAS[0])[1] });
   const cuerpo = $('#cuerpo');
   const fn = {
     resumen: vResumen, ingresos: vIngresos, unidades: vUnidades, costos: vCostos, costo: vCosto,
-    sensibilidad: vSensibilidad, supuestos: vSupuestos, preguntas: vPreguntas, aprobacion: vAprobacion, nomina: vNomina, evaluacion: vEvaluacion
+    sensibilidad: vSensibilidad, supuestos: vSupuestos, aprobacion: vAprobacion, nomina: vNomina, evaluacion: vEvaluacion
   }[pestana] || vResumen;
   if (['ingresos', 'costo', 'sensibilidad'].includes(pestana)) cuerpo.innerHTML = '<p class="nota">Calculando…</p>';
   await fn(cuerpo, v, escenario, { recargar: () => { cacheVersion = null; pantallaVersion(id, pestana); } });
