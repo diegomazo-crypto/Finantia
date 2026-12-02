@@ -229,6 +229,11 @@ function validarSupuestos(s) {
       if (!TIPOS_POSGRADO.includes(t)) falla(DATOS_INVALIDOS, `Tipo de posgrado desconocido: ${t}`);
       if (c === 'desercionBloque' ? !tasa(x) : !ent(x, 40)) falla(DATOS_INVALIDOS, `Valor inválido en ${c} ${t}`);
     }
+    if (P.netoBloque != null) {
+      if (typeof P.netoBloque !== 'object' || Array.isArray(P.netoBloque)) falla(DATOS_INVALIDOS, 'Valor neto del bloque inválido');
+      for (const [k, x] of Object.entries(P.netoBloque)) { const [t, u] = k.split('|');
+        if (!TIPOS_POSGRADO.includes(t) || !['Sabaneta', 'Barranquilla'].includes(u) || !(x == null || (Number.isFinite(x) && x >= 0 && x <= 1e9))) falla(DATOS_INVALIDOS, `Valor neto del bloque inválido: ${k}`); }
+    }
     for (const c of ['continuan', 'nuevas']) if (P[c] != null) {
       if (!Array.isArray(P[c]) || P[c].length > 20) falla(DATOS_INVALIDOS, `Cohortes inválidas en ${c}`);
       for (const q of P[c]) {

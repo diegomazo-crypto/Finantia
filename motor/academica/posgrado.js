@@ -44,6 +44,11 @@ export const SUPUESTOS_POSGRADO = {
     { tipo: 'MBA', nombre: 'MBA 2027-1 homologación', inicio: '2027-08-09', metas: 0, nucleos: 8, bloques: [b('Bloque 1', '2027-08-01'), b('Bloque 2', '2027-11-16'), b('Bloque 3', '2028-02-01')] }
   ],
   desercionBloque: { ESPECIALIZACION: 0.05, MBA: 0.03, MAESTRIA: 0.03 },
+  /* valor neto de un bloque en el año objetivo por «TIPO|sede», en lugar del promedio de la historia (el descuento sigue siendo el
+     de la historia). PROVISIONAL: maestrías de Sabaneta a 5,75 M neto 2027 (5,41 M neto 2026 sin prepagos × 1,063), el extremo
+     bajo de la triangulación de la auditoría; el promedio (6,24 M) está inflado por cuatro pagos del programa completo
+     (Diego, 2026-12-02). Se revisa con la facturación de posgrado 2026. */
+  netoBloque: { 'MAESTRIA|Sabaneta': 5750000 },
   enCurso: { ESPECIALIZACION: 3, MBA: 4, MAESTRIA: 4 },
   maxAnio: { ESPECIALIZACION: 9, MBA: 8, MAESTRIA: 8 },
   recuperacion: 0.5,
@@ -71,7 +76,7 @@ function alDia(c) {
 export function supuestosPosgrado(s = {}) {
   const D = SUPUESTOS_POSGRADO;
   if (Array.isArray(s?.continuan)) s = { ...s, continuan: s.continuan.map(alDia) };
-  return { ...D, ...s, desercionBloque: { ...D.desercionBloque, ...s.desercionBloque }, enCurso: { ...D.enCurso, ...s.enCurso }, maxAnio: { ...D.maxAnio, ...s.maxAnio },
+  return { ...D, ...s, desercionBloque: { ...D.desercionBloque, ...s.desercionBloque }, enCurso: { ...D.enCurso, ...s.enCurso }, maxAnio: { ...D.maxAnio, ...s.maxAnio }, netoBloque: { ...D.netoBloque, ...s.netoBloque },
     continuan: s.continuan || D.continuan, nuevas: s.nuevas || D.nuevas };
 }
 
@@ -130,7 +135,9 @@ export function proyectarPosgrado(pos, sup = {}, { price = 0, nombresProg = {} }
     const nuc = f.estudiantes ? f.estNucleo / f.estudiantes : 0;
     f.programa = nombresProg[f.prog] || String(f.prog);
     f.grupos = f.estudiantes >= S.minimo && nuc > 0 ? Math.ceil(nuc) * Math.ceil(f.estudiantes / S.tope) : 0;
-    f.valor = v ? v.bruto * (1 + price) : 0; f.descuento = v && v.bruto ? 1 - v.neto / v.bruto : 0;
+    f.descuento = v && v.bruto ? 1 - v.neto / v.bruto : 0;
+    const nb = Number(S.netoBloque?.[`${f.tipo}|${f.unidad}`]) || 0;
+    f.valor = nb > 0 ? nb / (1 - f.descuento) : v ? v.bruto * (1 + price) : 0; f.valorFijado = nb > 0;
     f.bruto = f.peso * f.valor; delete f.peso; f.descuentos = f.bruto * f.descuento; f.neto = f.bruto - f.descuentos;
     for (const [o, k] of [[porSubnivel, f.sub], [porTipo, f.tipo], [porUnidad, `${f.sub}|${f.unidad}`]]) {
       const a = (o[k] ||= { estudiantes: 0, bloques: 0, estNucleo: 0, grupos: 0, bruto: 0, descuentos: 0, neto: 0 });
