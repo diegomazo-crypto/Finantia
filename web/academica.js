@@ -199,10 +199,12 @@ function vIngreso(c, r) {
     <div class="leyenda"><span><b class="s1"></b>Sabaneta</span><span><b class="s2"></b>Barranquilla</span></div></div>
 
     <div class="tarjeta"><h2>Ingreso por sede, nivel, modalidad y jornada</h2>
-    <p class="nota">Pregrado (matrículas de núcleo) y posgrado (bloques liquidados en el año). Subtotales por sede y por nivel. La gráfica muestra sede · nivel · modalidad.</p>
-    ${(() => { const G = agrupadoIngreso(F, r.posgrado), TT = G.reduce((a, g) => a + g.neto, 0), byK = {};
-      for (const g of G) { const k = `${g.sede} · ${g.nivel} · ${g.modalidad}`; (byK[k] ||= { k, sede: g.sede, neto: 0 }).neto += g.neto; }
-      return barrasH(Object.values(byK).filter(x => x.neto > 0).sort((a, b) => b.neto - a.neto).map(x => ({ etiqueta: x.k, partes: [{ v: x.neto, clase: x.sede === 'Sabaneta' ? 's1' : 's2', tip: `${x.k}: ingreso neto ${M(x.neto)} (${P(x.neto / TT)} del total)` }], texto: `${M(x.neto)} · ${P(x.neto / TT)}` })), { izq: 330, der: 170 })
+    <p class="nota">Pregrado (matrículas de núcleo) y posgrado (bloques liquidados en el año). Ordenado por sede: primero Sabaneta y luego Barranquilla; dentro de cada sede, por nivel (pregrado, especialización, maestrías, MBA) y modalidad. Las gráficas muestran el peso de cada nivel y modalidad dentro de su sede.</p>
+    ${(() => { const G = agrupadoIngreso(F, r.posgrado), TT = G.reduce((a, g) => a + g.neto, 0);
+      return [...new Set(G.map(g => g.sede))].map(sede => { const byK = {};
+        for (const g of G.filter(g => g.sede === sede)) { const k = `${g.nivel} · ${g.modalidad}`; (byK[k] ||= { k, nivel: g.nivel, neto: 0 }).neto += g.neto; }
+        const L = Object.values(byK).filter(x => x.neto > 0), ts = L.reduce((a, x) => a + x.neto, 0);
+        return `<h3>${esc(sede)} · ${M(ts)} (${P(ts / TT)} del total)</h3>` + barrasH(L.map(x => ({ etiqueta: x.k, partes: [{ v: x.neto, clase: sede === 'Sabaneta' ? 's1' : 's2', tip: `${sede} · ${x.k}: ingreso neto ${M(x.neto)} (${P(x.neto / ts)} de la sede)` }], texto: `${M(x.neto)} · ${P(x.neto / ts)} de la sede` })), { izq: 260, der: 200 }); }).join('')
         + tablaAgrupada(G, TT); })()}
     <p class="nota">Pregrado: valor por matrícula = promedio del último año por unidad y jornada (si hay menos de 30 matrículas, el de la unidad) × (1 + ${P(r.price)}); el descuento es el de ese mismo promedio. Posgrado: bloques liquidados en el año × valor del bloque; lo liquidado en diciembre es ingreso del año siguiente. El paso a paso está en «Cómo se calcula».</p>
     <details><summary>Detalle por periodo, unidad y jornada</summary>
@@ -224,7 +226,9 @@ function agrupadoIngreso(F, G) {
   for (const f of F) { const [m, j] = MOD_JOR[f.jornada] || [f.jornada, '—']; add(f.unidad, 'Pregrado', m, j, f.matriculados, f.bruto, f.descuentos, f.neto); }
   for (const f of G?.filas || []) add(f.unidad, TIPO_N[f.tipo] || f.tipo, f.modalidad ? f.modalidad.charAt(0) + f.modalidad.slice(1).toLowerCase() : '—', '—', f.bloques || 0, f.bruto, f.descuentos, f.neto);
   const ordS = s => (s === 'Sabaneta' ? 0 : s === 'Barranquilla' ? 1 : 2);
-  return Object.values(o).filter(x => Math.abs(x.neto) >= 0.5 || x.cant >= 0.5).sort((a, b) => ordS(a.sede) - ordS(b.sede) || a.sede.localeCompare(b.sede) || NIVELES.indexOf(a.nivel) - NIVELES.indexOf(b.nivel) || b.neto - a.neto);
+  const ordM = m => { const i = ['Presencial', 'Presencial e híbrida', 'Híbrida', 'Virtual'].indexOf(m); return i < 0 ? 9 : i; };
+  const ordJ = j => { const i = ['Diurna', 'Nocturna', 'Virtual', '—'].indexOf(j); return i < 0 ? 9 : i; };
+  return Object.values(o).filter(x => Math.abs(x.neto) >= 0.5 || x.cant >= 0.5).sort((a, b) => ordS(a.sede) - ordS(b.sede) || a.sede.localeCompare(b.sede) || NIVELES.indexOf(a.nivel) - NIVELES.indexOf(b.nivel) || ordM(a.modalidad) - ordM(b.modalidad) || ordJ(a.jornada) - ordJ(b.jornada));
 }
 function tablaAgrupada(G, TT) {
   const sum = L => L.reduce((a, x) => ({ cant: a.cant + x.cant, bruto: a.bruto + x.bruto, descuentos: a.descuentos + x.descuentos, neto: a.neto + x.neto }), { cant: 0, bruto: 0, descuentos: 0, neto: 0 });
@@ -246,31 +250,46 @@ function tarjetaIntakes(r) {
   const I = r.ingreso.porIntake; if (!I) return '';
   const A = r.anioObjetivo;
   return `<div class="tarjeta"><h2>Ingreso de los nuevos ${A} según el intake de ingreso</h2>
-    <p class="nota">Quien entra en el intake 1 paga en ${A} los cinco periodos; el del intake 2, cuatro; … el del intake 5, uno. «Periodos pagados por estudiante» es el promedio real: descuenta a quienes desertan o se van a reserva en el camino. El resto del ingreso de pregrado del año es de los antiguos.</p>
+    <p class="nota">Los periodos son enteros: quien entra en el intake 1 paga en ${A} los cinco periodos; el del intake 2, cuatro; … el del intake 5, uno. Matrículas pagadas = estudiantes que siguen matriculados en cada uno de esos periodos (quien deserta o se va a reserva deja de pagar desde el periodo siguiente). El resto del ingreso de pregrado del año es de los antiguos.</p>
     ${UNIDADES.filter(u => I[u]).map(u => { const X = I[u], tn = X.intakes.reduce((a, o) => a + o.neto, 0), tot = tn + X.antiguos.neto;
-      return tabla([`Intake · ${u}`, 'Entran', 'Periodos en el año', 'Periodos pagados por estudiante', 'Matrículas pagadas', 'Ingreso neto', '% de la sede'],
-        X.intakes.map(o => fila([`Intake ${o.intake}`, n0(o.entran), String(o.periodosPagados), nf1.format(o.periodosPorEstudiante), n0(o.matriculas), M(o.neto), P(o.neto / tot)]))
-          .concat([fila(['Nuevos del año', n0(X.intakes.reduce((a, o) => a + o.entran, 0)), '', '', n0(X.intakes.reduce((a, o) => a + o.matriculas, 0)), M(tn), P(tn / tot)], 'sub'),
-            fila(['Antiguos', '', '', '', n0(X.antiguos.matriculas), M(X.antiguos.neto), P(X.antiguos.neto / tot)])]),
-        fila([`Total ${u}`, '', '', '', n0(X.intakes.reduce((a, o) => a + o.matriculas, 0) + X.antiguos.matriculas), M(tot), '100%'], 'total')); }).join('')}
+      return tabla([`Intake · ${u}`, 'Entran', 'Periodos que paga en el año', 'Matrículas pagadas', 'Ingreso neto', '% de la sede'],
+        X.intakes.map(o => fila([`Intake ${o.intake}`, n0(o.entran), o.intake === 5 ? "1 (periodo 5)" : `${o.periodosPagados} (periodos ${o.intake} a 5)`, n0(o.matriculas), M(o.neto), P(o.neto / tot)]))
+          .concat([fila(['Nuevos del año', n0(X.intakes.reduce((a, o) => a + o.entran, 0)), '', n0(X.intakes.reduce((a, o) => a + o.matriculas, 0)), M(tn), P(tn / tot)], 'sub'),
+            fila(['Antiguos', '', '', n0(X.antiguos.matriculas), M(X.antiguos.neto), P(X.antiguos.neto / tot)])]),
+        fila([`Total ${u}`, '', '', n0(X.intakes.reduce((a, o) => a + o.matriculas, 0) + X.antiguos.matriculas), M(tot), '100%'], 'total')); }).join('')}
     <p class="nota">Matrículas pagadas = estudiante-periodo de pregrado. Sale de la simulación: cada nuevo se sigue periodo a periodo desde su intake.</p></div>`;
 }
 
-const SUB_N = { ESPECIALIZACION: 'Especializaciones', MAESTRIA: 'Maestrías y MBA' };
 const TIPO_N = { ESPECIALIZACION: 'Especialización', MBA: 'MBA', MAESTRIA: 'Maestrías' }, TIPOS = ['ESPECIALIZACION', 'MBA', 'MAESTRIA'];
 function tarjetaPosgrado(r) {
   const G = r.posgrado; if (!G || !G.filas.length) return '<div class="tarjeta"><h2>Especializaciones, MBA y maestrías</h2><p class="nota">La base cargada no trae estudiantes de posgrado. Vuelva a cargar la historia completa (con NIVEL y SUBNIVEL) para calcularlos.</p></div>';
-  const A = r.anioObjetivo, U = G.porUnidad, T = G.porTipo;
-  const c = {}; for (const f of G.filas) { const o = (c[`${f.tipo}|${f.cohorte}`] ||= { tipo: f.tipo, cohorte: f.cohorte, estudiantes: 0, bloques: 0, estNucleo: 0, grupos: 0, bruto: 0, descuentos: 0, neto: 0 }); for (const k of ['estudiantes', 'bloques', 'estNucleo', 'grupos', 'bruto', 'descuentos', 'neto']) o[k] += f[k]; }
+  const A = r.anioObjetivo, T = G.porTipo, K = ['estudiantes', 'bloques', 'estNucleo', 'grupos', 'bruto', 'descuentos', 'neto'];
+  const sum = L => L.reduce((a, f) => { for (const k of K) a[k] += f[k] || 0; return a; }, Object.fromEntries(K.map(k => [k, 0])));
+  const ordS = s => (s === 'Sabaneta' ? 0 : s === 'Barranquilla' ? 1 : 2);
+  const F = G.filas.filter(f => f.estudiantes >= 0.5 || Math.abs(f.neto) >= 0.5), TT = sum(F).neto;
+  const sedes = [...new Set(F.map(f => f.unidad))].sort((a, b) => ordS(a) - ordS(b) || a.localeCompare(b));
+  const celdas = x => [n0(x.estudiantes), n0(x.bloques), n0(x.grupos), M(x.bruto), x.bruto ? P(x.descuentos / x.bruto) : '—', M(x.neto), TT ? P(x.neto / TT) : '—'];
+  const filas = [], barras = [];
+  for (const sede of sedes) {
+    const S1 = F.filter(f => f.unidad === sede), s1 = sum(S1);
+    filas.push(fila([`<b>${esc(sede)}</b>`, '', ...celdas(s1)], 'total'));
+    for (const tipo of TIPOS.filter(t => S1.some(f => f.tipo === t))) {
+      const N1 = S1.filter(f => f.tipo === tipo), n1 = sum(N1);
+      filas.push(fila([`&nbsp;&nbsp;${TIPO_N[tipo]}`, '', ...celdas(n1)], 'sub'));
+      barras.push({ etiqueta: `${sede} · ${TIPO_N[tipo]}`, texto: M(n1.neto), partes: [{ v: n1.neto, clase: 'neto', tip: `${sede} · ${TIPO_N[tipo]} · neto ${M(n1.neto)} (bruto ${M(n1.bruto)})` }, { v: n1.descuentos, clase: 'desc', tip: `${sede} · ${TIPO_N[tipo]} · descuentos ${M(n1.descuentos)} (${n1.bruto ? P(n1.descuentos / n1.bruto) : '—'})` }] });
+      const P1 = {}; for (const f of N1) (P1[`${f.programa}|${f.modalidad}`] ||= []).push(f);
+      for (const L of Object.values(P1).sort((x, y) => sum(y).neto - sum(x).neto)) filas.push(fila([`&nbsp;&nbsp;&nbsp;&nbsp;${esc(L[0].programa)}`, esc(L[0].modalidad || '—'), ...celdas(sum(L))]));
+    }
+  }
   return `<div class="tarjeta"><h2>Especializaciones, MBA y maestrías ${A}</h2>
     <div class="kpis">${TIPOS.filter(k => T[k]).map(k => `<div class="kpi"><small>Ingreso neto ${TIPO_N[k]}</small><b>${M(T[k].neto)}</b><small>${n0(T[k].bloques)} bloques liquidados · bruto ${M(T[k].bruto)} · ${n0(T[k].grupos)} grupos</small></div>`).join('')}</div>
-    ${barrasH(Object.entries(U).sort(([a], [b]) => a.localeCompare(b)).map(([k, o]) => { const [sub, u] = k.split('|'); return { etiqueta: `${SUB_N[sub]} · ${u}`, texto: M(o.neto), partes: [{ v: o.neto, clase: 'neto', tip: `${SUB_N[sub]} · ${u} · neto ${M(o.neto)} (bruto ${M(o.bruto)})` }, { v: o.descuentos, clase: 'desc', tip: `${SUB_N[sub]} · ${u} · descuentos ${M(o.descuentos)} (${P(o.descuentos / o.bruto)})` }] }; }), { izq: 250 })}
+    ${barrasH(barras, { izq: 250 })}
     <div class="leyenda"><span><b class="neto"></b>Ingreso neto</span><span><b class="desc"></b>Descuentos</span></div>
-    ${tabla(['Cohorte', 'Estudiantes', 'Bloques liquidados en el año', 'Núcleos dictados', 'Grupos', 'Ingreso bruto', 'Descuento', 'Ingreso neto'],
-      Object.values(c).filter(o => o.estudiantes >= 0.5).map(o => fila([`${TIPO_N[o.tipo]} · ${esc(o.cohorte)}`, n0(o.estudiantes), n0(o.bloques), n0(o.estNucleo), n0(o.grupos), M(o.bruto), o.bruto ? P(o.descuentos / o.bruto) : '—', M(o.neto)])))}
-    <p class="nota">Cómo se calcula, con el calendario académico ${A} (Resolución 016 de 2026): posgrado se liquida por bloques (especialización: gerencial y específico; MBA y maestrías: bloques 1 a 4). Ingreso = estudiantes de cada cohorte × bloques que se liquidan en ${A} × valor promedio de un bloque en ${esc(G.anioBase || '')} por tipo y unidad × (1 + ${P(r.price)}); entre bloques se pierde la deserción por bloque. Una cohorte que continúa con 0 bloques sigue en clase (cuenta en grupos) pero ya pagó. Los grupos cuentan los núcleos que se dictan en el año.</p>
-    <details><summary>Detalle por programa</summary>
-    ${tabla(['Programa', 'Unidad · modalidad', 'Cohorte', 'Estudiantes', 'Bloques', 'Núcleos', 'Grupos', 'Ingreso neto'], G.filas.filter(f => f.estudiantes >= 0.5).map(f => fila([esc(f.programa), `${f.unidad} · ${f.modalidad}`, esc(f.cohorte), n0(f.estudiantes), n0(f.bloques), n0(f.estNucleo), n0(f.grupos), M(f.neto)])))}
+    <p class="nota">Agrupado por sede, luego por nivel y luego por programa (todas las cohortes del programa sumadas).</p>
+    ${tabla(['Sede · nivel · programa', 'Modalidad', 'Estudiantes', 'Bloques liquidados en el año', 'Grupos', 'Ingreso bruto', 'Descuento', 'Ingreso neto', '% del posgrado'], filas, fila(['Total posgrado', '', ...celdas(sum(F))], 'total'))}
+    <p class="nota">Cómo se calcula, con el calendario académico ${A} (Resolución 016 de 2026): posgrado se liquida por bloques (especialización: gerencial y específico; MBA y maestrías: bloques 1 a 4). Ingreso = estudiantes de cada cohorte × bloques que se liquidan en ${A} × valor promedio de un bloque en ${esc(G.anioBase || '')} por tipo y unidad × (1 + ${P(r.price)}); entre bloques se pierde la deserción por bloque. Lo liquidado en diciembre es ingreso del año siguiente. Una cohorte que continúa con 0 bloques sigue en clase (cuenta en grupos) pero ya pagó. Los grupos cuentan los núcleos que se dictan en el año.</p>
+    <details><summary>Detalle por sede, programa y cohorte</summary>
+    ${tabla(['Sede · programa', 'Modalidad', 'Cohorte', 'Estudiantes', 'Bloques', 'Núcleos', 'Grupos', 'Ingreso neto'], [...F].sort((a, b) => ordS(a.unidad) - ordS(b.unidad) || TIPOS.indexOf(a.tipo) - TIPOS.indexOf(b.tipo) || String(a.programa).localeCompare(String(b.programa)) || String(a.cohorte).localeCompare(String(b.cohorte))).map(f => fila([`${esc(f.unidad)} · ${esc(f.programa)}`, esc(f.modalidad || '—'), esc(f.cohorte), n0(f.estudiantes), n0(f.bloques), n0(f.estNucleo), n0(f.grupos), M(f.neto)])))}
     </details></div>`;
 }
 
