@@ -188,7 +188,7 @@ async function pantallaEjercicios(anio) {
 /* =========================================================
    PRESUPUESTO · una versión
    ========================================================= */
-const PESTANAS = [['resumen', 'Estado de resultados'], ['ingresos', 'Ingresos'], ['unidades', 'Por unidad'], ['costo', 'Costo de prestación'], ['nomina', 'Nómina por cargo', 'sensible'], ['sensibilidad', 'Sensibilidad'], ['evaluacion', 'Evaluación del equipo', 'sensible', 2027], ['supuestos', 'Supuestos'], ['preguntas', 'Preguntas'], ['aprobacion', 'Aprobación']];
+const PESTANAS = [['resumen', 'Estado de resultados'], ['ingresos', 'Ingresos'], ['unidades', 'Por unidad'], ['costos', 'Costos y gastos'], ['costo', 'Costo de prestación'], ['nomina', 'Nómina por cargo', 'sensible'], ['sensibilidad', 'Sensibilidad'], ['evaluacion', 'Evaluación del equipo', 'sensible', 2027], ['supuestos', 'Supuestos'], ['preguntas', 'Preguntas'], ['aprobacion', 'Aprobación']];
 /* Nómina por cargo y evaluación: solo con el detalle sensible; la evaluación del equipo existe solo para 2027. */
 const pestanasDe = v => PESTANAS.filter(([k, , sens, anio]) => (!sens || modulo('PRESUPUESTO')?.detalleSensible) && (!anio || anio === v.ejercicio) && (k !== 'preguntas' || modulo('PRESUPUESTO')?.preguntas));
 let cacheVersion = null;
@@ -206,7 +206,7 @@ async function pantallaVersion(id, pestana) {
       <div class="miga"><a href="#/presupuesto/${v.ejercicio}">Presupuesto ${v.ejercicio}</a></div>
       <h1>V${v.numero} · ${esc(v.nombre)}</h1>
       <p class="nota"><span class="estado ${v.estado}">${ESTADOS[v.estado]}</span> Ronda ${v.ronda} · calculada ${fecha(r?.calculadoEn)}${v.escenario_oficial ? ' · escenario oficial: ' + v.escenario_oficial : ''}</p></div>
-      ${['resumen', 'supuestos'].includes(pestana) ? '' : `<div class="acciones" role="group" aria-label="Escenario">${ESCS.map(e => `<button type="button" class="btn ${e === escenario ? 'primario' : ''}" data-esc="${e}" aria-pressed="${e === escenario}">${e}</button>`).join('')}</div>`}
+      ${['resumen', 'supuestos', 'costos'].includes(pestana) ? '' : `<div class="acciones" role="group" aria-label="Escenario">${ESCS.map(e => `<button type="button" class="btn ${e === escenario ? 'primario' : ''}" data-esc="${e}" aria-pressed="${e === escenario}">${e}</button>`).join('')}</div>`}
     </div>
     <div class="kpis">
       ${kpi('Ingreso neto', r.tot.NET)} ${kpi('EBITDA', r.tot.EBITDA, P(r.tot.EBITDA / r.tot.NET) + ' del neto')}
@@ -219,7 +219,7 @@ async function pantallaVersion(id, pestana) {
   app.querySelector('.pestanas [aria-current]')?.scrollIntoView({ inline: 'center', block: 'nearest' });
   const cuerpo = $('#cuerpo');
   const fn = {
-    resumen: vResumen, ingresos: vIngresos, unidades: vUnidades, costo: vCosto,
+    resumen: vResumen, ingresos: vIngresos, unidades: vUnidades, costos: vCostos, costo: vCosto,
     sensibilidad: vSensibilidad, supuestos: vSupuestos, preguntas: vPreguntas, aprobacion: vAprobacion, nomina: vNomina, evaluacion: vEvaluacion
   }[pestana] || vResumen;
   if (['ingresos', 'costo', 'sensibilidad'].includes(pestana)) cuerpo.innerHTML = '<p class="nota">Calculando…</p>';
@@ -413,6 +413,65 @@ async function vUnidades(c, v, escenario) {
     guardarSel(xs.length === UA.length ? [] : xs);
   });
   $('#uni-todas').onclick = () => guardarSel([]);
+}
+
+/* ---------- Costos y gastos: todos los rubros de costo y gasto, con selector por unidad y por rubro ----------
+   Rubro → línea del presupuesto → centro de costos → cuenta (reparto del auxiliar 2026, solo con detalle sensible).
+   Por defecto deja fuera la nómina (está en su propia pestaña); se puede incluir. 2026E y los tres escenarios. */
+const RUBROS_COSTO = EERR.filter(([k, , tipo]) => tipo === 'det' && !['DS', 'OTROS_INGRESOS'].includes(k));
+async function vCostos(c, v) {
+  const D = await detalleSeguro(v), n = v.base.names;
+  if (!D) { c.innerHTML = '<div class="tarjeta"><h2>Costos y gastos</h2><p class="nota">El detalle por línea no está disponible en este momento.</p></div>'; return; }
+  const aux = !!D.DD, G = [D.g26, ...ESCS.map(e => D.esc[e])];
+  const u0 = Number(almacen.leer('finantia.costosUnidad') ?? -1), ui = Number.isInteger(u0) && u0 >= 0 && u0 < n.length ? u0 : -1;
+  const r0 = almacen.leer('finantia.costosRubro'), rk = RUBROS_COSTO.some(([k]) => k === r0) ? r0 : '';
+  const conNom = almacen.leer('finantia.costosNomina') === '1';
+  const esNomina = li => D.L[li][1] === 'N' || D.L[li][1] === 'C';
+  const lin = (g, li, u = ui) => (u < 0 ? g.tot : g.units[u]).ln[li] || 0;
+  const aux1 = (g, li, [uu, , , sh]) => uu < 0 ? lin(g, li) * sh : ui >= 0 && ui !== uu ? 0 : (g.units[uu].ln[li] || 0) * sh;
+  const rubros = RUBROS_COSTO.filter(([k]) => !rk || k === rk);
+  const lineasR = k => lineasDe(D, k).filter(li => conNom || !esNomina(li));
+  const todas = rubros.flatMap(([k]) => lineasR(k));
+  const suma = (ls, u = ui) => G.map(g => ls.reduce((a, li) => a + lin(g, li, u), 0));
+  const T = suma(todas);
+  const celdas = xs => xs.map((x, j) => `<td class="${cls(x)}">${Mn(x)}</td><td class="pct">${T[j] ? P(x / T[j]) : '—'}</td>`).join('') + `<td>${P(xs[0] ? xs[2] / xs[0] - 1 : null)}</td>`;
+  const porMod = (a, z) => Math.abs(z.xs[2]) - Math.abs(a.xs[2]);
+  const nombre = ([cod, nom]) => `${esc(nom)} <i>${esc(cod)}</i>`;
+  const fila = (nivel, de, t, xs, id, hijos) => `<tr class="hijo n${nivel}" data-de="${de}" hidden><td>${id && hijos ? botonAbrir(id, t) : t}</td>${celdas(xs)}</tr>${id && hijos ? hijos : ''}`;
+  const cuentas = (li, id, ens, d) => ens.map(en => ({ en, xs: G.map(g => aux1(g, li, en)) })).filter(x => hayValor(x.xs, 5e4)).sort(porMod)
+    .map(({ en, xs }) => `<tr class="hijo n${d + 2}" data-de="${id}" hidden><td>${nombre(D.CTN[en[2]])}</td>${celdas(xs)}</tr>`).join('');
+  const centros = (li, id, d) => { const por = new Map(); (D.DD[li] || []).forEach(en => { if (!por.has(en[1])) por.set(en[1], []); por.get(en[1]).push(en); });
+    return [...por].map(([cc, ens]) => ({ cc, ens, xs: G.map(g => ens.reduce((s, en) => s + aux1(g, li, en), 0)) })).filter(x => hayValor(x.xs)).sort(porMod)
+      .map(({ cc, ens, xs }) => { const idc = `${id}-c${cc}`; return fila(d + 1, id, nombre(D.CCN[cc]), xs, idc, cuentas(li, idc, ens, d)); }).join(''); };
+  const lineas = (de, ls, d) => ls.map(li => ({ li, xs: G.map(g => lin(g, li)) })).filter(x => hayValor(x.xs)).sort(porMod)
+    .map(({ li, xs }) => { const id = `${de}-l${li}`; return fila(d, de, esc(D.LN[li]) + (esTraslado(D, li) ? ' <i>traslado entre unidades</i>' : '') + (esNomina(li) ? ' <i>nómina</i>' : ''), xs, id, aux ? centros(li, id, d) : ''); }).join('');
+  const cuerpoT = rubros.map(([k, t]) => { const ls = lineasR(k), xs = suma(ls); if (!hayValor(xs)) return ''; const h = lineas(k, ls, 1);
+    return `<tr class="det"><td>${h ? botonAbrir(k, t) : t}</td>${celdas(xs)}</tr>${h}`; }).join('');
+  const titulo = `${rk ? RUBROS_COSTO.find(([k]) => k === rk)[1] : 'Todos los rubros'} · ${ui < 0 ? 'Total CEIPA' : esc(n[ui])}`;
+  /* Por unidad (con el filtro de rubro): solo cuando se ve el total */
+  const porUnidad = ui >= 0 ? '' : `<div class="tarjeta"><h3>Por unidad · ${rk ? RUBROS_COSTO.find(([k]) => k === rk)[1] : 'todos los rubros'}</h3>
+    <div class="tabla-cont"><table><thead><tr><th>Unidad</th><th>2026E</th><th class="pct">%</th>${ESCS.map(e => `<th>${e}</th><th class="pct">%</th>`).join('')}<th>Var. Mod.</th></tr></thead><tbody>
+    ${n.map((t, i) => ({ t, xs: suma(todas, i) })).filter(x => hayValor(x.xs)).sort(porMod).map(x => `<tr><td>${esc(x.t)}</td>${celdas(x.xs)}</tr>`).join('')}
+    <tr class="total"><td>Total</td>${celdas(T)}</tr></tbody></table></div>
+    <p class="nota">El % es la participación de la unidad en el total de la columna. Toque una unidad en «Ver» para abrir sus líneas.</p></div>`;
+  c.innerHTML = `${!D.cuadra ? '<p class="nota neg">El detalle se calculó de nuevo en el navegador y no coincide del todo con lo guardado (el motor cambió). Edite y guarde un supuesto para recalcular la versión.</p>' : ''}
+    <div class="tarjeta"><h2>Costos y gastos ${v.ejercicio} · ${titulo}</h2>
+    <p class="nota">Millones de pesos: 2026E y los tres escenarios. El % es cada renglón sobre el total de costos y gastos de la selección en esa columna; la variación es la del Moderado frente a 2026E. ${conNom ? 'Incluye la nómina y la cátedra (marcadas «nómina»).' : 'Sin nómina ni cátedra: están en «Nómina por cargo» y en el estado de resultados.'} Toque un rubro (▸) para ver sus líneas${aux ? ', luego el centro de costos y la cuenta (reparto según el auxiliar contable 2026)' : ''}.</p>
+    <div class="fila-drill">
+      <label>Ver <select id="cg-unidad">${['Total CEIPA', ...n].map((t, i) => `<option value="${i - 1}" ${i - 1 === ui ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select></label>
+      <label>Rubro <select id="cg-rubro"><option value="">Todos los rubros</option>${RUBROS_COSTO.map(([k, t]) => `<option value="${k}" ${k === rk ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
+      <label class="chip"><input type="checkbox" id="cg-nomina" ${conNom ? 'checked' : ''}> Incluir nómina</label>
+      <button type="button" class="btn" id="cg-cerrar">Cerrar todo</button>
+    </div>
+    <div class="tabla-cont"><table id="t-costos"><thead><tr><th>Rubro · línea</th><th>2026E</th><th class="pct">%</th>${ESCS.map(e => `<th>${e}</th><th class="pct">%</th>`).join('')}<th>Var. Mod.</th></tr></thead><tbody>
+    ${cuerpoT || '<tr><td colspan="10" class="nota">No hay costos ni gastos en esta selección.</td></tr>'}
+    <tr class="total"><td>Total costos y gastos</td>${celdas(T)}</tr>
+    </tbody></table></div></div>
+    ${porUnidad}`;
+  $('#cg-cerrar').onclick = arbol($('#t-costos'));
+  $('#cg-unidad').onchange = e => { almacen.poner('finantia.costosUnidad', e.target.value); vCostos(c, v); };
+  $('#cg-rubro').onchange = e => { almacen.poner('finantia.costosRubro', e.target.value); vCostos(c, v); };
+  $('#cg-nomina').onchange = e => { almacen.poner('finantia.costosNomina', e.target.checked ? '1' : '0'); vCostos(c, v); };
 }
 
 /* ---------- supuestos ---------- */
