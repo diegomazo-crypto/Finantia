@@ -371,6 +371,17 @@ describe('Metas comerciales e ingreso por intake', () => {
     const tot = Object.values(r.ingreso.porIntake).reduce((a, u) => a + u.antiguos.neto + u.intakes.reduce((b, o) => b + o.neto, 0), 0);
     assert.ok(Math.abs(tot - Object.values(r.ingreso.porUnidad).reduce((a, u) => a + u.neto, 0)) < 1, 'nuevos + antiguos = ingreso de pregrado');
   });
+  test('un dueño: la tabla del presupuesto fija las metas por intake de Sabaneta y Barranquilla', async () => {
+    const { validarSupuestos, metasDesdeTabla } = await import('../servidor/presupuesto/servicio.js');
+    const c = { metasPrograma: { Sabaneta: [{ programa: 'A', metas: [10, 1, 0, 2, 3] }, { programa: 'B', metas: [5, 0, 0, 0, 1] }], Barranquilla: [{ programa: 'A', metas: [4, 1, 1, 1, 1] }] } };
+    validarSupuestos(c);
+    assert.deepEqual(metasDesdeTabla(c).metas, { 0: [15, 1, 0, 2, 4], 6: [4, 1, 1, 1, 1] });
+    assert.throws(() => validarSupuestos({ metasPrograma: { Medellin: [] } }), /sede desconocida/);
+    assert.throws(() => validarSupuestos({ metasPrograma: { Sabaneta: [{ programa: 'A', metas: [1] }] } }), /metasPrograma/);
+    const nuevas = SUPUESTOS_POSGRADO.nuevas, r = AC.metasPosgradoDe(nuevas, { ESPECIALIZACION: [100, 50], MAESTRIAS: 30 });
+    assert.deepEqual(r.filter(q => q.tipo === 'ESPECIALIZACION').map(q => q.metas), [100, 50]);
+    assert.equal(r.filter(q => q.tipo !== 'ESPECIALIZACION').reduce((a, q) => a + q.metas, 0), 30);
+  });
   test('el servicio acepta la tabla nueva y rechaza filas mal formadas', async () => {
     const db = desdePGlite(new PGlite()); await migrar(db);
     const su = await cargarActor(db, await A.inicializarSuperusuario(db, { correo: 'su@ceipa.edu.co', nombre: 'Super' }, ['ceipa.edu.co']));

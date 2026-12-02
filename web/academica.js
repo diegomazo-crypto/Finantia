@@ -302,14 +302,16 @@ function vSupuestos(c, d, mod) {
         <p class="nota">Los archivos se leen en el servidor y no se guardan: solo queda la base sin documentos ni nombres (programa, estado, núcleos pendientes y jornada de cada estudiante), las tasas medidas y el valor promedio de matrícula.</p>` : ''}
     </div>
     <div class="tarjeta"><h2>Metas comerciales de estudiantes nuevos</h2>
-      <p class="nota">Una sola tabla por sede: nuevos por programa en cada intake (periodos 1 a 5). El total de cada intake es la suma de la columna. 0 = el programa no abre en ese intake. Dentro de cada programa, la jornada sale de la mezcla de los nuevos del año en curso.</p>
-      ${['Sabaneta', 'Barranquilla'].map(u => { const Lm = d.metasComerciales?.[u] || []; const tot = [0, 1, 2, 3, 4].map(k => Lm.reduce((a, q) => a + (+q.metas[k] || 0), 0));
-        return tabla([`Programa · ${u}`, 'Intake 1', 'Intake 2', 'Intake 3', 'Intake 4', 'Intake 5', 'Año'], Lm.map((q, i) => fila([q.programa ? esc(q.programa) : 'Todos los programas', ...q.metas.map((v, k) => inp(`mt-${u}-${i}-${k}`, Math.round(v * 10) / 10, '1')), `<b id="mt-${u}-${i}-t">${n0(q.metas.reduce((a, b) => a + b, 0))}</b>`])),
-          fila([`Total ${u}`, ...tot.map((v, k) => `<b id="mt-${u}-t${k}">${n0(v)}</b>`), `<b id="mt-${u}-tt">${n0(tot.reduce((a, b) => a + b, 0))}</b>`], 'total')); }).join('')}
+      <p class="nota">Una sola tabla por sede: nuevos por programa en cada intake (periodos 1 a 5); el total de cada intake es la suma de la columna y 0 = el programa no abre en ese intake. ${d.delPresupuesto?.version ? `Es la misma tabla del presupuesto (versión V${d.delPresupuesto.version.numero}): se edita en Presupuesto › Supuestos › Metas de estudiantes nuevos.` : 'Todavía no hay versión del presupuesto del año: son las de por defecto. Se editan en Presupuesto › Supuestos.'} Dentro de cada programa, la jornada sale de la mezcla de los nuevos del año en curso.</p>
+      ${['Sabaneta', 'Barranquilla'].map(u => { const Lm = d.delPresupuesto?.metasPrograma?.[u] || d.metasComerciales?.[u] || []; const tot = [0, 1, 2, 3, 4].map(k => Lm.reduce((a, q) => a + (+q.metas[k] || 0), 0));
+        return tabla([`Programa · ${u}`, 'Intake 1', 'Intake 2', 'Intake 3', 'Intake 4', 'Intake 5', 'Año'], Lm.map(q => fila([q.programa ? esc(q.programa) : 'Todos los programas', ...q.metas.map(v => n0(v)), `<b>${n0(q.metas.reduce((a, b) => a + b, 0))}</b>`])),
+          fila([`Total ${u}`, ...tot.map(v => n0(v)), n0(tot.reduce((a, b) => a + b, 0))], 'total')); }).join('')}
       <h3>Posgrado: meta de nuevos por cohorte</h3>
-      ${(() => { const D = d.porDefecto.supuestos.posgrado, G = { ...D, ...(S.posgrado || {}) }, Nw = G.nuevas || D.nuevas;
-        return tabla(['Cohorte nueva', 'Meta de nuevos'], Nw.map((q, i) => fila([esc(q.nombre || `${TIPO_N[q.tipo]} ${q.ingreso || ''}`), inp(`pn-${i}-m`, q.metas, '1')]))); })()}
-      <p class="nota">Por defecto: Sabaneta, Así Vamos 2027 en el intake 1 y el escenario Moderado del presupuesto en los intakes 2 a 5; Barranquilla, las metas por programa que envió la Rectoría. Especializaciones 465 en dos cohortes; maestrías y MBA 57 (por confirmar).</p>
+      ${(() => { const D = d.porDefecto.supuestos.posgrado, G = { ...D, ...(S.posgrado || {}) }, Nw = G.nuevas || D.nuevas, MP = d.delPresupuesto?.metasPosgrado;
+        let ie = 0; const totM = Nw.filter(q => q.tipo !== 'ESPECIALIZACION').reduce((a, q) => a + (q.metas || 0), 0), nM = Nw.filter(q => q.tipo !== 'ESPECIALIZACION').length;
+        const meta = q => (!MP ? q.metas : q.tipo === 'ESPECIALIZACION' ? MP.ESPECIALIZACION[ie++] ?? 0 : Math.round(totM ? MP.MAESTRIAS * (q.metas || 0) / totM : MP.MAESTRIAS / nM));
+        return tabla(['Cohorte nueva', 'Meta de nuevos'], Nw.map(q => fila([esc(q.nombre || `${TIPO_N[q.tipo]} ${q.ingreso || ''}`), n0(meta(q))]))); })()}
+      <p class="nota">Posgrado: especializaciones por intake y maestrías en total salen de las metas del presupuesto; el total de maestrías se reparte entre maestrías en educación y MBA en la proporción de las cohortes.</p>
     </div>
     <div class="tarjeta"><h2>Calendario académico</h2>
       <h3>Pregrado</h3>
@@ -368,7 +370,7 @@ function vSupuestos(c, d, mod) {
       ${tabla(['Unidad', 'Bruto por matrícula en el historial', 'Bruto facturado por matrícula (opcional)', 'Ajuste'], ['Sabaneta', 'Barranquilla'].map(u => { const h = d.base?.precios?.valores?.[u]?.bruto, f = S.valorFacturado?.[u]; return fila([u, h ? pesos(h) : '—', inp(`vf-${u}`, f ?? '', '1000'), h && f ? P(f / h - 1) : 'sin ajuste']); }))}
       <p class="nota">Si se escribe el bruto facturado por matrícula (estudiante-periodo) del año base, todos los valores de esa unidad se ajustan en esa proporción; el % de descuento no cambia. Vacío: se usa el historial.</p>
     </div>
-    ${edita ? '<div class="tarjeta"><div class="formfila"><button type="button" class="btn primario" id="ac-guardar-sup">Guardar supuestos</button><button type="button" class="btn" id="ac-def-sup">Volver a los de por defecto</button></div><p class="nota">Guarda las metas, el calendario, la proyección y el valor de matrícula de esta pantalla.</p></div>' : ''}
+    ${edita ? '<div class="tarjeta"><div class="formfila"><button type="button" class="btn primario" id="ac-guardar-sup">Guardar supuestos</button><button type="button" class="btn" id="ac-def-sup">Volver a los de por defecto</button></div><p class="nota">Guarda el calendario, la proyección y la calibración del valor de matrícula. Las metas, el incremento de matrícula, el IPC y los topes se guardan en Presupuesto › Supuestos.</p></div>' : ''}
     <div class="tarjeta"><h2>Planta docente y asignación</h2>
       <p class="nota">IPC para cátedra y mentores: <b>${P(d.delPresupuesto?.ipc ?? S.ipc)}</b>. ${origenPres(d)}</p>
       <p class="nota">${d.entradas.planta.length ? `Planta cargada (${esc(d.cargas.planta?.nombre || '')}, ${fecha(d.cargas.planta?.actualizadoEn)}): tiempos completos equivalentes que continúan más nuevos: ${Object.entries(fte).map(([s, f]) => `${esc(s)} ${nf1.format(f)}`).join(' · ')}.` : 'Sin planta cargada: los grupos van todos a cátedra.'}</p>
@@ -402,11 +404,8 @@ function vSupuestos(c, d, mod) {
     desercion: Object.fromEntries(JOR.map(j => [j, num(`des-${j}`) / 100])), perdida: Object.fromEntries(JOR.map(j => [j, num(`per-${j}`) / 100])),
     minimo: Object.fromEntries(JOR.map(j => [j, num(`min-${j}`)])),
     pausa: num('ac-pausa') / 100, recuperacion: num('ac-recup') / 100, ventana: num('ac-ventana'), replicas: num('ac-replicas'),
-    metas: Object.fromEntries(['Sabaneta', 'Barranquilla'].map(u => [u, [0, 1, 2, 3, 4].map(k => (d.metasComerciales[u] || []).reduce((a, q, i) => a + num(`mt-${u}-${i}-${k}`), 0))])),
     nocturnaBarranquillaPropia: $('#ac-bnprop').checked,
     mellizos: ({ true: true, false: false, abiertos: 'abiertos' })[$('#ac-mell').value],
-    metasPrograma: Object.fromEntries(['Sabaneta', 'Barranquilla'].map(u => { const Lm = d.metasComerciales[u] || [];
-      return [u, Lm.some(q => q.programa) ? Lm.map((q, i) => ({ programa: q.programa, metas: [0, 1, 2, 3, 4].map(k => num(`mt-${u}-${i}-${k}`)) })) : null]; })),
     equivalencias: Object.fromEntries($('#ac-equiv').value.split('\n').map(l => l.split('=').map(x => x.trim())).filter(x => x.length === 2 && x[0] && x[1])),
     gruposCompartidos: $('#ac-gcomp').value.split('\n').map(l => l.split('=')).filter(x => x.length === 2 && x[0].trim()).map(([n, l]) => ({ nombre: n.trim(), nucleos: l.split(';').map(x => x.trim()).filter(Boolean) })).filter(g => g.nucleos.length >= 2),
     sinGrupo: $('#ac-singrupo').value.split('\n').map(x => x.trim()).filter(Boolean),
@@ -415,18 +414,11 @@ function vSupuestos(c, d, mod) {
       const fechas = (q, pre) => (Array.isArray(q.bloques) ? q.bloques.map((x, j) => ({ nombre: x.nombre, fecha: $(`#${pre}-f${j}`).value })).filter(x => x.fecha) : q.bloques);
       return { recuperacion: num('pg-rec') / 100, tope: num('pg-tope'), minimo: num('pg-min'),
         continuan: (G.continuan || D.continuan).map((q, i) => ({ ...q, inicio: $(`#pc-${i}-i`).value, bloques: fechas(q, `pc-${i}`) })),
-        nuevas: (G.nuevas || D.nuevas).map((q, i) => ({ ...q, inicio: $(`#pn-${i}-i`).value, metas: num(`pn-${i}-m`), nucleos: num(`pn-${i}-n`), bloques: fechas(q, `pn-${i}`) })),
+        nuevas: (G.nuevas || D.nuevas).map((q, i) => ({ ...q, inicio: $(`#pn-${i}-i`).value, nucleos: num(`pn-${i}-n`), bloques: fechas(q, `pn-${i}`) })),
         desercionBloque: Object.fromEntries(TIPOS.map(t => [t, num(`pd-${t}`) / 100])), enCurso: Object.fromEntries(TIPOS.map(t => [t, num(`pe-${t}`)])), maxAnio: Object.fromEntries(TIPOS.map(t => [t, num(`px-${t}`)])) }; })(),
     regresoPorTiempo: TRAMOS.every((t, i) => $(`#rt-${i}`).value.trim()) ? Object.fromEntries(TRAMOS.map((t, i) => [t, num(`rt-${i}`) / 100])) : null,
     valorFacturado: Object.fromEntries(['Sabaneta', 'Barranquilla'].map(u => [u, $(`#vf-${u}`).value.trim() ? num(`vf-${u}`) : null]))
   }, 'Supuestos guardados');
-  for (const u of ['Sabaneta', 'Barranquilla']) {
-    const Lm = d.metasComerciales[u] || [];
-    const sumar = () => { const col = [0, 1, 2, 3, 4].map(k => Lm.reduce((a, q, i) => a + (num(`mt-${u}-${i}-${k}`) || 0), 0));
-      Lm.forEach((q, i) => { $(`#mt-${u}-${i}-t`).textContent = n0([0, 1, 2, 3, 4].reduce((a, k) => a + (num(`mt-${u}-${i}-${k}`) || 0), 0)); });
-      col.forEach((v, k) => { $(`#mt-${u}-t${k}`).textContent = n0(v); }); $(`#mt-${u}-tt`).textContent = n0(col.reduce((a, b) => a + b, 0)); };
-    Lm.forEach((q, i) => [0, 1, 2, 3, 4].forEach(k => { $(`#mt-${u}-${i}-${k}`).oninput = sumar; }));
-  }
   if ($('#ac-medidos')) $('#ac-medidos').onclick = () => {
     const m = d.medidos;
     for (const j of JOR) { $(`#des-${j}`).value = pct(m.desercion[j]); $(`#per-${j}`).value = pct(m.perdida[j]); }

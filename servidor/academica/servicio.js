@@ -19,7 +19,7 @@ import { registrar } from '../admin/bitacora.js';
 import { falla, DATOS_INVALIDOS, NO_ENCONTRADO } from '../errores.js';
 import { leerXlsx, recorrerXlsx, nombresHojas, esZip } from '../presupuesto/xlsx.js';
 import { leerCsv } from '../presupuesto/nomina.js';
-import { DEFAULTS, GMAX } from '../../motor/parametros.js';
+import { DEFAULTS, GMAX, FIXED } from '../../motor/parametros.js';
 import { TOPE } from '../../motor/presupuesto.js';
 import { construirBase, aObjetos, planeacionAcademica, resumenPorPeriodo, SUPUESTOS_ACADEMICOS, PARAMETROS_ASIGNACION, JORNADAS, explicarCostos, supuestosMedidos, TRAMOS_FUERA, SUBNIVELES, TIPOS_POSGRADO, SUPUESTOS_POSGRADO, CALENDARIO_PREGRADO, tablaMetas, conMetas } from '../../motor/academica/index.js';
 
@@ -46,12 +46,29 @@ const SEDE_TOPE = { PD: 'pres', PN: 'pres', HN: 'pres', HV: 'pres', V: 'virt', B
  */
 export async function supuestosDelPresupuesto(db, anio) {
   const v = (await db.query(`SELECT id, numero, nombre, estado, datos_base_id, supuestos FROM version WHERE ejercicio = $1 ORDER BY (estado = 'APROBADA') DESC, numero DESC LIMIT 1`, [anio])).rows[0];
-  let p = DEFAULTS.Moderado, version = null;
+  let p = DEFAULTS.Moderado, version = null, modelo = null, vSup = null;
   if (v) {
-    try { const { modelo } = await modeloDe(db, { ...v, supuestos: json(v.supuestos) }); p = modelo.params.Moderado; version = { id: Number(v.id), numero: v.numero, nombre: v.nombre, estado: v.estado }; } catch { /* sin datos base: por defecto */ }
+    try { vSup = json(v.supuestos) || {}; ({ modelo } = await modeloDe(db, { ...v, supuestos: vSup })); p = modelo.params.Moderado; version = { id: Number(v.id), numero: v.numero, nombre: v.nombre, estado: v.estado }; } catch { /* sin datos base: por defecto */ }
   }
-  const t = TOPE(p);
-  return { version, escenario: 'Moderado', price: p.price, ipc: p.ipc, topeSede: { pres: t.pres, virt: t.virt, baq: t.baq }, tope: Object.fromEntries(Object.entries(SEDE_TOPE).map(([j, k]) => [j, t[k] ?? GMAX[k]])) };
+  const t = TOPE(p), mt = modelo?.metas || {}, F = FIXED.metas;
+  /* metas comerciales: la tabla por programa e intake de la versión (o la de por defecto escalada a sus metas por intake) y las de posgrado */
+  const metasPrograma = Object.fromEntries(Object.entries(conMetas({ metas: { Sabaneta: mt[0] || F[0].meta, Barranquilla: mt[6] || F[6].meta } }).metasPrograma)
+    .map(([u, L]) => [u, vSup?.metasPrograma?.[u] || L.map(q => ({ programa: q.programa, metas: q.metas.map(x => Math.round(x)) }))]));
+  const metasPosgrado = { ESPECIALIZACION: (mt[1] || F[1].meta).slice(), MAESTRIAS: (mt[2] || F[2].meta)[0] };
+  return { anio, version, escenario: 'Moderado', price: p.price, ipc: p.ipc, metasPrograma, metasPosgrado, topeSede: { pres: t.pres, virt: t.virt, baq: t.baq }, tope: Object.fromEntries(Object.entries(SEDE_TOPE).map(([j, k]) => [j, t[k] ?? GMAX[k]])) };
+}
+
+/**
+ * Metas de las cohortes nuevas de posgrado desde el presupuesto: especializaciones por intake (en el orden de las cohortes)
+ * y maestrías en total, repartido entre maestrías y MBA en la proporción que traen las cohortes (iguales si todas están en 0).
+ */
+export function metasPosgradoDe(nuevas, mp) {
+  const esp = nuevas.filter(q => q.tipo === 'ESPECIALIZACION'), mae = nuevas.filter(q => q.tipo !== 'ESPECIALIZACION');
+  const totM = mae.reduce((a, q) => a + (q.metas || 0), 0);
+  return nuevas.map(q => {
+    if (q.tipo === 'ESPECIALIZACION') { const i = esp.indexOf(q); return { ...q, metas: mp.ESPECIALIZACION[i] ?? 0 }; }
+    return { ...q, metas: Math.round(totM ? mp.MAESTRIAS * (q.metas || 0) / totM : mp.MAESTRIAS / mae.length) };
+  });
 }
 
 /** Supuestos con los que se calcula: los guardados sobre los de por defecto (con la tabla de metas escalada si solo hay totales). */
@@ -299,7 +316,11 @@ function calcular(baseId, base, entradas, pres = null) {
   if (!cache.has(clave)) {
     if (cache.size > 6) cache.clear();
     const s = supuestosEfectivos(entradas.supuestos);
-    if (pres) Object.assign(s, { price: pres.price, ipc: pres.ipc, tope: { ...s.tope, ...pres.tope } });
+    if (pres) {
+      Object.assign(s, { price: pres.price, ipc: pres.ipc, tope: { ...s.tope, ...pres.tope }, metasPrograma: pres.metasPrograma });
+      s.posgrado = { ...SUPUESTOS_POSGRADO, ...(s.posgrado || {}) };
+      s.posgrado.nuevas = metasPosgradoDe(s.posgrado.nuevas || SUPUESTOS_POSGRADO.nuevas, pres.metasPosgrado);
+    }
     /* regreso escalonado: si no se ha escrito, se usa el medido en la historia (si la base lo trae) */
     if (!(s.regresoPorTiempo && Object.keys(s.regresoPorTiempo).length)) s.regresoPorTiempo = supuestosMedidos(base.tasas, s)?.regresoPorTiempo || null;
     const r = planeacionAcademica(base, { supuestos: s, asignacion: entradas.asignacion, planta: entradas.planta, price: s.price, ipc: s.ipc });
@@ -355,6 +376,7 @@ export async function estado(db, actor, { baseId = null } = {}) {
   const out = { bases, entradas, cargas: Object.fromEntries(Object.entries(ent).map(([k, v]) => [k, { nombre: v.nombre, actualizadoEn: v.actualizadoEn, actualizadoPor: v.actualizadoPor }])),
     porDefecto: { supuestos: SUPUESTOS_POR_DEFECTO, asignacion: PARAMETROS_ASIGNACION }, base: null, resultado: null,
     metasComerciales: tablaMetas(supuestosEfectivos(entradas.supuestos)) };
+  out.delPresupuesto = await supuestosDelPresupuesto(db, bases[0]?.resumen?.periodoActual ? Number(bases[0].resumen.periodoActual.slice(0, 4)) + 1 : new Date().getFullYear() + 1);
   const id = baseId ?? bases[0]?.id;
   if (id == null) return out;
   const b = (await db.query('SELECT id, contenido FROM academica_base WHERE id = $1', [id])).rows[0];
@@ -363,7 +385,7 @@ export async function estado(db, actor, { baseId = null } = {}) {
   out.base = { id: Number(b.id), periodoActual: base.periodoActual, tasas: base.tasas, precios: base.precios, resumen: bases.find(x => x.id === Number(b.id))?.resumen };
   /* supuestos que resultan de las tasas medidas (para el botón «Usar las tasas medidas»; no se aplican solos) */
   out.medidos = supuestosMedidos(base.tasas, supuestosEfectivos(entradas.supuestos));
-  out.delPresupuesto = await supuestosDelPresupuesto(db, Number(base.periodoActual.slice(0, 4)) + 1);
+  if (Number(base.periodoActual.slice(0, 4)) + 1 !== out.delPresupuesto.anio) out.delPresupuesto = await supuestosDelPresupuesto(db, Number(base.periodoActual.slice(0, 4)) + 1);
   out.resultado = calcular(Number(b.id), base, entradas, out.delPresupuesto);
   if (veDetalleSensible(actor, M)) out.prestacion = await prestacionPresupuesto(db, out.resultado.anioObjetivo).catch(() => null);
   return out;

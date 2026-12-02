@@ -57,6 +57,16 @@ export async function cargarDatosBase(db, actor, { anioBase, descripcion, conten
 /* ---------- supuestos ---------- */
 
 const NUM = v => typeof v === 'number' && Number.isFinite(v);
+/* Unidad del modelo de cada sede con metas por programa (pregrado) */
+export const SEDES_METAS = { Sabaneta: 0, Barranquilla: 6 };
+/** Con la tabla por programa, la meta por intake de la unidad es la suma de cada columna (no se edita aparte). */
+export function metasDesdeTabla(cambios) {
+  if (!cambios.metasPrograma) return cambios;
+  const metas = { ...(cambios.metas || {}) };
+  for (const [u, L] of Object.entries(cambios.metasPrograma)) metas[SEDES_METAS[u]] = [0, 1, 2, 3, 4].map(k => L.reduce((a, q) => a + q.metas[k], 0));
+  return { ...cambios, metas };
+}
+
 /** Revisa un cambio de supuestos contra la forma de DEFAULTS: solo claves conocidas y números. */
 export function validarSupuestos(s) {
   const err = m => falla(DATOS_INVALIDOS, 'Supuesto inválido: ' + m);
@@ -93,6 +103,14 @@ export function validarSupuestos(s) {
         const ref = FIXED.metas[mk];
         if (!ref) err(`metas: unidad desconocida ${mk}`);
         if (!Array.isArray(mv) || mv.length !== ref.meta.length || mv.some(x => !NUM(x) || x < 0)) err(`metas.${mk} debe ser una lista de ${ref.meta.length} cantidades`);
+      }
+    } else if (k === 'metasPrograma') {
+      /* metas comerciales de pregrado por programa e intake (una sola tabla; Planeación académica la lee de aquí) */
+      const M = s.metasPrograma;
+      if (!M || typeof M !== 'object' || Array.isArray(M)) err('metasPrograma debe ser un objeto');
+      for (const [u, L] of Object.entries(M)) {
+        if (!(u in SEDES_METAS)) err(`metasPrograma: sede desconocida ${u}`);
+        if (!Array.isArray(L) || L.length > 60 || !L.every(q => q && typeof q.programa === 'string' && q.programa.trim() && q.programa.length <= 120 && Array.isArray(q.metas) && q.metas.length === 5 && q.metas.every(x => NUM(x) && x >= 0 && x <= 10000))) err(`metasPrograma.${u}`);
       }
     } else if (k === 'esicVentas' || k === 'esicPct') { if (!NUM(s[k]) || s[k] < 0) err(k); }
     else err(`clave desconocida ${k}`);
@@ -186,6 +204,7 @@ async function leerVersion(t, id, bloquear = false) {
 export async function crearVersion(db, actor, { ejercicio, nombre, datosBaseId = null, copiaDe = null, supuestos = {} }) {
   exigir(actor, M, 'editar');
   validarSupuestos(supuestos);
+  supuestos = metasDesdeTabla(supuestos);
   return db.tx(async t => {
     const ej = (await t.query('SELECT estado FROM ejercicio WHERE anio = $1', [ejercicio])).rows[0];
     if (!ej) falla(NO_ENCONTRADO, `No existe el ejercicio ${ejercicio}`);
@@ -209,6 +228,7 @@ export async function crearVersion(db, actor, { ejercicio, nombre, datosBaseId =
 export async function editarSupuestos(db, actor, versionId, cambios) {
   exigir(actor, M, 'editar');
   validarSupuestos(cambios);
+  cambios = metasDesdeTabla(cambios);
   return db.tx(async t => {
     const v = await leerVersion(t, versionId, true);
     if (v.estado !== 'BORRADOR') falla(ESTADO_INVALIDO, `La versión está ${v.estado}; solo se editan borradores`);

@@ -41,17 +41,28 @@ const guardar = async (v, cambios, ok, ctx) => {
 const pctInput = (k, x, extra = '') => `<input class="inp-num" type="number" step="0.1" inputmode="decimal" data-k="${esc(k)}" value="${+(x * 100).toFixed(2)}" ${extra}>`;
 
 /* Metas de nuevos por intake: se editan solo en Supuestos; en Ingresos se muestran para leer. */
-function tarjetaMetas(v, metas, dN, ed) {
+const SEDE_DE_UNIDAD = { 0: 'Sabaneta', 6: 'Barranquilla' };
+let academica = null;
+/** Tabla de metas por programa e intake de la versión (o la de por defecto, escalada a las metas por intake de la versión). */
+async function tablaMetasDe(v, metas) {
+  academica ??= await import('/motor/academica/proyeccion.js');
+  const T = academica.conMetas({ metas: { Sabaneta: metas[0] || motor.FIXED.metas[0].meta, Barranquilla: metas[6] || motor.FIXED.metas[6].meta } }).metasPrograma;
+  return Object.fromEntries(Object.entries(T).map(([u, L]) => [u, v.supuestos?.metasPrograma?.[u] || L.map(q => ({ programa: q.programa, metas: q.metas.map(x => Math.round(x)) }))]));
+}
+function tarjetaMetas(v, metas, dN, ed, TP) {
   const { FIXED, sum } = motor;
+  const filasPrograma = (k, m) => { const u = SEDE_DE_UNIDAD[k], L = TP?.[u]; if (!L) return null;
+    return L.map((q, i) => `<tr class="det"><td>${esc(q.programa.charAt(0) + q.programa.slice(1).toLowerCase())}</td>${q.metas.map((x, j) => `<td>${ed ? `<input class="inp-num" type="number" min="0" step="1" data-mp="${u}.${i}.${j}" value="${x}" aria-label="${esc(q.programa)} intake ${j + 1}">` : nf0.format(x)}</td>`).join('')}<td data-mpt="${u}.${i}">${nf0.format(sum(q.metas))}</td></tr>`).join('')
+      + `<tr class="sub"><td>Meta ${v.ejercicio} (suma de los programas)</td>${(metas[k] || m.meta).map((x, j) => `<td data-mps="${u}.${j}">${nf0.format(x)}</td>`).join('')}<td data-mps="${u}.t">${nf0.format(sum(metas[k] || m.meta))}</td></tr>`; };
   return `    <div class="tarjeta"><div class="cabeza"><h2>Metas de estudiantes nuevos por intake</h2>
       <div class="acciones">${ed ? '<button class="btn primario" id="guardar-metas" type="button" disabled>Guardar metas</button>' : ''}</div></div>
-      <p class="nota">Cantidad de estudiantes nuevos por intake, frente a lo real del año anterior. Cada intake pesa por los periodos que paga en el año. La variación de nuevos de cada escenario = metas ponderadas × cumplimiento ÷ real ponderado − 1. ${ed ? 'Las metas son comunes a los tres escenarios.' : 'Se editan en la pestaña Supuestos.'}</p>
+      <p class="nota">Cantidad de estudiantes nuevos por intake, frente a lo real del año anterior. En pregrado (Sabaneta y Barranquilla) es una sola tabla por programa e intake: la meta de cada intake es la suma de los programas, y Planeación académica usa esta misma tabla. Cada intake pesa por los periodos que paga en el año. La variación de nuevos de cada escenario = metas ponderadas × cumplimiento ÷ real ponderado − 1. ${ed ? 'Las metas son comunes a los tres escenarios.' : 'Se editan en la pestaña Supuestos.'}</p>
       ${Object.entries(FIXED.metas).map(([k, m]) => `
         <h3>${esc(m.label)}</h3>
         <div class="tabla-cont"><table><thead><tr><th>Intake</th>${m.w.map((_, j) => `<th>${j + 1}</th>`).join('')}<th>Total</th></tr></thead><tbody>
           <tr><td>Periodos que paga</td>${m.w.map(w => `<td>${w}</td>`).join('')}<td></td></tr>
           <tr><td>Real año anterior</td>${m.real.map(x => `<td>${nf0.format(x)}</td>`).join('')}<td>${nf0.format(sum(m.real))}</td></tr>
-          <tr class="sub"><td>Meta ${v.ejercicio}</td>${(metas[k] || m.meta).map((x, j) => `<td>${ed ? `<input class="inp-num" type="number" min="0" step="1" data-meta="${k}.${j}" value="${x}" aria-label="Meta intake ${j + 1}">` : nf0.format(x)}</td>`).join('')}<td>${nf0.format(sum(metas[k] || m.meta))}</td></tr>
+          ${filasPrograma(k, m) ?? `<tr class="sub"><td>Meta ${v.ejercicio}</td>${(metas[k] || m.meta).map((x, j) => `<td>${ed ? `<input class="inp-num" type="number" min="0" step="1" data-meta="${k}.${j}" value="${x}" aria-label="Meta intake ${j + 1}">` : nf0.format(x)}</td>`).join('')}<td>${nf0.format(sum(metas[k] || m.meta))}</td></tr>`}
           <tr><td>Variación de nuevos</td><td class="izq" colspan="${m.w.length + 1}">${ESCS.map(e => `${e} ${P(dN[e][k])}`).join(' · ')}</td></tr>
         </tbody></table></div>`).join('')}
       <h3>URE / Isolution</h3>
@@ -71,7 +82,8 @@ export async function vSupuestosOperativos(c, v, ctx) {
   const dN = Object.fromEntries(ESCS.map(e => [e, effNew(modelo.params[e], metas)]));
   const REGLA = { gruposTC: 8, gruposTCVdia: 5, nucleosTCVnoche: 5 };
   const gTC = p.gruposTC || 0, gVd = p.gruposTCVdia || 0, gVn = p.nucleosTCVnoche || 0;
-  c.innerHTML = `${tarjetaMetas(v, metas, dN, ed)}
+  const TP = await tablaMetasDe(v, metas);
+  c.innerHTML = `${tarjetaMetas(v, metas, dN, ed, TP)}
     <div class="tarjeta"><h2>Docencia: profesores de tiempo completo adicionales y tope por grupo</h2>
       <p class="nota">Aplican a los tres escenarios. Planeación académica toma de aquí los topes (y el incremento de matrícula y el IPC del escenario Moderado).</p>
       <h3>Lo que asume cada profesor de tiempo completo adicional</h3>
@@ -101,7 +113,19 @@ export async function vSupuestosOperativos(c, v, ctx) {
     guardar(v, { params: Object.fromEntries(ESCS.map(x => [x, { tope: t }])) }, 'Topes guardados y versión recalculada', ctx);
   };
   const pend = {};
-  c.addEventListener('input', e => { const k = e.target.dataset.meta; if (!k) return; pend[k] = Number(e.target.value); $('#guardar-metas').disabled = false; });
+  let tablaCambio = false;
+  c.addEventListener('input', e => {
+    const mp = e.target.dataset.mp;
+    if (mp) {
+      const [u, i, j] = mp.split('.'); TP[u][i].metas[j] = Number(e.target.value); tablaCambio = true; $('#guardar-metas').disabled = false;
+      const col = [0, 1, 2, 3, 4].map(k => TP[u].reduce((a, q) => a + (q.metas[k] || 0), 0));
+      c.querySelector(`[data-mpt="${u}.${i}"]`).textContent = nf0.format(TP[u][i].metas.reduce((a, b) => a + (b || 0), 0));
+      col.forEach((x, k) => { c.querySelector(`[data-mps="${u}.${k}"]`).textContent = nf0.format(x); });
+      c.querySelector(`[data-mps="${u}.t"]`).textContent = nf0.format(col.reduce((a, b) => a + b, 0));
+      return;
+    }
+    const k = e.target.dataset.meta; if (!k) return; pend[k] = Number(e.target.value); $('#guardar-metas').disabled = false;
+  });
   $('#guardar-metas').onclick = () => {
     const out = {};
     for (const [k, x] of Object.entries(pend)) {
@@ -111,7 +135,8 @@ export async function vSupuestosOperativos(c, v, ctx) {
       out[u] ??= [...(metas[u] || FIXED.metas[u].meta)];
       out[u][Number(j)] = Math.round(x);
     }
-    guardar(v, { metas: out }, 'Metas guardadas y versión recalculada', ctx);
+    if (tablaCambio && Object.values(TP).some(L => L.some(q => q.metas.some(x => !Number.isInteger(x) || x < 0)))) return accion(() => Promise.reject(new Error('Las metas por programa deben ser cantidades enteras positivas')));
+    guardar(v, { metas: out, ...(tablaCambio ? { metasPrograma: TP } : {}) }, 'Metas guardadas y versión recalculada', ctx);
   };
 }
 
@@ -156,7 +181,7 @@ export async function vIngresos(c, v, escenario, ctx) {
         <tr class="total"><td>Ingreso total</td><td>${Mn(ib26 - ds26 + sum(H.OI))}</td>${puente.map(x => `<td>${Mn(x.NET + x.OI)}</td>`).join('')}</tr>
       </tbody></table></div></div>
 
-    ${tarjetaMetas(v, metas, dN, false)}
+    ${tarjetaMetas(v, metas, dN, false, await tablaMetasDe(v, metas))}
 
     <div class="rejilla">
     <div class="tarjeta"><h2>Maestrías por cohortes · ${escenario}</h2>
