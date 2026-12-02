@@ -61,10 +61,29 @@ const NUM = v => typeof v === 'number' && Number.isFinite(v);
 export const SEDES_METAS = { Sabaneta: 0, Barranquilla: 6 };
 /** Con la tabla por programa, la meta por intake de la unidad es la suma de cada columna (no se edita aparte). */
 export function metasDesdeTabla(cambios) {
-  if (!cambios.metasPrograma) return cambios;
+  if (!cambios.metasPrograma && !cambios.metasPosgrado) return cambios;
   const metas = { ...(cambios.metas || {}) };
-  for (const [u, L] of Object.entries(cambios.metasPrograma)) metas[SEDES_METAS[u]] = [0, 1, 2, 3, 4].map(k => L.reduce((a, q) => a + q.metas[k], 0));
+  for (const [u, L] of Object.entries(cambios.metasPrograma || {})) metas[SEDES_METAS[u]] = [0, 1, 2, 3, 4].map(k => L.reduce((a, q) => a + q.metas[k], 0));
+  const P = cambios.metasPosgrado || {};
+  if (P.ESPECIALIZACION) metas[1] = [0, 1].map(k => P.ESPECIALIZACION.reduce((a, q) => a + q.metas[k], 0));
+  if (P.MAESTRIA) metas[2] = [P.MAESTRIA.reduce((a, q) => a + q.metas[0], 0)];
   return { ...cambios, metas };
+}
+
+/**
+ * Programas de posgrado de la última base académica cargada, con los nuevos del año base de cada uno (para repartir
+ * por defecto la meta de especializaciones y de maestrías entre programas). Solo nombres y conteos agregados.
+ */
+export async function programasPosgrado(db, actor) {
+  exigir(actor, M, 'ver');
+  const b = (await db.query('SELECT contenido FROM academica_base ORDER BY id DESC LIMIT 1')).rows[0];
+  if (!b) return { programas: [] };
+  const base = typeof b.contenido === 'string' ? JSON.parse(b.contenido) : b.contenido, por = {};
+  for (const e of base.posgrado?.estudiantes || []) {
+    const tipo = e.tipo || e.sub, programa = String(base.nombresProg?.[e.prog] || e.prog).replace(/\s+/g, ' ').trim();
+    const o = (por[`${tipo}|${programa}`] ||= { tipo, programa, nuevos: 0 }); if (e.nuevo) o.nuevos++;
+  }
+  return { anioBase: base.posgrado?.anio || null, programas: Object.values(por).sort((a, b) => a.tipo.localeCompare(b.tipo) || b.nuevos - a.nuevos || a.programa.localeCompare(b.programa)) };
 }
 
 /** Revisa un cambio de supuestos contra la forma de DEFAULTS: solo claves conocidas y números. */
@@ -111,6 +130,15 @@ export function validarSupuestos(s) {
       for (const [u, L] of Object.entries(M)) {
         if (!(u in SEDES_METAS)) err(`metasPrograma: sede desconocida ${u}`);
         if (!Array.isArray(L) || L.length > 60 || !L.every(q => q && typeof q.programa === 'string' && q.programa.trim() && q.programa.length <= 120 && Array.isArray(q.metas) && q.metas.length === 5 && q.metas.every(x => NUM(x) && x >= 0 && x <= 10000))) err(`metasPrograma.${u}`);
+      }
+    } else if (k === 'metasPosgrado') {
+      /* metas de nuevos de posgrado por programa: especializaciones por intake (2) y maestrías y MBA (1) */
+      const M = s.metasPosgrado;
+      if (!M || typeof M !== 'object' || Array.isArray(M)) err('metasPosgrado debe ser un objeto');
+      for (const [g, L] of Object.entries(M)) {
+        const n = { ESPECIALIZACION: 2, MAESTRIA: 1 }[g]; if (!n) err(`metasPosgrado: nivel desconocido ${g}`);
+        if (!Array.isArray(L) || L.length > 80 || !L.every(q => q && typeof q.programa === 'string' && q.programa.trim() && q.programa.length <= 150 && ['ESPECIALIZACION', 'MAESTRIA', 'MBA'].includes(q.tipo)
+          && Array.isArray(q.metas) && q.metas.length === n && q.metas.every(x => NUM(x) && x >= 0 && x <= 10000))) err(`metasPosgrado.${g}`);
       }
     } else if (k === 'esicVentas' || k === 'esicPct') { if (!NUM(s[k]) || s[k] < 0) err(k); }
     else err(`clave desconocida ${k}`);

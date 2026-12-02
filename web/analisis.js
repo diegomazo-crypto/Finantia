@@ -41,22 +41,39 @@ const guardar = async (v, cambios, ok, ctx) => {
 const pctInput = (k, x, extra = '') => `<input class="inp-num" type="number" step="0.1" inputmode="decimal" data-k="${esc(k)}" value="${+(x * 100).toFixed(2)}" ${extra}>`;
 
 /* Metas de nuevos por intake: se editan solo en Supuestos; en Ingresos se muestran para leer. */
-const SEDE_DE_UNIDAD = { 0: 'Sabaneta', 6: 'Barranquilla' };
-let academica = null;
-/** Tabla de metas por programa e intake de la versión (o la de por defecto, escalada a las metas por intake de la versión). */
+const SEDE_DE_UNIDAD = { 0: 'Sabaneta', 6: 'Barranquilla', 1: 'ESPECIALIZACION', 2: 'MAESTRIA' };
+const POSGRADO = ['ESPECIALIZACION', 'MAESTRIA'];
+let academica = null, progPos = null;
+/* reparte un total entero en partes proporcionales a los pesos (mayor residuo) */
+const repartir = (tot, w) => { const sw = w.reduce((a, b) => a + b, 0) || w.length, x = w.map(p => (sw === w.length && !w.some(Boolean) ? 1 : p) * tot / sw), r = x.map(Math.floor);
+  let falta = Math.round(tot) - r.reduce((a, b) => a + b, 0); x.map((v, i) => [v - r[i], i]).sort((a, b) => b[0] - a[0]).forEach(([, i]) => { if (falta-- > 0) r[i]++; }); return r; };
+/**
+ * Tabla de metas por programa e intake de la versión: pregrado (Sabaneta y Barranquilla) y posgrado (especializaciones;
+ * maestrías y MBA). Sin tabla guardada, la de por defecto: pregrado, la de Planeación académica escalada a las metas de la
+ * versión; posgrado, la meta repartida entre programas según los nuevos del año base de la última base académica.
+ */
 async function tablaMetasDe(v, metas) {
   academica ??= await import('/motor/academica/proyeccion.js');
-  const T = academica.conMetas({ metas: { Sabaneta: metas[0] || motor.FIXED.metas[0].meta, Barranquilla: metas[6] || motor.FIXED.metas[6].meta } }).metasPrograma;
-  return Object.fromEntries(Object.entries(T).map(([u, L]) => [u, v.supuestos?.metasPrograma?.[u] || L.map(q => ({ programa: q.programa, metas: q.metas.map(x => Math.round(x)) }))]));
+  progPos ??= await api('GET', '/api/presupuesto/programas-posgrado').catch(() => ({ programas: [] }));
+  const { FIXED } = motor;
+  const T = academica.conMetas({ metas: { Sabaneta: metas[0] || FIXED.metas[0].meta, Barranquilla: metas[6] || FIXED.metas[6].meta } }).metasPrograma;
+  const out = Object.fromEntries(Object.entries(T).map(([u, L]) => [u, v.supuestos?.metasPrograma?.[u] || L.map(q => ({ programa: q.programa, metas: q.metas.map(x => Math.round(x)) }))]));
+  for (const [g, k] of [['ESPECIALIZACION', 1], ['MAESTRIA', 2]]) {
+    const guard = v.supuestos?.metasPosgrado?.[g]; if (guard) { out[g] = guard; continue; }
+    const P = progPos.programas.filter(p => (g === 'ESPECIALIZACION' ? p.tipo === 'ESPECIALIZACION' : p.tipo !== 'ESPECIALIZACION')); if (!P.length) continue;
+    const tot = metas[k] || FIXED.metas[k].meta, cols = tot.map(t => repartir(t, P.map(p => p.nuevos)));
+    out[g] = P.map((p, i) => ({ programa: p.programa, tipo: p.tipo, metas: cols.map(c => c[i]) }));
+  }
+  return out;
 }
 function tarjetaMetas(v, metas, dN, ed, TP) {
   const { FIXED, sum } = motor;
   const filasPrograma = (k, m) => { const u = SEDE_DE_UNIDAD[k], L = TP?.[u]; if (!L) return null;
-    return L.map((q, i) => `<tr class="det"><td>${esc(q.programa.charAt(0) + q.programa.slice(1).toLowerCase())}</td>${q.metas.map((x, j) => `<td>${ed ? `<input class="inp-num" type="number" min="0" step="1" data-mp="${u}.${i}.${j}" value="${x}" aria-label="${esc(q.programa)} intake ${j + 1}">` : nf0.format(x)}</td>`).join('')}<td data-mpt="${u}.${i}">${nf0.format(sum(q.metas))}</td></tr>`).join('')
+    return L.map((q, i) => `<tr class="det"><td>${esc(q.programa.charAt(0) + q.programa.slice(1).toLowerCase())}${q.tipo === 'MBA' ? ' <small>(MBA)</small>' : ''}</td>${q.metas.map((x, j) => `<td>${ed ? `<input class="inp-num" type="number" min="0" step="1" data-mp="${u}.${i}.${j}" value="${x}" aria-label="${esc(q.programa)} intake ${j + 1}">` : nf0.format(x)}</td>`).join('')}<td data-mpt="${u}.${i}">${nf0.format(sum(q.metas))}</td></tr>`).join('')
       + `<tr class="sub"><td>Meta ${v.ejercicio} (suma de los programas)</td>${(metas[k] || m.meta).map((x, j) => `<td data-mps="${u}.${j}">${nf0.format(x)}</td>`).join('')}<td data-mps="${u}.t">${nf0.format(sum(metas[k] || m.meta))}</td></tr>`; };
   return `    <div class="tarjeta"><div class="cabeza"><h2>Metas de estudiantes nuevos por intake</h2>
       <div class="acciones">${ed ? '<button class="btn primario" id="guardar-metas" type="button" disabled>Guardar metas</button>' : ''}</div></div>
-      <p class="nota">Cantidad de estudiantes nuevos por intake, frente a lo real del año anterior. En pregrado (Sabaneta y Barranquilla) es una sola tabla por programa e intake: la meta de cada intake es la suma de los programas, y Planeación académica usa esta misma tabla. Cada intake pesa por los periodos que paga en el año. La variación de nuevos de cada escenario = metas ponderadas × cumplimiento ÷ real ponderado − 1. ${ed ? 'Las metas son comunes a los tres escenarios.' : 'Se editan en la pestaña Supuestos.'}</p>
+      <p class="nota">Cantidad de estudiantes nuevos por intake, frente a lo real del año anterior. Una sola tabla por programa e intake (pregrado de Sabaneta y Barranquilla, especializaciones, y maestrías con MBA): la meta de cada intake es la suma de los programas, y Planeación académica usa esta misma tabla. Cada intake pesa por los periodos que paga en el año. La variación de nuevos de cada escenario = metas ponderadas × cumplimiento ÷ real ponderado − 1. ${ed ? 'Las metas son comunes a los tres escenarios.' : 'Se editan en la pestaña Supuestos.'}</p>
       ${Object.entries(FIXED.metas).map(([k, m]) => `
         <h3>${esc(m.label)}</h3>
         <div class="tabla-cont"><table><thead><tr><th>Intake</th>${m.w.map((_, j) => `<th>${j + 1}</th>`).join('')}<th>Total</th></tr></thead><tbody>
@@ -136,7 +153,8 @@ export async function vSupuestosOperativos(c, v, ctx) {
       out[u][Number(j)] = Math.round(x);
     }
     if (tablaCambio && Object.values(TP).some(L => L.some(q => q.metas.some(x => !Number.isInteger(x) || x < 0)))) return accion(() => Promise.reject(new Error('Las metas por programa deben ser cantidades enteras positivas')));
-    guardar(v, { metas: out, ...(tablaCambio ? { metasPrograma: TP } : {}) }, 'Metas guardadas y versión recalculada', ctx);
+    const pre = Object.fromEntries(['Sabaneta', 'Barranquilla'].filter(u => TP[u]).map(u => [u, TP[u]])), pos = Object.fromEntries(POSGRADO.filter(g => TP[g]).map(g => [g, TP[g]]));
+    guardar(v, { metas: out, ...(tablaCambio ? { metasPrograma: pre, ...(Object.keys(pos).length ? { metasPosgrado: pos } : {}) } : {}) }, 'Metas guardadas y versión recalculada', ctx);
   };
 }
 

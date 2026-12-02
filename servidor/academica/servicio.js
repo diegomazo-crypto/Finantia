@@ -55,14 +55,19 @@ export async function supuestosDelPresupuesto(db, anio) {
   const metasPrograma = Object.fromEntries(Object.entries(conMetas({ metas: { Sabaneta: mt[0] || F[0].meta, Barranquilla: mt[6] || F[6].meta } }).metasPrograma)
     .map(([u, L]) => [u, vSup?.metasPrograma?.[u] || L.map(q => ({ programa: q.programa, metas: q.metas.map(x => Math.round(x)) }))]));
   const metasPosgrado = { ESPECIALIZACION: (mt[1] || F[1].meta).slice(), MAESTRIAS: (mt[2] || F[2].meta)[0] };
-  return { anio, version, escenario: 'Moderado', price: p.price, ipc: p.ipc, metasPrograma, metasPosgrado, topeSede: { pres: t.pres, virt: t.virt, baq: t.baq }, tope: Object.fromEntries(Object.entries(SEDE_TOPE).map(([j, k]) => [j, t[k] ?? GMAX[k]])) };
+  return { anio, version, escenario: 'Moderado', price: p.price, ipc: p.ipc, metasPrograma, metasPosgrado, metasPosgradoProg: vSup?.metasPosgrado || null, topeSede: { pres: t.pres, virt: t.virt, baq: t.baq }, tope: Object.fromEntries(Object.entries(SEDE_TOPE).map(([j, k]) => [j, t[k] ?? GMAX[k]])) };
 }
 
 /**
  * Metas de las cohortes nuevas de posgrado desde el presupuesto: especializaciones por intake (en el orden de las cohortes)
  * y maestrías en total, repartido entre maestrías y MBA en la proporción que traen las cohortes (iguales si todas están en 0).
  */
-export function metasPosgradoDe(nuevas, mp) {
+export function metasPosgradoDe(nuevas, mp, porPrograma = null) {
+  if (porPrograma) {     /* con metas por programa: la de cada cohorte es la suma de sus programas en su intake */
+    const idx = {};
+    return nuevas.map(q => { const i = (idx[q.tipo] = (idx[q.tipo] ?? -1) + 1), L = (porPrograma[q.tipo === 'ESPECIALIZACION' ? 'ESPECIALIZACION' : 'MAESTRIA'] || []).filter(x => x.tipo === q.tipo);
+      return L.length && i < L[0].metas.length ? { ...q, metas: L.reduce((a, x) => a + x.metas[i], 0) } : q.tipo !== 'ESPECIALIZACION' && L.length ? { ...q, metas: 0 } : q; });
+  }
   const esp = nuevas.filter(q => q.tipo === 'ESPECIALIZACION'), mae = nuevas.filter(q => q.tipo !== 'ESPECIALIZACION');
   const totM = mae.reduce((a, q) => a + (q.metas || 0), 0);
   return nuevas.map(q => {
@@ -319,7 +324,8 @@ function calcular(baseId, base, entradas, pres = null) {
     if (pres) {
       Object.assign(s, { price: pres.price, ipc: pres.ipc, tope: { ...s.tope, ...pres.tope }, metasPrograma: pres.metasPrograma });
       s.posgrado = { ...SUPUESTOS_POSGRADO, ...(s.posgrado || {}) };
-      s.posgrado.nuevas = metasPosgradoDe(s.posgrado.nuevas || SUPUESTOS_POSGRADO.nuevas, pres.metasPosgrado);
+      s.posgrado.nuevas = metasPosgradoDe(s.posgrado.nuevas || SUPUESTOS_POSGRADO.nuevas, pres.metasPosgrado, pres.metasPosgradoProg);
+      s.posgrado.porPrograma = pres.metasPosgradoProg;
     }
     /* regreso escalonado: si no se ha escrito, se usa el medido en la historia (si la base lo trae) */
     if (!(s.regresoPorTiempo && Object.keys(s.regresoPorTiempo).length)) s.regresoPorTiempo = supuestosMedidos(base.tasas, s)?.regresoPorTiempo || null;

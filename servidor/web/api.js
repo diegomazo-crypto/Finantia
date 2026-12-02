@@ -71,6 +71,7 @@ export function rutasApi(db, auth, asistente, nomina) {
     ruta('GET', '/api/presupuesto/ejercicios', ({ actor }) => P.listarEjercicios(db, actor)),
     ruta('POST', '/api/presupuesto/ejercicios', ({ actor, body }) => P.crearEjercicio(db, actor, entero(body.anio))),
     ruta('GET', '/api/presupuesto/datos-base', ({ actor }) => P.listarDatosBase(db, actor)),
+    ruta('GET', '/api/presupuesto/programas-posgrado', ({ actor }) => P.programasPosgrado(db, actor)),
     ruta('GET', '/api/presupuesto/ejercicios/:anio/versiones', ({ actor, params }) => P.listarVersiones(db, actor, entero(params.anio))),
     ruta('POST', '/api/presupuesto/versiones', async ({ actor, body }) => ({ id: await P.crearVersion(db, actor, {
       ejercicio: entero(body.ejercicio), nombre: String(body.nombre || '').trim() || 'Versión sin nombre',

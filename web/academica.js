@@ -309,9 +309,11 @@ function vSupuestos(c, d, mod) {
       <h3>Posgrado: meta de nuevos por cohorte</h3>
       ${(() => { const D = d.porDefecto.supuestos.posgrado, G = { ...D, ...(S.posgrado || {}) }, Nw = G.nuevas || D.nuevas, MP = d.delPresupuesto?.metasPosgrado;
         let ie = 0; const totM = Nw.filter(q => q.tipo !== 'ESPECIALIZACION').reduce((a, q) => a + (q.metas || 0), 0), nM = Nw.filter(q => q.tipo !== 'ESPECIALIZACION').length;
-        const meta = q => (!MP ? q.metas : q.tipo === 'ESPECIALIZACION' ? MP.ESPECIALIZACION[ie++] ?? 0 : Math.round(totM ? MP.MAESTRIAS * (q.metas || 0) / totM : MP.MAESTRIAS / nM));
-        return tabla(['Cohorte nueva', 'Meta de nuevos'], Nw.map(q => fila([esc(q.nombre || `${TIPO_N[q.tipo]} ${q.ingreso || ''}`), n0(meta(q))]))); })()}
-      <p class="nota">Posgrado: especializaciones por intake y maestrías en total salen de las metas del presupuesto; el total de maestrías se reparte entre maestrías en educación y MBA en la proporción de las cohortes.</p>
+        const R = d.resultado?.posgrado?.supuestos?.nuevas, meta = (q, i) => (R?.[i] ? R[i].metas : !MP ? q.metas : q.tipo === 'ESPECIALIZACION' ? MP.ESPECIALIZACION[ie++] ?? 0 : Math.round(totM ? MP.MAESTRIAS * (q.metas || 0) / totM : MP.MAESTRIAS / nM));
+        const PP = d.delPresupuesto?.metasPosgradoProg;
+        return tabla(['Cohorte nueva', 'Meta de nuevos'], Nw.map((q, i) => fila([esc(q.nombre || `${TIPO_N[q.tipo]} ${q.ingreso || ''}`), n0(meta(q, i))])))
+          + (PP ? ['ESPECIALIZACION', 'MAESTRIA'].filter(g => PP[g]).map(g => tabla([g === 'ESPECIALIZACION' ? 'Especialización' : 'Maestría o MBA', ...PP[g][0].metas.map((_, k) => `Intake ${k + 1}`)], PP[g].map(q => fila([esc(q.programa) + (q.tipo === 'MBA' ? ' <small>(MBA)</small>' : ''), ...q.metas.map(x => n0(x))])))).join('') : ''); })()}
+      <p class="nota">Posgrado: salen de las metas del presupuesto. Con la tabla por programa guardada en el presupuesto, cada programa entra con su propia meta; sin ella, especializaciones por intake y maestrías en total, repartido entre maestrías en educación y MBA en la proporción de las cohortes.</p>
     </div>
     <div class="tarjeta"><h2>Calendario académico</h2>
       <h3>Pregrado</h3>

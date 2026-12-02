@@ -83,15 +83,27 @@ export function proyectarPosgrado(pos, sup = {}, { price = 0, nombresProg = {} }
     const f = fila(e.tipo, e.prog, e.unidad, e.modalidad, rez ? 'Continúan (ingreso anterior, rezagados)' : `Continúan (ingreso ${e.ingreso})`);
     f.estudiantes += q; f.bloques += q * bloquesEf(b, d); f.estNucleo += q * nuc;
   }
-  for (const c of S.nuevas) {
-    if (!(c.metas > 0)) continue;
+  const nomProg = p => String(nombresProg[p] || p).replace(/\s+/g, ' ').trim();
+  const reparto = (c, n, filtro) => {     /* reparte n nuevos con la mezcla de programa, unidad y modalidad de los nuevos del año base que pasan el filtro */
     const mix = {};
-    for (const e of est) if (e.tipo === c.tipo && e.nuevo) { const k = `${e.prog}|${e.unidad}|${e.modalidad}`; mix[k] = (mix[k] || 0) + 1; }
-    const tot = Object.values(mix).reduce((a, b) => a + b, 0); if (!tot) continue;
+    for (const e of est) if (e.tipo === c.tipo && e.nuevo && filtro(e)) { const k = `${e.prog}|${e.unidad}|${e.modalidad}`; mix[k] = (mix[k] || 0) + 1; }
+    let tot = Object.values(mix).reduce((a, b) => a + b, 0);
+    if (!tot) { for (const e of est) if (e.tipo === c.tipo && filtro(e)) { const k = `${e.prog}|${e.unidad}|${e.modalidad}`; mix[k] = (mix[k] || 0) + 1; } tot = Object.values(mix).reduce((a, b) => a + b, 0); }
+    if (!tot) return;
     for (const [k, n0] of Object.entries(mix)) {
-      const [prog, unidad, modalidad] = k.split('|'), n = c.metas * n0 / tot, f = fila(c.tipo, Number(prog), unidad, modalidad, c.nombre);
-      f.estudiantes += n; f.bloques += n * bloquesEf(bloquesEnAnio(c, anio), S.desercionBloque[c.tipo] ?? 0); f.estNucleo += n * c.nucleos;
+      const [prog, unidad, modalidad] = k.split('|'), x = n * n0 / tot, f = fila(c.tipo, Number(prog), unidad, modalidad, c.nombre);
+      f.estudiantes += x; f.bloques += x * bloquesEf(bloquesEnAnio(c, anio), S.desercionBloque[c.tipo] ?? 0); f.estNucleo += x * c.nucleos;
     }
+  };
+  const PP = S.porPrograma || null, idxCoh = {};
+  for (const c of S.nuevas) {
+    const i = (idxCoh[c.tipo] = (idxCoh[c.tipo] ?? -1) + 1), g = c.tipo === 'ESPECIALIZACION' ? 'ESPECIALIZACION' : 'MAESTRIA';
+    const L = PP?.[g]?.filter(q => q.tipo === c.tipo);
+    if (L && L.length && i < (PP[g][0]?.metas?.length || 0)) {   /* metas por programa del presupuesto: cada programa con su propia meta */
+      for (const q of L) if (q.metas[i] > 0) reparto(c, q.metas[i], e => nomProg(e.prog) === q.programa);
+      continue;
+    }
+    if (c.metas > 0) reparto(c, c.metas, () => true);
   }
   const porSubnivel = {}, porTipo = {}, porUnidad = {}, out = [];
   for (const f of Object.values(filas)) {

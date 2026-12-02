@@ -264,6 +264,14 @@ describe('Especializaciones y maestrías', () => {
     assert.equal(c.bruto, 0); assert.equal(c.grupos, 3, 'siguen en clase: 3 núcleos'); assert.equal(c.programa, 'ESPECIALIZACION DE PRUEBA');
     assert.ok(R.porUnidad['MAESTRIA|Barranquilla'].neto > 0);
   });
+  test('metas de posgrado por programa del presupuesto: cada programa entra con su meta', () => {
+    const S = { nuevas: [{ tipo: 'ESPECIALIZACION', nombre: 'E 2027-1', metas: 99, bloques: 2, nucleos: 9 }, { tipo: 'ESPECIALIZACION', nombre: 'E 2027-2', metas: 99, bloques: 1, nucleos: 6 }], desercionBloque: { ESPECIALIZACION: 0, MAESTRIA: 0 },
+      porPrograma: { ESPECIALIZACION: [{ programa: 'ESPECIALIZACION DE PRUEBA', tipo: 'ESPECIALIZACION', metas: [7, 3] }, { programa: 'OTRA', tipo: 'ESPECIALIZACION', metas: [5, 5] }] } };
+    const R = proyectarPosgrado(B.posgrado, S, { nombresProg: B.nombresProg });
+    const nuevos = c => R.filas.filter(f => f.cohorte === c).reduce((a, f) => a + f.estudiantes, 0);
+    assert.ok(Math.abs(nuevos('E 2027-1') - 7) < 1e-9 && Math.abs(nuevos('E 2027-2') - 3) < 1e-9, 'la meta del programa reemplaza la de la cohorte; un programa sin estudiantes en la base no entra');
+    assert.deepEqual(AC.metasPosgradoDe(S.nuevas, null, S.porPrograma).map(q => q.metas), [12, 8]);
+  });
   test('calendario con fechas: solo cuentan los bloques que se liquidan en el año objetivo', () => {
     const q = { tipo: 'MBA', bloques: [{ nombre: 'B1', fecha: '2026-11-30' }, { nombre: 'B2', fecha: '2027-02-15' }, { nombre: 'B3', fecha: '2027-07-12' }, { nombre: 'B4', fecha: '2028-02-07' }] };
     assert.equal(bloquesEnAnio(q, 2027), 2); assert.equal(bloquesEnAnio(q, 2028), 1); assert.equal(bloquesEnAnio({ bloques: 3 }, 2027), 3);
@@ -376,6 +384,10 @@ describe('Metas comerciales e ingreso por intake', () => {
     const c = { metasPrograma: { Sabaneta: [{ programa: 'A', metas: [10, 1, 0, 2, 3] }, { programa: 'B', metas: [5, 0, 0, 0, 1] }], Barranquilla: [{ programa: 'A', metas: [4, 1, 1, 1, 1] }] } };
     validarSupuestos(c);
     assert.deepEqual(metasDesdeTabla(c).metas, { 0: [15, 1, 0, 2, 4], 6: [4, 1, 1, 1, 1] });
+    const p = { metasPosgrado: { ESPECIALIZACION: [{ programa: 'E1', tipo: 'ESPECIALIZACION', metas: [3, 2] }, { programa: 'E2', tipo: 'ESPECIALIZACION', metas: [1, 0] }], MAESTRIA: [{ programa: 'M', tipo: 'MAESTRIA', metas: [6] }, { programa: 'MBA', tipo: 'MBA', metas: [4] }] } };
+    validarSupuestos(p);
+    assert.deepEqual(metasDesdeTabla(p).metas, { 1: [4, 2], 2: [10] });
+    assert.throws(() => validarSupuestos({ metasPosgrado: { MAESTRIA: [{ programa: 'M', tipo: 'MAESTRIA', metas: [1, 2] }] } }), /metasPosgrado/);
     assert.throws(() => validarSupuestos({ metasPrograma: { Medellin: [] } }), /sede desconocida/);
     assert.throws(() => validarSupuestos({ metasPrograma: { Sabaneta: [{ programa: 'A', metas: [1] }] } }), /metasPrograma/);
     const nuevas = SUPUESTOS_POSGRADO.nuevas, r = AC.metasPosgradoDe(nuevas, { ESPECIALIZACION: [100, 50], MAESTRIAS: 30 });
