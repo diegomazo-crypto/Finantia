@@ -33,9 +33,34 @@ export function ingresoPregrado(proy, precios, { price, valorFacturado }) {
     const f = fac[e.unidad] ?? 1;
     const desc = v.bruto ? 1 - v.neto / v.bruto : 0, valor = v.bruto * f * (1 + price);
     const bruto = e.matriculados * valor, descuentos = bruto * desc;
-    filas.push({ periodo: e.periodo, unidad: e.unidad, jornada: e.jornada, matriculados: e.matriculados, valorBase: v.bruto * f, valorHistorial: v.bruto, calibracion: f, nBase: v.n, descuento: desc, valor, fuente: v.fuente, bruto, descuentos, neto: bruto - descuentos });
+    const nuevos = [1, 2, 3, 4, 5].map(k => e['n' + k] || 0);
+    filas.push({ periodo: e.periodo, unidad: e.unidad, jornada: e.jornada, matriculados: e.matriculados, nuevos, valorBase: v.bruto * f, valorHistorial: v.bruto, calibracion: f, nBase: v.n, descuento: desc, valor, fuente: v.fuente, bruto, descuentos, neto: bruto - descuentos });
     const u = (porUnidad[e.unidad] ||= { matriculados: 0, bruto: 0, descuentos: 0, neto: 0 });
     u.matriculados += e.matriculados; u.bruto += bruto; u.descuentos += descuentos; u.neto += bruto - descuentos;
   }
-  return { filas, porUnidad, calibracion: fac };
+  return { filas, porUnidad, calibracion: fac, porIntake: ingresoPorIntake(filas, proy.anioObjetivo) };
+}
+
+/**
+ * Ingreso de los nuevos del año según el intake en que entran: quien entra en el intake k paga los periodos k a 5 del año
+ * (el intake 1 paga 5, el 5 paga 1), menos los que salen en el camino. Por unidad e intake: estudiantes que entran,
+ * matrículas que pagan en el año (estudiante-periodo), periodos pagados por estudiante e ingreso bruto y neto.
+ * El resto del ingreso del año es de los antiguos.
+ */
+export function ingresoPorIntake(filas, anio) {
+  const out = {};
+  for (const f of filas) {
+    const p = Number(f.periodo.split('-')[1]), u = (out[f.unidad] ||= { intakes: [1, 2, 3, 4, 5].map(k => ({ intake: k, entran: 0, matriculas: 0, bruto: 0, neto: 0 })), antiguos: { matriculas: 0, bruto: 0, neto: 0 } });
+    let nNuevos = 0;
+    f.nuevos.forEach((n, i) => {
+      if (!n) return; nNuevos += n;
+      const o = u.intakes[i], b = n * f.valor;
+      o.matriculas += n; o.bruto += b; o.neto += b * (1 - f.descuento);
+      if (p === i + 1 && f.periodo.startsWith(`${anio}-`)) o.entran += n;
+    });
+    const a = Math.max(0, f.matriculados - nNuevos), b = a * f.valor;
+    u.antiguos.matriculas += a; u.antiguos.bruto += b; u.antiguos.neto += b * (1 - f.descuento);
+  }
+  for (const u of Object.values(out)) for (const o of u.intakes) { o.periodosPagados = 6 - o.intake; o.periodosPorEstudiante = o.entran ? o.matriculas / o.entran : 0; }
+  return out;
 }

@@ -15,7 +15,7 @@ import { inflateRawSync, createInflateRaw } from 'node:zlib';
 import { Readable } from 'node:stream';
 import { leerXlsx, recorrerXlsx } from '../servidor/presupuesto/xlsx.js';
 import { libroXlsx } from '../web/xlsx.js';
-import { construirBase, periodoNota, periodoDeFecha, tramoFuera, proyectarPosgrado, bloquesEnAnio, SUPUESTOS_POSGRADO, CALENDARIO_PREGRADO, jornadaGrupo, jornadaEstudiante, tasasDesdeHistoria, supuestosMedidos, SUPUESTOS_ACADEMICOS, proyectar, asignar, tiemposCompletos, ingresoPregrado, planeacionAcademica, generador } from '../motor/academica/index.js';
+import { construirBase, periodoNota, periodoDeFecha, tramoFuera, proyectarPosgrado, bloquesEnAnio, SUPUESTOS_POSGRADO, CALENDARIO_PREGRADO, jornadaGrupo, jornadaEstudiante, tasasDesdeHistoria, supuestosMedidos, SUPUESTOS_ACADEMICOS, proyectar, asignar, tiemposCompletos, ingresoPregrado, planeacionAcademica, generador, tablaMetas, totalesMetas, conMetas } from '../motor/academica/index.js';
 
 /* ---------- datos inventados: dos carreras de 10 núcleos con 3 comunes ---------- */
 const COMUNES = ['MATEMATICAS', 'ETICA', 'INGLES'];
@@ -348,6 +348,33 @@ describe('Servicio de planeación académica', () => {
     assert.equal((await AC.estado(db, su)).prestacion, null, 'sin versión del presupuesto 2027 no hay costos que sumar');
     const bit = (await db.query(`SELECT accion FROM bitacora WHERE modulo = 'ACADEMICA' ORDER BY id`)).rows.map(r => r.accion);
     assert.deepEqual(bit, ['CARGAR_BASE_ACADEMICA', 'CARGAR_BASE_ACADEMICA', 'CARGAR_PLANTA_ACADEMICA', 'EDITAR_SUPUESTOS_ACADEMICOS', 'EDITAR_SUPUESTOS_ACADEMICOS']);
+  });
+});
+
+describe('Metas comerciales e ingreso por intake', () => {
+  const B = construirBase({ historial: HIST, planes: PLANES, listado: LIS });
+  test('una sola tabla por programa e intake: el formato anterior se convierte sin cambiar totales ni mezcla', () => {
+    const viejo = { metas: { Sabaneta: [30, 10, 10, 10, 10], Barranquilla: [5, 2, 2, 2, 2] }, metasPrograma: { Sabaneta: [{ programa: 'ADMINISTRACION', meta: 20 }, { programa: 'CONTADURIA', meta: 10, intakes: [1] }], Barranquilla: null } };
+    const T = tablaMetas({ ...SUPUESTOS_ACADEMICOS, ...viejo });
+    assert.deepEqual(T.Sabaneta.map(q => q.metas.map(x => Math.round(x * 100) / 100)), [[20, 10, 10, 10, 10], [10, 0, 0, 0, 0]]);
+    assert.deepEqual(totalesMetas(T), { Sabaneta: [30, 10, 10, 10, 10], Barranquilla: [5, 2, 2, 2, 2] });
+    const nuevo = { metasPrograma: { Sabaneta: [{ programa: 'ADMINISTRACION', metas: [20, 10, 10, 10, 10] }, { programa: 'CONTADURIA', metas: [10, 0, 0, 0, 0] }], Barranquilla: null }, metas: viejo.metas };
+    const a = proyectar(B, { ...SUP, ...viejo }), b = proyectar(B, { ...SUP, ...nuevo });
+    assert.deepEqual(a.estados, b.estados, 'mismo resultado con los dos formatos');
+    assert.deepEqual(totalesMetas(tablaMetas(conMetas({ metas: { Sabaneta: [10, 0, 0, 0, 0], Barranquilla: [0, 0, 0, 0, 0] } }))).Sabaneta.map(Math.round), [10, 0, 0, 0, 0], 'solo totales: la tabla por defecto se escala');
+  });
+  test('los nuevos pagan desde su intake: el del intake k, a lo sumo 6 − k periodos', () => {
+    const r = planeacionAcademica(B, { supuestos: { ...SUP, pausa: 0, desercion: Object.fromEntries(Object.keys(SUPUESTOS_ACADEMICOS.desercion).map(j => [j, 0])) }, price: 0.05, ipc: 0.05 });
+    const I = r.ingreso.porIntake.Sabaneta;
+    for (const o of I.intakes) { assert.ok(o.entran > 0); assert.ok(o.periodosPorEstudiante <= 6 - o.intake + 1e-9 && o.periodosPorEstudiante > 6 - o.intake - 1.5, `intake ${o.intake}`); }
+    const tot = Object.values(r.ingreso.porIntake).reduce((a, u) => a + u.antiguos.neto + u.intakes.reduce((b, o) => b + o.neto, 0), 0);
+    assert.ok(Math.abs(tot - Object.values(r.ingreso.porUnidad).reduce((a, u) => a + u.neto, 0)) < 1, 'nuevos + antiguos = ingreso de pregrado');
+  });
+  test('el servicio acepta la tabla nueva y rechaza filas mal formadas', async () => {
+    const db = desdePGlite(new PGlite()); await migrar(db);
+    const su = await cargarActor(db, await A.inicializarSuperusuario(db, { correo: 'su@ceipa.edu.co', nombre: 'Super' }, ['ceipa.edu.co']));
+    await AC.guardarEntrada(db, su, 'supuestos', { metasPrograma: { Sabaneta: [{ programa: 'X', metas: [1, 2, 3, 4, 5] }] } });
+    await assert.rejects(AC.guardarEntrada(db, su, 'supuestos', { metasPrograma: { Sabaneta: [{ programa: 'X', metas: [1, 2] }] } }), /Metas por programa/);
   });
 });
 

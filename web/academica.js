@@ -198,17 +198,62 @@ function vIngreso(c, r) {
     ${columnasPeriodo(periodos)}
     <div class="leyenda"><span><b class="s1"></b>Sabaneta</span><span><b class="s2"></b>Barranquilla</span></div></div>
 
-    <div class="tarjeta"><h2>De dónde sale el ingreso: unidad y jornada</h2>
-    <p class="nota">Ingreso neto del año por jornada del estudiante. Al lado: ingreso neto · matrículas de núcleo × valor neto de cada una. La gráfica omite las combinaciones con menos de 30 matrículas; la tabla las trae todas.</p>
-    ${barrasH(grupos.filter(g => g.matriculados >= 30).map(g => ({ etiqueta: `${g.unidad} · ${JOR_C[g.jornada]}`, partes: [{ v: g.neto, clase: g.unidad === 'Sabaneta' ? 's1' : 's2', tip: `${g.unidad} · ${JOR_C[g.jornada]}: ingreso neto ${M(g.neto)} (${P(g.neto / T.neto)} del total) · ${n0(g.matriculados)} matrículas · bruto ${pesos(g.bruto / g.matriculados)} − descuento ${P(g.descuentos / g.bruto)} = neto ${pesos(g.neto / g.matriculados)} por matrícula` }], texto: `${M(g.neto)} · ${n0(g.matriculados)} × ${pesos(g.neto / g.matriculados)}` })), { izq: 250, der: 250 })}
-    ${tabla(['Unidad · jornada', 'Matrículas de núcleo', 'Valor bruto por matrícula', 'Descuento', 'Valor neto por matrícula', 'Ingreso neto', '% del total'],
-      grupos.map(g => fila([`${g.unidad} · ${JOR_C[g.jornada]}`, n0(g.matriculados), pesos(g.bruto / g.matriculados), P(g.descuentos / g.bruto), pesos(g.neto / g.matriculados), M(g.neto), P(g.neto / T.neto)])),
-      fila(['Total', n0(T.matriculados), pesos(T.bruto / T.matriculados), P(T.descuentos / T.bruto), pesos(T.neto / T.matriculados), M(T.neto), '100%'], 'total'))}
-    <p class="nota">Cómo se calcula: valor por matrícula = promedio del último año por unidad y jornada (si hay menos de 30 matrículas, el de la unidad) × (1 + ${P(r.price)}). El descuento es el de ese mismo promedio. Ingreso = matrículas proyectadas × valor. El paso a paso está en «Cómo se calcula».</p>
+    <div class="tarjeta"><h2>Ingreso por sede, nivel, modalidad y jornada</h2>
+    <p class="nota">Pregrado (matrículas de núcleo) y posgrado (bloques liquidados en el año). Subtotales por sede y por nivel. La gráfica muestra sede · nivel · modalidad.</p>
+    ${(() => { const G = agrupadoIngreso(F, r.posgrado), TT = G.reduce((a, g) => a + g.neto, 0), byK = {};
+      for (const g of G) { const k = `${g.sede} · ${g.nivel} · ${g.modalidad}`; (byK[k] ||= { k, sede: g.sede, neto: 0 }).neto += g.neto; }
+      return barrasH(Object.values(byK).filter(x => x.neto > 0).sort((a, b) => b.neto - a.neto).map(x => ({ etiqueta: x.k, partes: [{ v: x.neto, clase: x.sede === 'Sabaneta' ? 's1' : 's2', tip: `${x.k}: ingreso neto ${M(x.neto)} (${P(x.neto / TT)} del total)` }], texto: `${M(x.neto)} · ${P(x.neto / TT)}` })), { izq: 330, der: 170 })
+        + tablaAgrupada(G, TT); })()}
+    <p class="nota">Pregrado: valor por matrícula = promedio del último año por unidad y jornada (si hay menos de 30 matrículas, el de la unidad) × (1 + ${P(r.price)}); el descuento es el de ese mismo promedio. Posgrado: bloques liquidados en el año × valor del bloque. El paso a paso está en «Cómo se calcula».</p>
     <details><summary>Detalle por periodo, unidad y jornada</summary>
     ${tabla(['Periodo · unidad · jornada', 'Matrículas', 'Valor', 'Descuento', 'Fuente del valor', 'Ingreso neto'], F.filter(f => f.matriculados >= 0.5).map(f => fila([`${f.periodo} · ${f.unidad} · ${f.jornada}`, n0(f.matriculados), pesos(f.valor), P(f.descuento), f.fuente, M(f.neto)])))}</details></div>`;
-  c.insertAdjacentHTML('beforeend', tarjetaPosgrado(r));
+  c.insertAdjacentHTML('beforeend', tarjetaIntakes(r) + tarjetaPosgrado(r));
   activarTips(c);
+}
+
+/* Modalidad y jornada de cada código de jornada del estudiante (pregrado) */
+const MOD_JOR = { PD: ['Presencial', 'Diurna'], PN: ['Presencial', 'Nocturna'], HN: ['Híbrida', 'Nocturna'], HV: ['Híbrida', 'Virtual'], V: ['Virtual', '—'], BD: ['Presencial', 'Diurna'], BN: ['Presencial e híbrida', 'Nocturna'] };
+const NIVELES = ['Pregrado', 'Especialización', 'Maestrías', 'MBA'];
+/* Filas por sede · nivel · modalidad · jornada (pregrado y posgrado) */
+function agrupadoIngreso(F, G) {
+  const o = {};
+  const add = (sede, nivel, modalidad, jornada, cant, bruto, desc, neto) => {
+    const x = (o[[sede, nivel, modalidad, jornada].join('|')] ||= { sede, nivel, modalidad, jornada, cant: 0, bruto: 0, descuentos: 0, neto: 0 });
+    x.cant += cant; x.bruto += bruto; x.descuentos += desc; x.neto += neto;
+  };
+  for (const f of F) { const [m, j] = MOD_JOR[f.jornada] || [f.jornada, '—']; add(f.unidad, 'Pregrado', m, j, f.matriculados, f.bruto, f.descuentos, f.neto); }
+  for (const f of G?.filas || []) add(f.unidad, TIPO_N[f.tipo] || f.tipo, f.modalidad ? f.modalidad.charAt(0) + f.modalidad.slice(1).toLowerCase() : '—', '—', f.bloques || 0, f.bruto, f.descuentos, f.neto);
+  const ordS = s => (s === 'Sabaneta' ? 0 : s === 'Barranquilla' ? 1 : 2);
+  return Object.values(o).filter(x => Math.abs(x.neto) >= 0.5 || x.cant >= 0.5).sort((a, b) => ordS(a.sede) - ordS(b.sede) || a.sede.localeCompare(b.sede) || NIVELES.indexOf(a.nivel) - NIVELES.indexOf(b.nivel) || b.neto - a.neto);
+}
+function tablaAgrupada(G, TT) {
+  const sum = L => L.reduce((a, x) => ({ cant: a.cant + x.cant, bruto: a.bruto + x.bruto, descuentos: a.descuentos + x.descuentos, neto: a.neto + x.neto }), { cant: 0, bruto: 0, descuentos: 0, neto: 0 });
+  const celdas = x => [n0(x.cant), M(x.bruto), x.bruto ? P(x.descuentos / x.bruto) : '—', M(x.neto), P(x.neto / TT)];
+  const filas = [];
+  for (const sede of [...new Set(G.map(g => g.sede))]) {
+    const S1 = G.filter(g => g.sede === sede);
+    filas.push(fila([`<b>${esc(sede)}</b>`, '', '', ...celdas(sum(S1))], 'total'));
+    for (const nivel of [...new Set(S1.map(g => g.nivel))]) {
+      const N1 = S1.filter(g => g.nivel === nivel);
+      filas.push(fila([`&nbsp;&nbsp;${esc(nivel)}`, '', '', ...celdas(sum(N1))], 'sub'));
+      for (const g of N1) filas.push(fila(['', esc(g.modalidad), esc(g.jornada), ...celdas(g)]));
+    }
+  }
+  return tabla(['Sede · nivel', 'Modalidad', 'Jornada', 'Matrículas o bloques', 'Ingreso bruto', 'Descuento', 'Ingreso neto', '% del total'], filas, fila(['Total', '', '', ...celdas(sum(G))], 'total'));
+}
+/* Ingreso de los nuevos según su intake: quien entra en el intake k paga los periodos k a 5 del año */
+function tarjetaIntakes(r) {
+  const I = r.ingreso.porIntake; if (!I) return '';
+  const A = r.anioObjetivo;
+  return `<div class="tarjeta"><h2>Ingreso de los nuevos ${A} según el intake de ingreso</h2>
+    <p class="nota">Quien entra en el intake 1 paga en ${A} los cinco periodos; el del intake 2, cuatro; … el del intake 5, uno. «Periodos pagados por estudiante» es el promedio real: descuenta a quienes desertan o se van a reserva en el camino. El resto del ingreso de pregrado del año es de los antiguos.</p>
+    ${UNIDADES.filter(u => I[u]).map(u => { const X = I[u], tn = X.intakes.reduce((a, o) => a + o.neto, 0), tot = tn + X.antiguos.neto;
+      return tabla([`Intake · ${u}`, 'Entran', 'Periodos en el año', 'Periodos pagados por estudiante', 'Matrículas pagadas', 'Ingreso neto', '% de la sede'],
+        X.intakes.map(o => fila([`Intake ${o.intake}`, n0(o.entran), String(o.periodosPagados), nf1.format(o.periodosPorEstudiante), n0(o.matriculas), M(o.neto), P(o.neto / tot)]))
+          .concat([fila(['Nuevos del año', n0(X.intakes.reduce((a, o) => a + o.entran, 0)), '', '', n0(X.intakes.reduce((a, o) => a + o.matriculas, 0)), M(tn), P(tn / tot)], 'sub'),
+            fila(['Antiguos', '', '', '', n0(X.antiguos.matriculas), M(X.antiguos.neto), P(X.antiguos.neto / tot)])]),
+        fila([`Total ${u}`, '', '', '', n0(X.intakes.reduce((a, o) => a + o.matriculas, 0) + X.antiguos.matriculas), M(tot), '100%'], 'total')); }).join('')}
+    <p class="nota">Matrículas pagadas = estudiante-periodo de pregrado. Sale de la simulación: cada nuevo se sigue periodo a periodo desde su intake.</p></div>`;
 }
 
 const SUB_N = { ESPECIALIZACION: 'Especializaciones', MAESTRIA: 'Maestrías y MBA' };
@@ -253,6 +298,34 @@ function vSupuestos(c, d, mod) {
         <button type="button" class="btn primario" id="ac-subir">Cargar</button></div>
         <p class="nota">Los archivos se leen en el servidor y no se guardan: solo queda la base sin documentos ni nombres (programa, estado, núcleos pendientes y jornada de cada estudiante), las tasas medidas y el valor promedio de matrícula.</p>` : ''}
     </div>
+    <div class="tarjeta"><h2>Metas comerciales de estudiantes nuevos</h2>
+      <p class="nota">Una sola tabla por sede: nuevos por programa en cada intake (periodos 1 a 5). El total de cada intake es la suma de la columna. 0 = el programa no abre en ese intake. Dentro de cada programa, la jornada sale de la mezcla de los nuevos del año en curso.</p>
+      ${['Sabaneta', 'Barranquilla'].map(u => { const Lm = d.metasComerciales?.[u] || []; const tot = [0, 1, 2, 3, 4].map(k => Lm.reduce((a, q) => a + (+q.metas[k] || 0), 0));
+        return tabla([`Programa · ${u}`, 'Intake 1', 'Intake 2', 'Intake 3', 'Intake 4', 'Intake 5', 'Año'], Lm.map((q, i) => fila([q.programa ? esc(q.programa) : 'Todos los programas', ...q.metas.map((v, k) => inp(`mt-${u}-${i}-${k}`, Math.round(v * 10) / 10, '1')), `<b id="mt-${u}-${i}-t">${n0(q.metas.reduce((a, b) => a + b, 0))}</b>`])),
+          fila([`Total ${u}`, ...tot.map((v, k) => `<b id="mt-${u}-t${k}">${n0(v)}</b>`), `<b id="mt-${u}-tt">${n0(tot.reduce((a, b) => a + b, 0))}</b>`], 'total')); }).join('')}
+      <h3>Posgrado: meta de nuevos por cohorte</h3>
+      ${(() => { const D = d.porDefecto.supuestos.posgrado, G = { ...D, ...(S.posgrado || {}) }, Nw = G.nuevas || D.nuevas;
+        return tabla(['Cohorte nueva', 'Meta de nuevos'], Nw.map((q, i) => fila([esc(q.nombre || `${TIPO_N[q.tipo]} ${q.ingreso || ''}`), inp(`pn-${i}-m`, q.metas, '1')]))); })()}
+      <p class="nota">Por defecto: Sabaneta, Así Vamos 2027 en el intake 1 y el escenario Moderado del presupuesto en los intakes 2 a 5; Barranquilla, las metas por programa que envió la Rectoría. Especializaciones 465 en dos cohortes; maestrías y MBA 57 (por confirmar).</p>
+    </div>
+    <div class="tarjeta"><h2>Calendario académico</h2>
+      <h3>Pregrado</h3>
+      ${(() => { const CD = d.porDefecto.supuestos.calendario, CA = S.calendario || CD;
+        return `<p class="nota">Cargado con la ${esc(CA.resolucion || CD.resolucion)}. Las fechas son editables: si el Consejo Académico expide otra resolución, actualícelas aquí y guarde.</p>`
+          + tabla(['Periodo de pregrado (8 semanas)', 'Inicio de clases', 'Fin'], CA.periodos.map((q, i) => fila([esc(q.periodo), inpF(`cp-${i}-a`, q.inicio), inpF(`cp-${i}-b`, q.fin)]))); })()}
+      <p class="nota">Pregrado: la proyección usa cinco periodos de 8 semanas por año; las fechas son de referencia y coinciden con los cinco periodos del calendario.</p>
+      <h3>Posgrado: inicio de clases y liquidación de cada bloque</h3>
+      ${(() => { const D = d.porDefecto.supuestos.posgrado, G = { ...D, ...(S.posgrado || {}) }, C = G.continuan || D.continuan, Nw = G.nuevas || D.nuevas;
+        const g = (k, t) => ({ ...D[k], ...(G[k] || {}) })[t];
+        const AO = d.base?.periodoActual ? Number(d.base.periodoActual.slice(0, 4)) + 1 : 2027;
+        const enA = q => (Array.isArray(q.bloques) ? q.bloques.filter(x => String(x.fecha || '').startsWith(AO + '-')).length : +q.bloques || 0);
+        const celdas = (q, pre) => [0, 1, 2, 3].map(j => { const x = Array.isArray(q.bloques) ? q.bloques[j] : null; return x ? `<small>${esc(x.nombre)}</small><br>${inpF(`${pre}-f${j}`, x.fecha)}` : '—'; });
+        const nom = q => esc(q.nombre || `${TIPO_N[q.tipo]} ${q.ingreso || ''}`);
+        return tabla(['Cohortes que continúan', 'Inicio de clases', 'Liquidación 1', 'Liquidación 2', 'Liquidación 3', 'Liquidación 4', `Bloques ${AO}`], C.map((q, i) => fila([nom(q), inpF(`pc-${i}-i`, q.inicio), ...celdas(q, `pc-${i}`), String(enA(q))])))
+          + tabla(['Cohortes nuevas', `Núcleos en ${AO}`, 'Inicio de clases', 'Liquidación 1', 'Liquidación 2', 'Liquidación 3', 'Liquidación 4', `Bloques ${AO}`], Nw.map((q, i) => fila([nom(q), inp(`pn-${i}-n`, q.nucleos, '1'), inpF(`pn-${i}-i`, q.inicio), ...celdas(q, `pn-${i}`), String(enA(q))]))); })()}
+
+      <p class="nota">Fechas de liquidación de cada bloque según el calendario académico (fecha límite de pago o cierre de la ventana de liquidación). El ingreso de un bloque cuenta en el año en que se liquida; «Bloques en el año» se recalcula al guardar. Metas por defecto: especializaciones 465 (presupuesto, en dos cohortes); maestrías y MBA 57 repartidos con la mezcla de 2026 (por confirmar).</p>
+    </div>
     <div class="tarjeta"><h2>Supuestos de la proyección</h2>
       ${notaTasas(d.base?.tasas)}
       ${tabla(['Jornada', 'Deserción %', 'Medida', 'Pérdida %', 'Medida', ...(H ? ['Ausente al siguiente', 'Regresa al siguiente'] : []), 'Tope de grupo', 'Mínimo para abrir'], JOR.map(j => fila([`${j} · ${JOR_N[j]}`,
@@ -265,8 +338,6 @@ function vSupuestos(c, d, mod) {
         <label class="campo">Recuperación de una sola vez % (si no hay regreso por tiempo)${H ? '' : ' (ESTIMADO, no medido)'}${inp('ac-recup', pct(S.recuperacion))}</label>
         <label class="campo">Núcleos pendientes que puede tomar (ventana)${inp('ac-ventana', S.ventana, '1')}</label>
         <label class="campo">Réplicas${inp('ac-replicas', S.replicas, '1')}</label>
-        <label class="campo">Incremento de precio %${inp('ac-price', pct(S.price))}</label>
-        <label class="campo">IPC para cátedra y mentores %${inp('ac-ipc', pct(S.ipc))}</label>
       </div>
       <h3>Regreso de la reserva según el tiempo por fuera</h3>
       ${(() => { const RM = d.base?.tasas?.regresoPorTiempo || {}, RS = S.regresoPorTiempo && Object.keys(S.regresoPorTiempo).length ? S.regresoPorTiempo : (d.medidos?.regresoPorTiempo || {}); return tabla(['Periodos por fuera', 'Regreso por periodo %', 'Medido', 'Casos'], TRAMOS.map((t, i) => fila([t, inp(`rt-${i}`, RS[t] != null ? pct(RS[t]) : ''), RM[t] ? P(RM[t].regreso) : '—', RM[t] ? n0(RM[t].observaciones) : '—']))); })()}
@@ -279,41 +350,28 @@ function vSupuestos(c, d, mod) {
           + `<div class="formfila"><label class="campo">Mellizos (núcleos de 4 créditos que se cursan de a dos en el periodo)<select id="ac-mell" ${edita ? '' : 'disabled'}>${[['abiertos', 'El segundo solo si su grupo abre'], ['true', 'Siempre los dos'], ['false', 'Uno por periodo']].map(([v, t]) => `<option value="${v}" ${String(S.mellizos ?? D.mellizos) === v ? 'selected' : ''}>${t}</option>`).join('')}</select></label></div>`
           + `<label class="campo">Núcleos que se cursan sin grupo programado (uno por línea)<textarea id="ac-singrupo" rows="2" style="width:100%" ${edita ? '' : 'disabled'}>${esc(SG.join('\n'))}</textarea></label>`
           + `<label class="campo">Núcleos distintos que se dictan en un mismo grupo (uno por línea: nombre del grupo = núcleo; núcleo; …)<textarea id="ac-gcomp" rows="3" style="width:100%" ${edita ? '' : 'disabled'}>${esc(GCo.map(g => `${g.nombre} = ${g.nucleos.join('; ')}`).join('\n'))}</textarea></label>`; })()}
-      <h3>Nuevos por programa (Así Vamos 2027)</h3>
-      ${(() => { const D = d.porDefecto.supuestos.metasPrograma, MP = { ...D, ...(S.metasPrograma || {}) };
-        return ['Sabaneta', 'Barranquilla'].map(u => { const L = MP[u]; return L && L.length ? tabla([`Programa (${u})`, 'Meta intake 1', 'Abre en intakes (vacío = todos)'], L.map((q, i) => fila([esc(q.programa), inp(`mp-${u}-${i}`, q.meta, '1'), `<input type="text" id="mpi-${u}-${i}" value="${esc((q.intakes || []).join(','))}" style="width:90px" ${edita ? '' : 'disabled'}>`])))
-          : `<p class="nota">${u}: sin metas por programa; los nuevos se reparten con la mezcla de programas de los nuevos del año en curso.</p>`; }).join(''); })()}
-      <p class="nota">Las metas por programa reparten los nuevos de cada intake (los totales por intake siguen siendo los de «Nuevos por intake»). Dentro de cada programa, la jornada sale de la mezcla de los nuevos del año en curso.</p>
-      <h3>Calendario académico</h3>
-      ${(() => { const CD = d.porDefecto.supuestos.calendario, CA = S.calendario || CD;
-        return `<p class="nota">Cargado con la ${esc(CA.resolucion || CD.resolucion)}. Las fechas son editables: si el Consejo Académico expide otra resolución, actualícelas aquí y guarde.</p>`
-          + tabla(['Periodo de pregrado (8 semanas)', 'Inicio de clases', 'Fin'], CA.periodos.map((q, i) => fila([esc(q.periodo), inpF(`cp-${i}-a`, q.inicio), inpF(`cp-${i}-b`, q.fin)]))); })()}
-      <p class="nota">Pregrado: la proyección usa cinco periodos de 8 semanas por año; las fechas son de referencia y coinciden con los cinco periodos del calendario.</p>
-      <h3>Especializaciones, MBA y maestrías: cohortes y bloques</h3>
+      <h3>Posgrado: deserción, grupos y reserva</h3>
       ${(() => { const D = d.porDefecto.supuestos.posgrado, G = { ...D, ...(S.posgrado || {}) }, C = G.continuan || D.continuan, Nw = G.nuevas || D.nuevas;
         const g = (k, t) => ({ ...D[k], ...(G[k] || {}) })[t];
         const AO = d.base?.periodoActual ? Number(d.base.periodoActual.slice(0, 4)) + 1 : 2027;
         const enA = q => (Array.isArray(q.bloques) ? q.bloques.filter(x => String(x.fecha || '').startsWith(AO + '-')).length : +q.bloques || 0);
         const celdas = (q, pre) => [0, 1, 2, 3].map(j => { const x = Array.isArray(q.bloques) ? q.bloques[j] : null; return x ? `<small>${esc(x.nombre)}</small><br>${inpF(`${pre}-f${j}`, x.fecha)}` : '—'; });
         const nom = q => esc(q.nombre || `${TIPO_N[q.tipo]} ${q.ingreso || ''}`);
-        return tabla(['Cohortes que continúan', 'Inicio de clases', 'Liquidación 1', 'Liquidación 2', 'Liquidación 3', 'Liquidación 4', `Bloques ${AO}`], C.map((q, i) => fila([nom(q), inpF(`pc-${i}-i`, q.inicio), ...celdas(q, `pc-${i}`), String(enA(q))])))
-          + tabla(['Cohortes nuevas', 'Meta de nuevos', `Núcleos en ${AO}`, 'Inicio de clases', 'Liquidación 1', 'Liquidación 2', 'Liquidación 3', 'Liquidación 4', `Bloques ${AO}`], Nw.map((q, i) => fila([nom(q), inp(`pn-${i}-m`, q.metas, '1'), inp(`pn-${i}-n`, q.nucleos, '1'), inpF(`pn-${i}-i`, q.inicio), ...celdas(q, `pn-${i}`), String(enA(q))])))
-          + tabla(['Tipo', 'Deserción entre bloques %', 'Núcleos del bloque en curso', 'Máximo de núcleos por año'], TIPOS.map(t => fila([TIPO_N[t], inp(`pd-${t}`, pct(g('desercionBloque', t))), inp(`pe-${t}`, g('enCurso', t), '1'), inp(`px-${t}`, g('maxAnio', t), '1')])))
+        return tabla(['Tipo', 'Deserción entre bloques %', 'Núcleos del bloque en curso', 'Máximo de núcleos por año'], TIPOS.map(t => fila([TIPO_N[t], inp(`pd-${t}`, pct(g('desercionBloque', t))), inp(`pe-${t}`, g('enCurso', t), '1'), inp(`px-${t}`, g('maxAnio', t), '1')])))
           + `<div class="formfila"><label class="campo">Posgrado: regreso de la reserva %${inp('pg-rec', pct(G.recuperacion))}</label><label class="campo">Posgrado: tope de grupo${inp('pg-tope', G.tope, '1')}</label><label class="campo">Posgrado: mínimo para abrir${inp('pg-min', G.minimo, '1')}</label></div>`; })()}
-      <p class="nota">Fechas de liquidación de cada bloque según el calendario académico (fecha límite de pago o cierre de la ventana de liquidación). El ingreso de un bloque cuenta en el año en que se liquida; «Bloques en el año» se recalcula al guardar. Metas por defecto: especializaciones 465 (presupuesto, en dos cohortes); maestrías y MBA 57 repartidos con la mezcla de 2026 (por confirmar).</p>
-      <h3>Valor de matrícula: calibración con la facturación</h3>
+    </div>
+    <div class="tarjeta"><h2>Valor de matrícula</h2>
+      <div class="formfila"><label class="campo">Incremento de precio %${inp('ac-price', pct(S.price))}</label></div>
       ${tabla(['Unidad', 'Bruto por matrícula en el historial', 'Bruto facturado por matrícula (opcional)', 'Ajuste'], ['Sabaneta', 'Barranquilla'].map(u => { const h = d.base?.precios?.valores?.[u]?.bruto, f = S.valorFacturado?.[u]; return fila([u, h ? pesos(h) : '—', inp(`vf-${u}`, f ?? '', '1000'), h && f ? P(f / h - 1) : 'sin ajuste']); }))}
       <p class="nota">Si se escribe el bruto facturado por matrícula (estudiante-periodo) del año base, todos los valores de esa unidad se ajustan en esa proporción; el % de descuento no cambia. Vacío: se usa el historial.</p>
-      <h3>Nuevos por intake (periodos 1 a 5)</h3>
-      ${tabla(['Unidad', 'P1', 'P2', 'P3', 'P4', 'P5'], ['Sabaneta', 'Barranquilla'].map(u => fila([u, ...S.metas[u].map((v, i) => inp(`meta-${u}-${i}`, v, '1'))])))}
-      <p class="nota">Por defecto, las metas del escenario Moderado del presupuesto.</p>
-      ${edita ? '<div class="formfila"><button type="button" class="btn primario" id="ac-guardar-sup">Guardar supuestos</button><button type="button" class="btn" id="ac-def-sup">Volver a los de por defecto</button></div>' : ''}
     </div>
+    ${edita ? '<div class="tarjeta"><div class="formfila"><button type="button" class="btn primario" id="ac-guardar-sup">Guardar supuestos</button><button type="button" class="btn" id="ac-def-sup">Volver a los de por defecto</button></div><p class="nota">Guarda las metas, el calendario, la proyección y el valor de matrícula de esta pantalla.</p></div>' : ''}
     <div class="tarjeta"><h2>Planta docente y asignación</h2>
       <p class="nota">${d.entradas.planta.length ? `Planta cargada (${esc(d.cargas.planta?.nombre || '')}, ${fecha(d.cargas.planta?.actualizadoEn)}): tiempos completos equivalentes que continúan más nuevos: ${Object.entries(fte).map(([s, f]) => `${esc(s)} ${nf1.format(f)}`).join(' · ')}.` : 'Sin planta cargada: los grupos van todos a cátedra.'}</p>
       ${edita ? `<div class="formfila"><label class="campo">Planta docente por cargo y sede, o la nómina por cargo del presupuesto (CSV o Excel)<input type="file" id="ac-planta" accept=".xlsx,.csv,.txt"></label></div>
         <p class="nota">Columnas: sede (o proceso), cargo, dedicacion (1 o 0,5; si falta, «medio tiempo» en el cargo = 0,5), continuan, nuevos, vacantes. De la nómina por cargo se toman los procesos «Docentes…». No se guardan salarios.</p>` : ''}
       <div class="formfila">
+        <label class="campo">IPC para cátedra y mentores %${inp('ac-ipc', pct(S.ipc))}</label>
         <label class="campo">Tradicional: grupos por TC al año${inp('as-trad', Ae.tradicional?.grupos_por_TC_anio ?? A0.tradicional.grupos_por_TC_anio, '1')}</label>
         <label class="campo">Vértice: grupos del día por TC al año${inp('as-dia', Ae.vertice?.grupos_dia_por_TC_anio ?? A0.vertice.grupos_dia_por_TC_anio, '1')}</label>
         <label class="campo">Vértice: núcleos liderados por TC al año${inp('as-noche', Ae.vertice?.nucleos_noche_por_TC_anio ?? A0.vertice.nucleos_noche_por_TC_anio, '1')}</label>
@@ -341,11 +399,11 @@ function vSupuestos(c, d, mod) {
     desercion: Object.fromEntries(JOR.map(j => [j, num(`des-${j}`) / 100])), perdida: Object.fromEntries(JOR.map(j => [j, num(`per-${j}`) / 100])),
     tope: Object.fromEntries(JOR.map(j => [j, num(`tope-${j}`)])), minimo: Object.fromEntries(JOR.map(j => [j, num(`min-${j}`)])),
     pausa: num('ac-pausa') / 100, recuperacion: num('ac-recup') / 100, ventana: num('ac-ventana'), replicas: num('ac-replicas'), price: num('ac-price') / 100, ipc: num('ac-ipc') / 100,
-    metas: Object.fromEntries(['Sabaneta', 'Barranquilla'].map(u => [u, [0, 1, 2, 3, 4].map(i => num(`meta-${u}-${i}`))])),
+    metas: Object.fromEntries(['Sabaneta', 'Barranquilla'].map(u => [u, [0, 1, 2, 3, 4].map(k => (d.metasComerciales[u] || []).reduce((a, q, i) => a + num(`mt-${u}-${i}-${k}`), 0))])),
     nocturnaBarranquillaPropia: $('#ac-bnprop').checked,
     mellizos: ({ true: true, false: false, abiertos: 'abiertos' })[$('#ac-mell').value],
-    metasPrograma: (() => { const D = d.porDefecto.supuestos.metasPrograma, MP = { ...D, ...(S.metasPrograma || {}) };
-      return Object.fromEntries(['Sabaneta', 'Barranquilla'].map(u => [u, MP[u] && MP[u].length ? MP[u].map((q, i) => { const it = $(`#mpi-${u}-${i}`).value.split(/[,; ]+/).map(Number).filter(x => x >= 1 && x <= 5); return { programa: q.programa, meta: num(`mp-${u}-${i}`), ...(it.length ? { intakes: it } : {}) }; }) : null])); })(),
+    metasPrograma: Object.fromEntries(['Sabaneta', 'Barranquilla'].map(u => { const Lm = d.metasComerciales[u] || [];
+      return [u, Lm.some(q => q.programa) ? Lm.map((q, i) => ({ programa: q.programa, metas: [0, 1, 2, 3, 4].map(k => num(`mt-${u}-${i}-${k}`)) })) : null]; })),
     equivalencias: Object.fromEntries($('#ac-equiv').value.split('\n').map(l => l.split('=').map(x => x.trim())).filter(x => x.length === 2 && x[0] && x[1])),
     gruposCompartidos: $('#ac-gcomp').value.split('\n').map(l => l.split('=')).filter(x => x.length === 2 && x[0].trim()).map(([n, l]) => ({ nombre: n.trim(), nucleos: l.split(';').map(x => x.trim()).filter(Boolean) })).filter(g => g.nucleos.length >= 2),
     sinGrupo: $('#ac-singrupo').value.split('\n').map(x => x.trim()).filter(Boolean),
@@ -359,6 +417,13 @@ function vSupuestos(c, d, mod) {
     regresoPorTiempo: TRAMOS.every((t, i) => $(`#rt-${i}`).value.trim()) ? Object.fromEntries(TRAMOS.map((t, i) => [t, num(`rt-${i}`) / 100])) : null,
     valorFacturado: Object.fromEntries(['Sabaneta', 'Barranquilla'].map(u => [u, $(`#vf-${u}`).value.trim() ? num(`vf-${u}`) : null]))
   }, 'Supuestos guardados');
+  for (const u of ['Sabaneta', 'Barranquilla']) {
+    const Lm = d.metasComerciales[u] || [];
+    const sumar = () => { const col = [0, 1, 2, 3, 4].map(k => Lm.reduce((a, q, i) => a + (num(`mt-${u}-${i}-${k}`) || 0), 0));
+      Lm.forEach((q, i) => { $(`#mt-${u}-${i}-t`).textContent = n0([0, 1, 2, 3, 4].reduce((a, k) => a + (num(`mt-${u}-${i}-${k}`) || 0), 0)); });
+      col.forEach((v, k) => { $(`#mt-${u}-t${k}`).textContent = n0(v); }); $(`#mt-${u}-tt`).textContent = n0(col.reduce((a, b) => a + b, 0)); };
+    Lm.forEach((q, i) => [0, 1, 2, 3, 4].forEach(k => { $(`#mt-${u}-${i}-${k}`).oninput = sumar; }));
+  }
   if ($('#ac-medidos')) $('#ac-medidos').onclick = () => {
     const m = d.medidos;
     for (const j of JOR) { $(`#des-${j}`).value = pct(m.desercion[j]); $(`#per-${j}`).value = pct(m.perdida[j]); }

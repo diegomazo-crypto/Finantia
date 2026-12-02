@@ -2,7 +2,7 @@
  * Planeación académica de pregrado: simulación por estudiante (Monte Carlo) de los próximos periodos.
  *
  * Cada periodo de 8 semanas:
- *  1. Entran los nuevos (metas por intake, repartidos con la mezcla de programa y jornada de los nuevos del año en curso).
+ *  1. Entran los nuevos (tabla de metas comerciales por programa e intake; la jornada sale de la mezcla de los nuevos del año en curso).
  *  2. Cada estudiante activo se matricula o entra en reserva (pausa). Quien está en reserva tiene una sola oportunidad de volver,
  *     el periodo siguiente, con la tasa de recuperación (es lo que se mide: ausente en p+1 que vuelve en p+2); si no vuelve,
  *     sale (noVuelven; en el resumen por periodo se suma a los desertores). Con `regresoPorTiempo`, en cambio, el regreso es
@@ -25,7 +25,7 @@ export const SUPUESTOS_ACADEMICOS = {
   recuperacion: 0.60,          /* ESTIMADO (no medido): de quienes entran en reserva, los que vuelven el periodo siguiente (una sola oportunidad) */
   regresoPorTiempo: null,      /* {'1','2','3','4-5','6-10','11+'} → regreso por periodo según periodos por fuera; si se da, reemplaza la recuperación de una sola vez */
   valorFacturado: { Sabaneta: null, Barranquilla: null }, /* bruto facturado por matrícula del año base; si se da, calibra el valor del historial */
-  metas: { Sabaneta: [685, 202, 248, 300, 169], Barranquilla: [140, 34, 42, 51, 29] },
+  metas: { Sabaneta: [685, 202, 248, 300, 169], Barranquilla: [140, 34, 42, 51, 29] },  /* totales por intake del formato anterior (sin tabla por programa) */
   crecimiento: 0,              /* crecimiento anual de las metas después del año objetivo */
   tope: { PD: 40, PN: 40, HN: 40, HV: 40, V: 60, BD: 40, BN: 40 },  /* Barranquilla 40: Diego verificó los salones (2026-12-01) */
   minimo: { PD: 12, PN: 12, HN: 12, HV: 12, V: 15, BD: 8, BN: 8 },
@@ -44,30 +44,76 @@ export const SUPUESTOS_ACADEMICOS = {
   ],  /* núcleos que el estudiante cursa sin grupo programado (como lo hace el equipo) */
   nocturnaBarranquillaPropia: true,     /* el híbrido nocturno de Barranquilla va en grupos propios (BN), no con Sabaneta; la virtual sí se junta */
   mellizos: 'abiertos',                 /* núcleos de 4 créditos se cursan de a dos en el periodo: true = siempre; 'abiertos' = el segundo solo si su grupo abre; false = no */
-  /* metas de nuevos por programa (Así Vamos 2027, intake 1; Barranquilla enviada aparte por Diego): reparten los nuevos de cada intake; null = la mezcla de los nuevos del año en curso.
-     programa = nombre del programa en los planes; intakes = en qué intakes abre (vacío = todos). Dentro del programa, la jornada y el código salen de la mezcla del año en curso. */
+  /* metas comerciales: nuevos por programa e intake (Así Vamos 2027 en el intake 1; Barranquilla enviada aparte por Diego; los intakes 2 a 5
+     reparten la meta del escenario Moderado del presupuesto en proporción a la del intake 1). programa = nombre del programa en los planes;
+     0 = no abre en ese intake. Dentro del programa, la jornada y el código salen de la mezcla de los nuevos del año en curso. */
   metasPrograma: {
     Sabaneta: [
-      { programa: 'ADMINISTRACION DE NEGOCIOS INTERNACIONALES', meta: 86 }, { programa: 'ADMINISTRACION DE EMPRESAS', meta: 130 },
-      { programa: 'ADMINISTRACION DE MERCADEO', meta: 76 }, { programa: 'ADMINISTRACION HUMANA', meta: 44 },
-      { programa: 'ADMINISTRACION FINANCIERA', meta: 50 }, { programa: 'CONTADURIA PUBLICA', meta: 38 },
-      { programa: 'MARKETING DIGITAL', meta: 80 }, { programa: 'DERECHO', meta: 48, intakes: [1] },
-      { programa: 'INGENIERIA DE SISTEMAS', meta: 43 }, { programa: 'INGENIERIA FINANCIERA Y DE RIESGO', meta: 35 },
-      { programa: 'INGENIERIA INDUSTRIAL', meta: 18 }, { programa: 'INGENIERIA ROBOTICA', meta: 15 },
-      { programa: 'ESTADISTICA Y CIENCIA DE DATOS', meta: 22 }
+      { programa: 'ADMINISTRACION DE NEGOCIOS INTERNACIONALES', metas: [86, 27, 33, 41, 23] },
+      { programa: 'ADMINISTRACION DE EMPRESAS', metas: [130, 41, 51, 61, 35] },
+      { programa: 'ADMINISTRACION DE MERCADEO', metas: [76, 24, 30, 36, 20] },
+      { programa: 'ADMINISTRACION HUMANA', metas: [44, 14, 17, 21, 12] },
+      { programa: 'ADMINISTRACION FINANCIERA', metas: [50, 16, 19, 24, 13] },
+      { programa: 'CONTADURIA PUBLICA', metas: [38, 12, 15, 18, 10] },
+      { programa: 'MARKETING DIGITAL', metas: [80, 25, 31, 38, 21] },
+      { programa: 'DERECHO', metas: [48, 0, 0, 0, 0] },
+      { programa: 'INGENIERIA DE SISTEMAS', metas: [43, 14, 17, 20, 11] },
+      { programa: 'INGENIERIA FINANCIERA Y DE RIESGO', metas: [35, 11, 14, 16, 9] },
+      { programa: 'INGENIERIA INDUSTRIAL', metas: [18, 6, 7, 8, 5] },
+      { programa: 'INGENIERIA ROBOTICA', metas: [15, 5, 6, 7, 4] },
+      { programa: 'ESTADISTICA Y CIENCIA DE DATOS', metas: [22, 7, 8, 10, 6] }
     ],
     Barranquilla: [
-      { programa: 'ADMINISTRACION DE EMPRESAS', meta: 26 }, { programa: 'ADMINISTRACION HUMANA', meta: 17 },
-      { programa: 'ADMINISTRACION FINANCIERA', meta: 11 }, { programa: 'CONTADURIA PUBLICA', meta: 14 },
-      { programa: 'ADMINISTRACION DE MERCADEO', meta: 13 }, { programa: 'ADMINISTRACION DE NEGOCIOS INTERNACIONALES', meta: 14 },
-      { programa: 'INGENIERIA INDUSTRIAL', meta: 7 }, { programa: 'INGENIERIA DE SISTEMAS', meta: 5 },
-      { programa: 'DERECHO', meta: 13, intakes: [1] }, { programa: 'INGENIERIA FINANCIERA Y DE RIESGO', meta: 5 },
-      { programa: 'MARKETING DIGITAL', meta: 5 }, { programa: 'ESTADISTICA Y CIENCIA DE DATOS', meta: 5 },
-      { programa: 'INGENIERIA ROBOTICA', meta: 5 }
+      { programa: 'ADMINISTRACION DE EMPRESAS', metas: [26, 7, 8, 10, 6] },
+      { programa: 'ADMINISTRACION HUMANA', metas: [17, 5, 5, 7, 4] },
+      { programa: 'ADMINISTRACION FINANCIERA', metas: [11, 3, 4, 4, 3] },
+      { programa: 'CONTADURIA PUBLICA', metas: [14, 4, 5, 6, 3] },
+      { programa: 'ADMINISTRACION DE MERCADEO', metas: [13, 4, 4, 5, 3] },
+      { programa: 'ADMINISTRACION DE NEGOCIOS INTERNACIONALES', metas: [14, 4, 4, 6, 3] },
+      { programa: 'INGENIERIA INDUSTRIAL', metas: [7, 2, 2, 3, 2] },
+      { programa: 'INGENIERIA DE SISTEMAS', metas: [5, 1, 2, 2, 1] },
+      { programa: 'DERECHO', metas: [13, 0, 0, 0, 0] },
+      { programa: 'INGENIERIA FINANCIERA Y DE RIESGO', metas: [5, 1, 2, 2, 1] },
+      { programa: 'MARKETING DIGITAL', metas: [5, 1, 2, 2, 1] },
+      { programa: 'ESTADISTICA Y CIENCIA DE DATOS', metas: [5, 1, 2, 2, 1] },
+      { programa: 'INGENIERIA ROBOTICA', metas: [5, 1, 2, 2, 1] }
     ]
   }
 };
 export { claveNucleo };
+
+/**
+ * Tabla única de metas comerciales: nuevos por programa e intake (1 a 5) en cada unidad.
+ * Formato: { Sabaneta: [{ programa, metas: [i1, i2, i3, i4, i5] }], Barranquilla: [...] }. El total de cada intake es la suma de la columna.
+ * Compatibilidad con el formato anterior ({ programa, meta, intakes } más los totales por intake en `metas`): la meta de cada intake
+ * se reparte entre los programas que abren en él en proporción a su meta, así que los totales y la mezcla quedan iguales.
+ * Sin programas en una unidad: una sola fila «Todos los programas» con los totales (la mezcla es la de los nuevos del año en curso).
+ */
+export function tablaMetas(S) {
+  const out = {};
+  for (const u of ['Sabaneta', 'Barranquilla']) {
+    const L = S.metasPrograma?.[u], tot = S.metas?.[u] || [0, 0, 0, 0, 0];
+    if (!Array.isArray(L) || !L.length) { out[u] = [{ programa: null, metas: tot.slice() }]; continue; }
+    if (L.every(q => Array.isArray(q.metas))) { out[u] = L.map(q => ({ programa: q.programa, metas: q.metas.slice(0, 5) })); continue; }
+    const abre = (q, k) => !(Array.isArray(q.intakes) && q.intakes.length) || q.intakes.includes(k + 1);
+    out[u] = L.map(q => ({ programa: q.programa, metas: tot.map((T, k) => { const d = L.reduce((a, x) => a + (abre(x, k) ? x.meta || 0 : 0), 0); return abre(q, k) && d ? T * (q.meta || 0) / d : 0; }) }));
+  }
+  return out;
+}
+/**
+ * Si se dan solo los totales por intake (`metas`, formato anterior) sin tabla por programa, la tabla por defecto
+ * se escala a esos totales: la mezcla de programas es la de por defecto y los totales, los dados.
+ */
+export function conMetas(sup = {}) {
+  const S = { ...SUPUESTOS_ACADEMICOS, ...sup };
+  if (sup.metas && !sup.metasPrograma) {
+    const T = tablaMetas(SUPUESTOS_ACADEMICOS), D = totalesMetas(T);
+    S.metasPrograma = Object.fromEntries(Object.entries(T).map(([u, L]) => [u, L.map(q => ({ programa: q.programa, metas: q.metas.map((m, k) => (D[u][k] ? m * (sup.metas[u]?.[k] ?? D[u][k]) / D[u][k] : 0)) }))]));
+  }
+  return S;
+}
+/** Totales por intake de la tabla de metas. */
+export const totalesMetas = T => Object.fromEntries(Object.entries(T).map(([u, L]) => [u, [0, 1, 2, 3, 4].map(k => L.reduce((a, q) => a + (q.metas[k] || 0), 0))]));
 
 /** Generador reproducible (mulberry32). */
 export function generador(semilla) {
@@ -103,7 +149,7 @@ function mezcla(par) {
  * @returns {{ periodos, anioObjetivo, supuestos, estados, programacion, alternas, rango, replicaMediana }}
  */
 export function proyectar(base, sup = {}) {
-  const S = { ...SUPUESTOS_ACADEMICOS, ...sup };
+  const S = conMetas(sup);
   const PER = periodosDesde(base.periodoActual, S.periodos);
   const RT = S.regresoPorTiempo && Object.keys(S.regresoPorTiempo).length ? S.regresoPorTiempo : null;
   const anio0 = Number(base.periodoActual.slice(0, 4)), anioObjetivo = anio0 + 1;
@@ -135,17 +181,16 @@ export function proyectar(base, sup = {}) {
   const mezN = { Sabaneta: mezcla(mixN.Sabaneta), Barranquilla: mezcla(mixN.Barranquilla) };
   /* con metas por programa: mezcla por intake = meta del programa × participación de cada código y jornada dentro del programa */
   const progDe = pr => claveNucleo(base.nombresProg?.[pr] || '');
-  const mezNI = {};
+  const mezNI = {}, TM = tablaMetas(S), TOT = totalesMetas(TM);
   for (const u of ['Sabaneta', 'Barranquilla']) {
-    const L = S.metasPrograma?.[u]; if (!Array.isArray(L) || !L.length) continue;
+    const L = TM[u].filter(q => q.programa); if (!L.length) continue;
     const fam = {}; for (const [k, w] of Object.entries(mixN[u])) { const f = progDe(Number(k.split('|')[0])); (fam[f] ||= {})[k] = w; }
     mezNI[u] = [1, 2, 3, 4, 5].map(tp => {
       const par = {};
       for (const q of L) {
-        if (Array.isArray(q.intakes) && q.intakes.length && !q.intakes.includes(tp)) continue;
-        const F = fam[claveNucleo(q.programa)]; if (!F || !(q.meta > 0)) continue;
+        const F = fam[claveNucleo(q.programa)], m = q.metas[tp - 1]; if (!F || !(m > 0)) continue;
         const t = Object.values(F).reduce((a, b) => a + b, 0);
-        for (const [k, w] of Object.entries(F)) par[k] = (par[k] || 0) + q.meta * w / t;
+        for (const [k, w] of Object.entries(F)) par[k] = (par[k] || 0) + m * w / t;
       }
       return Object.keys(par).length ? mezcla(par) : mezN[u];
     });
@@ -168,12 +213,12 @@ export function proyectar(base, sup = {}) {
       if (ti >= 1) {
         for (const u of ['Sabaneta', 'Barranquilla']) {
           const z = mezNI[u]?.[tp - 1] || mezN[u]; if (!z.claves.length) continue;
-          const tot = (S.metas[u]?.[tp - 1] || 0) * Math.pow(1 + (S.crecimiento || 0), Math.max(0, ty - anioObjetivo));
+          const tot = (TOT[u]?.[tp - 1] || 0) * Math.pow(1 + (S.crecimiento || 0), Math.max(0, ty - anioObjetivo));
           const n = Math.floor(tot) + (rnd() < tot - Math.floor(tot) ? 1 : 0);
           for (let q = 0; q < n; q++) {
             const [pr, seg] = z.claves[elegir(rnd, z.pesos, z.total)].split('|');
             const plan = base.planes[`${pr}|${ultimoPlan[pr]}`]; if (!plan) continue;
-            E.push({ pend: plan.slice(), seg: segDe(u, seg), bq: bnPropia(u, seg), u, st: 'A', forz: true, skip: false, cur: -1 });
+            E.push({ pend: plan.slice(), seg: segDe(u, seg), bq: bnPropia(u, seg), u, st: 'A', forz: true, skip: false, cur: -1, ik: ty === anioObjetivo ? tp : 0 });
           }
         }
       }
@@ -214,10 +259,11 @@ export function proyectar(base, sup = {}) {
       /* resultado del periodo */
       for (const s of E) {
         if (s.st === 'D' || s.st === 'G') continue;
-        const key = `${t}|${s.u}|${s.seg}`, o = (estados[key] ||= { matriculados: 0, reserva: 0, graduados: 0, desertores: 0, noVuelven: 0 });
+        const key = `${t}|${s.u}|${s.seg}`, o = (estados[key] ||= { matriculados: 0, reserva: 0, graduados: 0, desertores: 0, noVuelven: 0, n1: 0, n2: 0, n3: 0, n4: 0, n5: 0 });
         if (s.st === 'X') { s.st = 'D'; o.noVuelven++; continue; }
         if (s.cur !== -1) {
           o.matriculados++;
+          if (s.ik && t.startsWith(`${anioObjetivo}-`)) o['n' + s.ik]++;   /* nuevos del año objetivo por intake de ingreso */
           const ap = s.cur.filter(() => rnd() >= S.perdida[s.seg]).sort((a, b) => b - a);
           for (const i of ap) s.pend.splice(i, 1);
           s.cur = -1;

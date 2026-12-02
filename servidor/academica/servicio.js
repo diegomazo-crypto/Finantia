@@ -20,7 +20,7 @@ import { falla, DATOS_INVALIDOS, NO_ENCONTRADO } from '../errores.js';
 import { leerXlsx, recorrerXlsx, nombresHojas, esZip } from '../presupuesto/xlsx.js';
 import { leerCsv } from '../presupuesto/nomina.js';
 import { DEFAULTS } from '../../motor/parametros.js';
-import { construirBase, aObjetos, planeacionAcademica, resumenPorPeriodo, SUPUESTOS_ACADEMICOS, PARAMETROS_ASIGNACION, JORNADAS, explicarCostos, supuestosMedidos, TRAMOS_FUERA, SUBNIVELES, TIPOS_POSGRADO, SUPUESTOS_POSGRADO, CALENDARIO_PREGRADO } from '../../motor/academica/index.js';
+import { construirBase, aObjetos, planeacionAcademica, resumenPorPeriodo, SUPUESTOS_ACADEMICOS, PARAMETROS_ASIGNACION, JORNADAS, explicarCostos, supuestosMedidos, TRAMOS_FUERA, SUBNIVELES, TIPOS_POSGRADO, SUPUESTOS_POSGRADO, CALENDARIO_PREGRADO, tablaMetas, conMetas } from '../../motor/academica/index.js';
 
 const M = 'ACADEMICA';
 export const TAMANO_MAXIMO = 60 * 1024 * 1024;
@@ -34,6 +34,9 @@ const nombreArchivo = n => String(n || '').normalize('NFC').replace(/[\\/\x00-\x
 
 /** Supuestos económicos por defecto: precio e IPC del escenario Moderado del presupuesto. */
 export const SUPUESTOS_POR_DEFECTO = { ...SUPUESTOS_ACADEMICOS, price: DEFAULTS.Moderado.price, ipc: DEFAULTS.Moderado.ipc, posgrado: SUPUESTOS_POSGRADO, calendario: CALENDARIO_PREGRADO };
+
+/** Supuestos con los que se calcula: los guardados sobre los de por defecto (con la tabla de metas escalada si solo hay totales). */
+export const supuestosEfectivos = (guardados = {}) => ({ ...SUPUESTOS_POR_DEFECTO, ...guardados, metasPrograma: conMetas(guardados).metasPrograma });
 
 async function filasDe(nombre, bytes, op = {}) {
   if (/\.xlsx$/i.test(nombre) || esZip(bytes)) return leerXlsx(bytes, (d, max) => inflateRawSync(d, { maxOutputLength: max }), op);
@@ -210,8 +213,9 @@ function validarSupuestos(s) {
     if (typeof M !== 'object' || Array.isArray(M)) falla(DATOS_INVALIDOS, 'Metas por programa inválidas');
     for (const [u, L] of Object.entries(M)) {
       if (!['Sabaneta', 'Barranquilla'].includes(u)) falla(DATOS_INVALIDOS, `Unidad desconocida en metas por programa: ${u}`);
-      if (L != null && !(Array.isArray(L) && L.length <= 60 && L.every(q => q && typeof q.programa === 'string' && q.programa.length <= 120 && typeof q.meta === 'number' && q.meta >= 0 && q.meta <= 10000
-        && (q.intakes == null || (Array.isArray(q.intakes) && q.intakes.every(i => [1, 2, 3, 4, 5].includes(i))))))) falla(DATOS_INVALIDOS, 'Metas por programa inválidas');
+      if (L != null && !(Array.isArray(L) && L.length <= 60 && L.every(q => q && typeof q.programa === 'string' && q.programa.trim() && q.programa.length <= 120 && (Array.isArray(q.metas)
+        ? q.metas.length === 5 && q.metas.every(x => typeof x === 'number' && x >= 0 && x <= 10000)
+        : typeof q.meta === 'number' && q.meta >= 0 && q.meta <= 10000 && (q.intakes == null || (Array.isArray(q.intakes) && q.intakes.every(i => [1, 2, 3, 4, 5].includes(i)))))))) falla(DATOS_INVALIDOS, 'Metas por programa inválidas');
     }
   }
   if (s.calendario != null) {
@@ -275,7 +279,7 @@ function calcular(baseId, base, entradas) {
   const clave = baseId + '|' + JSON.stringify(entradas);
   if (!cache.has(clave)) {
     if (cache.size > 6) cache.clear();
-    const s = { ...SUPUESTOS_POR_DEFECTO, ...entradas.supuestos };
+    const s = supuestosEfectivos(entradas.supuestos);
     /* regreso escalonado: si no se ha escrito, se usa el medido en la historia (si la base lo trae) */
     if (!(s.regresoPorTiempo && Object.keys(s.regresoPorTiempo).length)) s.regresoPorTiempo = supuestosMedidos(base.tasas, s)?.regresoPorTiempo || null;
     const r = planeacionAcademica(base, { supuestos: s, asignacion: entradas.asignacion, planta: entradas.planta, price: s.price, ipc: s.ipc });
@@ -329,7 +333,8 @@ export async function estado(db, actor, { baseId = null } = {}) {
     ent[r.tipo] = { contenido: json(r.contenido), nombre: r.nombre, actualizadoEn: r.actualizado_en, actualizadoPor: r.por };
   const entradas = { supuestos: ent.supuestos?.contenido || {}, asignacion: ent.asignacion?.contenido || {}, planta: ent.planta?.contenido || [] };
   const out = { bases, entradas, cargas: Object.fromEntries(Object.entries(ent).map(([k, v]) => [k, { nombre: v.nombre, actualizadoEn: v.actualizadoEn, actualizadoPor: v.actualizadoPor }])),
-    porDefecto: { supuestos: SUPUESTOS_POR_DEFECTO, asignacion: PARAMETROS_ASIGNACION }, base: null, resultado: null };
+    porDefecto: { supuestos: SUPUESTOS_POR_DEFECTO, asignacion: PARAMETROS_ASIGNACION }, base: null, resultado: null,
+    metasComerciales: tablaMetas(supuestosEfectivos(entradas.supuestos)) };
   const id = baseId ?? bases[0]?.id;
   if (id == null) return out;
   const b = (await db.query('SELECT id, contenido FROM academica_base WHERE id = $1', [id])).rows[0];
@@ -337,7 +342,7 @@ export async function estado(db, actor, { baseId = null } = {}) {
   const base = json(b.contenido);
   out.base = { id: Number(b.id), periodoActual: base.periodoActual, tasas: base.tasas, precios: base.precios, resumen: bases.find(x => x.id === Number(b.id))?.resumen };
   /* supuestos que resultan de las tasas medidas (para el botón «Usar las tasas medidas»; no se aplican solos) */
-  out.medidos = supuestosMedidos(base.tasas, { ...SUPUESTOS_POR_DEFECTO, ...entradas.supuestos });
+  out.medidos = supuestosMedidos(base.tasas, supuestosEfectivos(entradas.supuestos));
   out.resultado = calcular(Number(b.id), base, entradas);
   if (veDetalleSensible(actor, M)) out.prestacion = await prestacionPresupuesto(db, out.resultado.anioObjetivo).catch(() => null);
   return out;
