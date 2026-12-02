@@ -277,11 +277,13 @@ describe('Especializaciones y maestrías', () => {
     assert.ok(Math.abs(B.posgrado.precios.valores.ESPECIALIZACION.bruto - 21 * 12000000 / 62) < 1e-6, 'incluye la matrícula del retirado'); assert.equal(B.posgrado.precios.valores.MAESTRIA.neto, 2250000);
     assert.ok(!/70000\d{4}/.test(JSON.stringify(B.posgrado)));
   });
+  /* calendario por defecto, pero con el específico de la especialización 2026 liquidado en 2026 (para aislar a los nuevos) */
+  const sinEspecifico2027 = () => SUPUESTOS_POSGRADO.continuan.map(c => (c.tipo === 'ESPECIALIZACION' ? { ...c, bloques: [{ nombre: 'Específico', fecha: '2026-11-13' }] } : c));
   test('proyección: bloques del calendario por cohorte, grupos e ingreso con precio', () => {
     assert.ok(B.posgrado.estudiantes.every(e => e.ingreso === '2026' && e.tipo === e.sub));
     const vb = B.posgrado.precios.porBloque;
     assert.ok(Math.abs(vb.ESPECIALIZACION.bruto - 12000000) < 1e-6 && vb.MAESTRIA.neto === 9000000);
-    const S = { nuevas: [{ tipo: 'ESPECIALIZACION', nombre: 'E 2027-1', metas: 10, bloques: 2, nucleos: 9 }], desercionBloque: { ESPECIALIZACION: 0.1, MAESTRIA: 0 } };
+    const S = { nuevas: [{ tipo: 'ESPECIALIZACION', nombre: 'E 2027-1', metas: 10, bloques: 2, nucleos: 9 }], desercionBloque: { ESPECIALIZACION: 0.1, MAESTRIA: 0 }, continuan: sinEspecifico2027() };
     const R = proyectarPosgrado(B.posgrado, S, { price: 0.1, nombresProg: B.nombresProg });
     const e = R.porTipo.ESPECIALIZACION, m = R.porTipo.MAESTRIA;
     assert.ok(Math.abs(e.bloques - 10 * 1.9) < 1e-9, 'continúan 2026: 0 bloques; nuevos 2 bloques con 10% de deserción entre ellos');
@@ -303,11 +305,11 @@ describe('Especializaciones y maestrías', () => {
     const q = { tipo: 'MBA', bloques: [{ nombre: 'B1', fecha: '2026-11-30' }, { nombre: 'B2', fecha: '2027-02-15' }, { nombre: 'B3', fecha: '2027-07-12' }, { nombre: 'B4', fecha: '2028-02-07' }] };
     assert.equal(bloquesEnAnio(q, 2027), 2); assert.equal(bloquesEnAnio(q, 2028), 1); assert.equal(bloquesEnAnio({ bloques: 3 }, 2027), 3);
     const D = SUPUESTOS_POSGRADO, n = c => bloquesEnAnio(c, 2027);
-    assert.deepEqual(D.continuan.map(n), [0, 1, 2, 2], 'Res. 016: especialización 2026 ya liquidó; el bloque 4 del MBA 2025 se dicta en 2027; MBA y maestrías 2026 liquidan 2 bloques en 2027');
+    assert.deepEqual(D.continuan.map(n), [1, 1, 2, 2], 'el específico de la especialización 2026-2 se factura en diciembre y el bloque 4 del MBA 2025 se dicta en 2027: ingreso de 2027; MBA y maestrías 2026 liquidan 2 bloques en 2027');
     assert.deepEqual(D.nuevas.map(n), [2, 1, 3, 1, 2], 'el específico de la especialización 2027-2 se liquida en diciembre: es ingreso de 2028');
     assert.equal(bloquesEnAnio({ bloques: [{ fecha: '2026-12-10' }, { fecha: '2027-12-01' }] }, 2027), 1, 'diciembre pasa al año siguiente');
     assert.equal(CALENDARIO_PREGRADO.periodos.length, 5);
-    const S = { nuevas: [{ tipo: 'ESPECIALIZACION', nombre: 'E 2027-1', metas: 10, nucleos: 9, bloques: [{ nombre: 'Gerencial', fecha: '2027-02-15' }, { nombre: 'Específico', fecha: '2028-01-20' }] }], desercionBloque: { ESPECIALIZACION: 0 } };
+    const S = { nuevas: [{ tipo: 'ESPECIALIZACION', nombre: 'E 2027-1', metas: 10, nucleos: 9, bloques: [{ nombre: 'Gerencial', fecha: '2027-02-15' }, { nombre: 'Específico', fecha: '2028-01-20' }] }], desercionBloque: { ESPECIALIZACION: 0 }, continuan: sinEspecifico2027() };
     const R = proyectarPosgrado(B.posgrado, S, {});
     assert.equal(R.anioObjetivo, 2027); assert.equal(R.porTipo.ESPECIALIZACION.bloques, 10, 'el específico pasa a 2028');
   });

@@ -27,7 +27,8 @@ export const CALENDARIO_PREGRADO = {
 export const SUPUESTOS_POSGRADO = {
   /* fechas de liquidación de cada bloque (Res. 016 de 2026); cuentan las del año objetivo (diciembre pasa al año siguiente) */
   continuan: [
-    { tipo: 'ESPECIALIZACION', ingreso: '2026', nombre: 'Especialización 2026-2', inicio: '', bloques: [b('Específico', '2026-11-13')] },
+    /* específico de la Especialización 2026-2: se dicta del 9 al 13 de noviembre de 2026, se factura en diciembre y es ingreso de 2027 (Diego, 2026-12-02) */
+    { tipo: 'ESPECIALIZACION', ingreso: '2026', nombre: 'Especialización 2026-2', inicio: '', bloques: [b('Específico', '2026-12-01')] },
     /* bloque 4 del MBA 2025-1: se liquida del 30 de noviembre al 4 de diciembre de 2026, se paga hasta febrero y se dicta en 2027 (Diego, 2026-12-02) */
     { tipo: 'MBA', ingreso: '2025', nombre: 'MBA 2025-1', inicio: '2025-08-04', bloques: [b('Bloque 4', '2026-12-04')] },
     { tipo: 'MBA', ingreso: '2026', nombre: 'MBA 2026-1', inicio: '2026-08-10', bloques: [b('Bloque 2', '2027-02-15'), b('Bloque 3', '2027-07-12'), b('Bloque 4', '2028-02-07')] },
