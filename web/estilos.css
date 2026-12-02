@@ -1,16 +1,17 @@
-/* Finantia 2.0 · misma paleta y tipografía que Finantia 1.0 */
+/* Finantia 2.0 · tipografía de Finantia 1.0. Paleta apta para daltonismo (Diego, 2026-12-02): favorable en azul, desfavorable
+   en naranja, nunca rojo contra verde; todo indicador con color lleva además flecha, símbolo o texto. */
 :root {
   --bg: #F3F5F4; --surface: #FFFFFF; --sunk: #E9EEEC; --ink: #16222B; --muted: #5A6871; --line: #D8DFDC;
-  --accent: #1D5D73; --accent-soft: #D6E6EC; --mark: #B97A22; --pos: #2E7A4D; --pos-soft: #D9EEDF; --neg: #B0393A; --neg-soft: #F6DCDA;
+  --accent: #1D5D73; --accent-soft: #D6E6EC; --mark: #B97A22; --pos: #1F6FB2; --pos-soft: #DCE8F6; --neg: #C4540C; --neg-soft: #FBE2CF;
   --f-body: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif; --f-disp: "IBM Plex Serif", Georgia, serif; --r: 10px;
   color-scheme: light;
 }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
   --bg: #0E1418; --surface: #161F25; --sunk: #1C2730; --ink: #E5ECEA; --muted: #9AA8AF; --line: #2A3740;
-  --accent: #74B6CB; --accent-soft: #1F3A45; --mark: #E0A955; --pos: #6CC28F; --pos-soft: #1D3A2A; --neg: #EB7E76; --neg-soft: #44231F; color-scheme: dark } }
+  --accent: #74B6CB; --accent-soft: #1F3A45; --mark: #E0A955; --pos: #7DB6EA; --pos-soft: #1C3250; --neg: #F2A065; --neg-soft: #4A2A14; color-scheme: dark } }
 :root[data-theme="dark"] {
   --bg: #0E1418; --surface: #161F25; --sunk: #1C2730; --ink: #E5ECEA; --muted: #9AA8AF; --line: #2A3740;
-  --accent: #74B6CB; --accent-soft: #1F3A45; --mark: #E0A955; --pos: #6CC28F; --pos-soft: #1D3A2A; --neg: #EB7E76; --neg-soft: #44231F; color-scheme: dark }
+  --accent: #74B6CB; --accent-soft: #1F3A45; --mark: #E0A955; --pos: #7DB6EA; --pos-soft: #1C3250; --neg: #F2A065; --neg-soft: #4A2A14; color-scheme: dark }
 
 * { box-sizing: border-box }
 html, body { margin: 0 }
@@ -199,7 +200,9 @@ label.casilla{display:inline-flex;align-items:center;gap:.4em;margin-right:1.2em
 .btn.chico{padding:.15em .6em;font-size:.85em;margin-left:.6em}
 
 /* Ejecución presupuestal */
-.sem { display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: var(--line); vertical-align: 0; margin-right: 6px; flex: none }
+.sem { display: inline-grid; place-items: center; width: 15px; height: 15px; border-radius: 50%; background: var(--line); color: #fff; font: 700 10px/1 var(--f-body); vertical-align: -2px; margin-right: 6px; flex: none }
+.sem::before { content: '–' } .sem.verde::before { content: '✓' } .sem.amarillo::before { content: '!' } .sem.rojo::before { content: '✕' } .sem.azul::before { content: '↓' }
+.sem.gris { color: var(--ink) }
 .sem.verde { background: var(--pos) } .sem.amarillo { background: var(--mark) } .sem.rojo { background: var(--neg) } .sem.azul { background: var(--accent) }
 .sem-t { font-size: 12px; color: var(--muted); margin-right: 10px }
 .kpi.sem-borde { border-left: 4px solid var(--line) }
@@ -287,8 +290,10 @@ tr.clic { cursor: pointer } tr.clic:hover td { background: var(--accent-soft) }
 .sel-unidades .chip { display: inline-flex; gap: 4px; align-items: center; white-space: nowrap; cursor: pointer }
 
 /* Costos y gastos: alertas frente a 2026E */
-td.cg-bajo { background: var(--accent-soft) } td.cg-sobre { background: var(--neg-soft) }
-.leyenda b.cg-bajo { background: var(--accent-soft); border: 1px solid var(--accent) } .leyenda b.cg-sobre { background: var(--neg-soft); border: 1px solid var(--neg) }
+td.cg-bajo { background: var(--pos-soft) } td.cg-sobre { background: var(--neg-soft) }
+td.cg-bajo::before, .leyenda b.cg-bajo::before { content: '▼'; color: var(--pos); font-size: 9px; margin-right: 4px } td.cg-sobre::before, .leyenda b.cg-sobre::before { content: '▲'; color: var(--neg); font-size: 9px; margin-right: 4px }
+.leyenda b.cg-bajo { background: var(--pos-soft); border: 1px solid var(--pos) } .leyenda b.cg-sobre { background: var(--neg-soft); border: 1px solid var(--neg) }
+.leyenda b.cg-bajo, .leyenda b.cg-sobre { display: inline-grid; place-items: center; width: 16px; height: 14px } .leyenda b.cg-bajo::before, .leyenda b.cg-sobre::before { margin: 0 }
 /* Asistente flotante (chat) en cada página */
 #chat { position: fixed; right: 20px; bottom: 20px; z-index: 50 }
 .chat-btn { border: 0; border-radius: 999px; padding: 12px 18px; background: var(--accent); color: #fff; font: inherit; font-weight: 600; cursor: pointer; box-shadow: 0 4px 16px rgba(0,0,0,.18) }

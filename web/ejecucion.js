@@ -14,7 +14,8 @@ import { analizar, interpretar, RUBROS, UMBRAL } from '/motor/ejecucion.js';
 const MESES_L = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
 const MES_C = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
 const COLOR = { verde: 'En línea', amarillo: 'Alerta', rojo: 'Desviación', azul: 'Baja ejecución', gris: 'Sin movimiento' };
-const sem = (c, txt = true) => `<span class="sem ${c}" title="${COLOR[c] || ''}"></span>${txt ? `<span class="sem-t">${COLOR[c] || ''}</span>` : ''}`;
+const SIMBOLO = { verde: '✓', amarillo: '!', rojo: '✕', azul: '↓', gris: '–' };
+const sem = (c, txt = true) => `<span class="sem ${c}" title="${COLOR[c] || ''}" role="img" aria-label="${COLOR[c] || ''}"></span>${txt ? `<span class="sem-t">${COLOR[c] || ''}</span>` : ''}`;
 const TOTALES = new Set(['NET', 'MD', 'MB', 'RO', 'RN']);
 /** % de ejecución, salvo en resultados con presupuesto negativo o cero (ahí se lee la diferencia). */
 const pctTxt = r => (r.pct == null || (r.tipo === 'ingreso' && (r.ppto <= 0 || r.real < 0)) ? '—' : P(r.pct));
@@ -180,7 +181,7 @@ function graficoRubros(rubros) {
     ${[0, 0.5, 1, 1.5].map(p => `<line class="${p === 1 ? 'ref' : 'eje'}" x1="${X(p)}" x2="${X(p)}" y1="${T - 4}" y2="${H - 18}"/><text class="tick" x="${X(p)}" y="${H - 4}" text-anchor="middle">${p * 100} %</text>`).join('')}
     ${xs.map((x, i) => {
       const y = T + i * fila, p = x.pct ?? (x.sinPpto ? MAX : 0);
-      return `<text class="et" x="${L - 8}" y="${y + 16}" text-anchor="end">${esc(x.t.length > 30 ? x.t.slice(0, 29) + '…' : x.t)}</text>
+      return `<text class="et" x="${L - 8}" y="${y + 16}" text-anchor="end">${esc(x.t.length > 28 ? x.t.slice(0, 27) + '…' : x.t)} ${SIMBOLO[x.color] || ''}</text>
         <rect class="b ${x.color}" x="${L}" y="${y + 5}" width="${Math.max(1, X(p) - L)}" height="15" rx="3"><title>${esc(x.t)}: ${M(x.real)} de ${M(x.ppto)}</title></rect>
         <text class="v" x="${Math.min(X(p), W - R) + 6}" y="${y + 16}">${x.pct == null ? (x.sinPpto ? 'sin ppto.' : '—') : Math.round(x.pct * 100) + ' %'}${p > MAX ? ' ›' : ''}</text>`;
     }).join('')}</svg></div>`;
