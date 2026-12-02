@@ -45,10 +45,9 @@ export const SUPUESTOS_POSGRADO = {
   ],
   desercionBloque: { ESPECIALIZACION: 0.05, MBA: 0.03, MAESTRIA: 0.03 },
   /* valor neto de un bloque en el año objetivo por «TIPO|sede», en lugar del promedio de la historia (el descuento sigue siendo el
-     de la historia). PROVISIONAL: maestrías de Sabaneta a 5,75 M neto 2027 (5,41 M neto 2026 sin prepagos × 1,063), el extremo
-     bajo de la triangulación de la auditoría; el promedio (6,24 M) está inflado por cuatro pagos del programa completo
-     (Diego, 2026-12-02). Se revisa con la facturación de posgrado 2026. */
-  netoBloque: { 'MAESTRIA|Sabaneta': 5750000 },
+     de la historia). Vacío por defecto: en maestrías de Sabaneta el bloque de la historia ya queda por debajo del valor triangulado
+     por la auditoría (2026-12-02); el promedio inflado venía de Barranquilla, con descuento cerca de 12%. */
+  netoBloque: {},
   enCurso: { ESPECIALIZACION: 3, MBA: 4, MAESTRIA: 4 },
   maxAnio: { ESPECIALIZACION: 9, MBA: 8, MAESTRIA: 8 },
   recuperacion: 0.5,
