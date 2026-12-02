@@ -335,6 +335,10 @@ describe('Servicio de planeación académica', () => {
     assert.equal(r.resumen.estudiantes, 160); assert.equal(r.resumen.periodoActual, '2026-05');
     const g = (await db.query('SELECT contenido::text AS t FROM academica_base')).rows[0].t;
     assert.ok(!/90000\d{4}/.test(g));
+    const { contextoAcademica } = await import('../servidor/presupuesto/contextos.js');
+    const cx = await contextoAcademica(db, su), tx = JSON.stringify(cx);
+    assert.ok(cx.porPeriodo.length && Object.keys(cx.gruposPorPeriodoJornadaTipo).length && Object.keys(cx.ingresoPregradoPorSede).length, 'el asistente recibe grupos e ingreso agregados');
+    assert.ok(!/90000\d{4}/.test(tx), 'sin documentos de estudiantes');
   });
   test('carga la historia completa sin listado y ofrece las tasas medidas', async () => {
     const r = await AC.subirBase(db, su, [archivo('historial', 'historia.csv', HISTC), archivo('planes', 'planes.csv', PLANES)]);

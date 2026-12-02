@@ -8,6 +8,7 @@
 import { $, M, Mn, P, accion, api, app, esc, fecha, modulo, nf0, nf1 } from './comun.js';
 import { libroXlsx } from './xlsx.js';
 import { vCalculo } from './academica_calculo.js';
+import { fijarChat } from './chat.js';
 
 const JOR = ['PD', 'PN', 'HN', 'HV', 'V', 'BD', 'BN'];
 const JOR_N = { PD: 'Presencial diurna', PN: 'Presencial nocturna', HN: 'Híbrida nocturna', HV: 'Híbrida virtual', V: 'Virtual', BD: 'Barranquilla diurna', BN: 'Barranquilla nocturna' };
@@ -32,6 +33,7 @@ export async function pantallaAcademica() {
   app.querySelectorAll('[data-vista]').forEach(a => a.onclick = e => { e.preventDefault(); est.vista = a.dataset.vista; pantallaAcademica(); });
   const c = $('#ac-cuerpo');
   if (!VISTAS.some(([k]) => k === est.vista)) est.vista = 'resumen';
+  fijarChat({ modulo: 'ACADEMICA', anio: r?.anioObjetivo || d.delPresupuesto?.anio || new Date().getFullYear() + 1, pagina: VISTAS.find(([k]) => k === est.vista)?.[1] });
   if (!r) {
     c.innerHTML = `<div class="tarjeta"><h2>Falta cargar la base académica</h2>
       <p>Esta vista se llena cuando se carga la base de estudiantes. En el módulo <a href="#/supuestos/base">Supuestos › Base académica</a>, en «Cargar una base nueva»:</p>

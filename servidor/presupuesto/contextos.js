@@ -80,3 +80,32 @@ export async function contextoPlaneacion(db, actor, anio, { escenario = null } =
       meses: r.caja.meses.map((m, i) => ({ mes: MESES[i], entradas: mill(m.TE), salidas: mill(m.TS), flujoNeto: mill(m.FN), saldoFinal: mill(m.SF) })) }]))
   };
 }
+
+/**
+ * Planeación académica: proyección de estudiantes y grupos, costo de docencia por modelo y sede, ingreso de pregrado
+ * por sede y programa y posgrado por tipo y cohorte. Todo agregado: sin estudiantes, profesores ni salarios.
+ */
+export async function contextoAcademica(db, actor) {
+  const { estado } = await import('../academica/servicio.js');
+  const d = await estado(db, actor);
+  const r = d.resultado;
+  if (!r) return { aviso: 'Todavía no hay base académica cargada.' };
+  const red = v => (v == null || !isFinite(v) ? null : Math.round(v * 10) / 10);
+  const grupos = {};
+  for (const g of r.programacion) { const k = `${g.periodo}|${g.jornada}|${g.tipo}`; const o = (grupos[k] ||= { estudiantesNucleo: 0, grupos: 0 }); o.estudiantesNucleo += g.estudiantes; o.grupos += g.grupos; }
+  const ing = r.ingreso, pos = r.posgrado;
+  const sumar = (filas, clave) => { const o = {}; for (const f of filas || []) { const k = clave(f); const x = (o[k] ||= { estudiantes: 0, bloques: 0, bruto: 0, descuentos: 0, neto: 0 }); for (const c in x) x[c] += f[c] || 0; } return Object.fromEntries(Object.entries(o).map(([k, x]) => [k, { estudiantes: red(x.estudiantes), bloques: red(x.bloques), bruto: mill(x.bruto), descuentos: mill(x.descuentos), neto: mill(x.neto) }])); };
+  return {
+    anioObjetivo: r.anioObjetivo, incrementoMatricula: r.price, ipc: r.ipc,
+    base: { periodoActual: d.base?.periodoActual, estudiantesPregrado: d.base?.resumen?.estudiantes, esicExcluidos: d.base?.resumen?.esic ?? null },
+    reglas: 'Jornadas: PD presencial día, PN presencial noche, HN y HV híbridas, V virtual (Sabaneta); BD y BN Barranquilla. Los estudiantes de ESIC quedan por fuera (no abren grupos, no generan cátedra ni ingreso). Lo liquidado en diciembre es ingreso del año siguiente. Metas, IPC, incremento y topes vienen del escenario Moderado de la versión vigente del presupuesto. Ingreso de pregrado = matrículas × valor y descuento por programa (facturación del año base sin ESIC) − notas crédito.',
+    gruposDelAnio: { mediana: r.rango?.mediana, minimo: r.rango?.min, maximo: r.rango?.max, replicas: r.replicas },
+    porPeriodo: r.porPeriodo.map(p => ({ periodo: p.periodo, matriculados: Math.round(p.matriculados), reserva: Math.round(p.reserva), graduados: Math.round(p.graduados), desertores: Math.round(p.desertores), grupos: Math.round(p.grupos) })),
+    gruposPorPeriodoJornadaTipo: Object.fromEntries(Object.entries(grupos).map(([k, o]) => [k, { estudiantesNucleo: Math.round(o.estudiantesNucleo), grupos: Math.round(o.grupos) }])),
+    docenciaPorModeloYSede: (r.asignacion?.resumen || []).map(x => ({ modelo: x.modelo, sede: x.sede, grupos: Math.round(x.grupos), gruposConPlanta: Math.round(x.planta), gruposConCatedra: Math.round(x.catedraGrupos), catedra: mill(x.catedra), mentores: mill(x.mentores), costoDocencia: mill(x.costoDocencia) })),
+    ingresoPregradoPorSede: Object.fromEntries(Object.entries(ing?.porUnidad || {}).map(([u, x]) => [u, { matriculas: Math.round(x.matriculados), bruto: mill(x.bruto), descuentos: mill(x.descuentos), notasCredito: mill(x.notas), neto: mill(x.neto) }])),
+    ingresoPregradoPorPrograma: (ing?.porPrograma || []).filter(x => x.programa).map(x => ({ sede: x.unidad, programa: x.programa, matriculas: Math.round(x.matriculados), bruto: mill(x.bruto), descuentos: mill(x.descuentos), neto: mill(x.neto) })),
+    posgradoPorTipoYSede: sumar(pos?.filas, f => `${f.tipo}|${f.unidad}`),
+    posgradoPorCohorte: sumar(pos?.filas, f => `${f.tipo}|${f.unidad}|${f.cohorte}`)
+  };
+}

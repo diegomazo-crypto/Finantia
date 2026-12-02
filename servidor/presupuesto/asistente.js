@@ -8,7 +8,7 @@
  */
 import Anthropic from '@anthropic-ai/sdk';
 import { exigir, puedePreguntar } from '../admin/permisos.js';
-import { contextoEjecucion, contextoPlaneacion } from './contextos.js';
+import { contextoEjecucion, contextoPlaneacion, contextoAcademica } from './contextos.js';
 import { registrar } from '../admin/bitacora.js';
 import { falla, DATOS_INVALIDOS, NO_DISPONIBLE, NO_AUTORIZADO, NO_ENCONTRADO } from '../errores.js';
 import { obtenerVersion, contextoBase } from './servicio.js';
@@ -27,11 +27,13 @@ Respondes preguntas del equipo directivo usando solo los datos que vienen en el 
 - Es información confidencial de CEIPA: no la relaciones con otras instituciones ni sugieras compartirla.`;
 
 /* Cada módulo responde solo sobre lo suyo */
-const FUERA = 'Si la pregunta es de otro módulo de Finantia o de un tema ajeno a este módulo, dilo en una frase y sugiere hacerla en la pestaña Preguntas del módulo que corresponde; no la respondas.';
+const FUERA = 'Si la pregunta es de otro módulo de Finantia o de un tema ajeno a este módulo, dilo en una frase y sugiere hacerla con el asistente desde ese módulo; no la respondas.';
 const MODULOS = {
   PRESUPUESTO: { nombre: 'Presupuesto', sistema: `Estás en el módulo Presupuesto: respondes sobre la versión del presupuesto que viene en los datos (supuestos, estado de resultados, unidades, mensual y caja). La proyección a varios años y el valor (VPN, TIR, payback) son del módulo Planeación financiera: si preguntan por eso, indícales que lo consulten allá. ${FUERA}` },
   EJECUCION: { nombre: 'Ejecución presupuestal', contexto: (...a) => contextoEjecucion(...a),
     sistema: `Estás en el módulo Ejecución presupuestal: respondes sobre la ejecución del año frente al presupuesto (real contra presupuesto a la fecha, por rubro, por mes y por unidad, con sus semáforos). El reparto por unidad puede ser aproximado cuando el balance no trae centro de costos; dilo cuando importe. ${FUERA}` },
+  ACADEMICA: { nombre: 'Planeación académica', contexto: (db, actor) => contextoAcademica(db, actor),
+    sistema: `Estás en el módulo Planeación académica: respondes sobre la proyección de estudiantes de pregrado por periodo, la programación de grupos, la cátedra y los mentores por modelo y sede, el ingreso de pregrado por sede y programa y el de posgrado por tipo y cohorte, y sobre sus supuestos (tasas, reglas de programación, calendario, valor de matrícula). Es un módulo para evaluar: no cambia el presupuesto. No recibes datos de profesores ni de estudiantes individuales. ${FUERA}` },
   PLANEACION: { nombre: 'Planeación financiera', contexto: (...a) => contextoPlaneacion(...a),
     sistema: `Estás en el módulo Planeación financiera: respondes sobre la proyección proforma 2027–2031, el flujo de caja libre, VPN, TIR, payback, escenarios, sensibilidad, supuestos de planeación, el flujo de caja mensual del presupuesto y la caja real de bancos (saldos mensuales por cuenta y destinación, caja libre real y proyectada a diciembre). El dinero en cuentas con destinación específica no financia la operación. ${FUERA}` }
 };

@@ -399,6 +399,11 @@ describe('Preguntas al asistente', () => {
       const hP = await (await fetch(`${b2}/api/preguntas/PLANEACION/2027`, { headers: { 'X-Finantia': '1', 'X-Finantia-Correo': U.con } })).json();
       assert.equal(hP.preguntas.length, 1);
       assert.equal((await pm('OTRO', { pregunta: 'x' })).status, 404);
+      // Planeación académica: el superusuario pregunta; sin base cargada recibe el aviso, nunca datos de personas
+      const rA = await fetch(`${b2}/api/preguntas/ACADEMICA/2027`, { method: 'POST', headers: { 'X-Finantia': '1', 'X-Finantia-Correo': U.su, 'Content-Type': 'application/json' }, body: JSON.stringify({ pregunta: '¿Cuántos grupos?', pagina: 'Resumen' }) });
+      assert.equal(rA.status, 200, await rA.clone().text());
+      const reqA = llamadas[llamadas.length - 1];
+      assert.match(reqA.system, /módulo Planeación académica/); assert.match(JSON.stringify(reqA.messages), /página «Resumen»/);
     } finally { await new Promise(r => s2.close(r)); }
   });
 });

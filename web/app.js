@@ -178,6 +178,9 @@ async function pantallaSupuestos(pestana) {
   app.querySelectorAll('[data-ej]').forEach(a => a.onclick = async e => { e.preventDefault(); const vs = await api('GET', `/api/presupuesto/ejercicios/${a.dataset.ej}/versiones`); if (vs.length) { almacen.poner('finantia.supVersion', String(vs[vs.length - 1].id)); pantallaSupuestos(tab); } });
   app.querySelector('.pestanas [aria-current]')?.scrollIntoView({ inline: 'center', block: 'nearest' });
   const c = $('#sup-cuerpo'), recargar = () => { cacheVersion = null; pantallaSupuestos(tab); };
+  const pag = 'Supuestos › ' + (tabs.find(([k]) => k === tab)?.[1] || '');
+  if (esP && v) fijarChat({ modulo: 'PRESUPUESTO', version: v.id, anio: v.ejercicio, escenario: 'Moderado', pagina: pag });
+  else if (!esP) fijarChat({ modulo: 'ACADEMICA', anio: anioV || new Date().getFullYear() + 1, pagina: pag });
   if (esP) {
     if (!v) { c.innerHTML = '<div class="tarjeta"><p class="nota">Todavía no hay versiones del presupuesto. Cree una en Presupuesto.</p></div>'; return; }
     await vSupuestos(c, v, null, { recargar }, tab); anchos(c); return;
@@ -733,7 +736,7 @@ function vLineas(lineas, v) {
 /* =========================================================
    ADMINISTRACIÓN
    ========================================================= */
-const CON_PREGUNTAS = ['PRESUPUESTO', 'EJECUCION', 'PLANEACION'];
+const CON_PREGUNTAS = ['PRESUPUESTO', 'EJECUCION', 'PLANEACION', 'ACADEMICA'];
 const ADM = [['usuarios', 'Usuarios y accesos'], ['aprobacion', 'Aprobaciones'], ['bancos', 'Bancos y cuentas'], ['bitacora', 'Bitácora']];
 
 async function pantallaAdmin(seccion) {

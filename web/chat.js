@@ -1,16 +1,17 @@
 /*
- * Asistente (Claude) como chat flotante en cada página de los módulos que lo tienen (Presupuesto, Ejecución
- * y Planeación financiera). Cada pantalla le dice al chat dónde está el usuario (módulo, año o versión,
+ * Asistente (Claude) como chat flotante en cada página de los módulos que lo tienen (Presupuesto, Ejecución,
+ * Planeación financiera, Planeación académica y Supuestos, que usa el del módulo dueño de la pestaña). Cada pantalla le dice al chat dónde está el usuario (módulo, año o versión,
  * escenario y página) con fijarChat; el router lo apaga al cambiar de ruta. Lo ve quien tenga el permiso de
  * Preguntas del módulo (Administración › Usuarios); el servidor vuelve a verificarlo y solo envía datos agregados.
  */
 import { $, accion, almacen, api, esc, fecha, modulo } from './comun.js';
 
-const NOMBRE = { PRESUPUESTO: 'Presupuesto', EJECUCION: 'Ejecución presupuestal', PLANEACION: 'Planeación financiera' };
+const NOMBRE = { PRESUPUESTO: 'Presupuesto', EJECUCION: 'Ejecución presupuestal', PLANEACION: 'Planeación financiera', ACADEMICA: 'Planeación académica' };
 const SUG = {
   PRESUPUESTO: ['¿Por qué cambia el EBITDA frente a 2026E?', '¿Qué unidades pierden plata y por qué?', '¿Cuál es el mes más apretado de caja?'],
   EJECUCION: ['¿Qué rubros se están pasando del presupuesto?', '¿Qué unidad va peor frente al presupuesto?', '¿Cómo vamos en ingresos netos a la fecha?'],
-  PLANEACION: ['¿Qué explica la diferencia de VPN entre escenarios?', '¿Qué variable mueve más el VPN?', '¿En qué año se aprieta la caja?']
+  PLANEACION: ['¿Qué explica la diferencia de VPN entre escenarios?', '¿Qué variable mueve más el VPN?', '¿En qué año se aprieta la caja?'],
+  ACADEMICA: ['¿Cuántos grupos abre cada sede y por qué?', '¿Qué programas dejan más ingreso neto?', '¿Cuánto cuesta la cátedra por modelo y sede?']
 };
 let ctx = null;
 /* Respuesta del asistente: texto escapado con un formato mínimo (títulos, negritas y viñetas) */
