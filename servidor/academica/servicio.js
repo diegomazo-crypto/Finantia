@@ -238,6 +238,7 @@ function validarSupuestos(s) {
         if (q.nombre != null && !(typeof q.nombre === 'string' && q.nombre.length <= 80)) falla(DATOS_INVALIDOS, `Cohorte inválida en ${c}`);
         if (c === 'continuan' && !/^\d{4}$/.test(String(q.ingreso))) falla(DATOS_INVALIDOS, 'Año de ingreso inválido');
         if (c === 'continuan' && q.minPend != null && !ent(q.minPend, 40)) falla(DATOS_INVALIDOS, 'Núcleos pendientes mínimos inválidos');
+        if (c === 'continuan' && ((q.valorRel != null && !(Number(q.valorRel) > 0 && Number(q.valorRel) <= 3)) || (q.tarifaBase != null && typeof q.tarifaBase !== 'boolean'))) falla(DATOS_INVALIDOS, 'Valor del bloque inválido');
         if (c === 'nuevas' && !(ent(q.metas, 10000) && ent(q.nucleos, 40) && typeof q.nombre === 'string' && q.nombre.length <= 80)) falla(DATOS_INVALIDOS, 'Cohorte nueva inválida');
       }
     }

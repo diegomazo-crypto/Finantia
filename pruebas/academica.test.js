@@ -311,6 +311,11 @@ describe('Especializaciones y maestrías', () => {
     const P2 = { anio: 2026, estudiantes: [{ tipo: 'ESPECIALIZACION', sub: 'ESPECIALIZACION', ingreso: '2026', estado: 'MATRICULADO', pend: 6, prog: 1, unidad: 'Sabaneta', modalidad: 'P' }, { tipo: 'ESPECIALIZACION', sub: 'ESPECIALIZACION', ingreso: '2026', estado: 'MATRICULADO', pend: 2, prog: 1, unidad: 'Sabaneta', modalidad: 'P' }], precios: { porBloque: {}, valores: {} } };
     const R2 = proyectarPosgrado(P2, { nuevas: [], continuan: [{ tipo: 'ESPECIALIZACION', ingreso: '2026', minPend: 5, bloques: [{ nombre: 'Específico', fecha: '2026-12-01' }] }] }, {});
     assert.equal(R2.porTipo.ESPECIALIZACION.bloques, 1, 'solo la cohorte con 5 o más núcleos pendientes paga el específico en 2027');
+    const P3 = { ...P2, precios: { porBloque: { ESPECIALIZACION: { matriculas: 50, bruto: 10e6, neto: 8e6 } }, valores: {} } };
+    const cq = (extra) => proyectarPosgrado(P3, { nuevas: [], continuan: [{ tipo: 'ESPECIALIZACION', ingreso: '2026', minPend: 5, ...extra, bloques: [{ nombre: 'Específico', fecha: '2026-12-01' }] }] }, { price: 0.1 }).porTipo.ESPECIALIZACION;
+    assert.ok(Math.abs(cq({}).neto - 8e6 * 1.1) < 1, 'por defecto: valor promedio del bloque con el incremento');
+    assert.ok(Math.abs(cq({ valorRel: 0.9, tarifaBase: true }).neto - 8e6 * 0.9) < 1, 'el específico a su valor y con la tarifa del año base');
+    assert.equal(cq({ valorRel: 0.9 }).bloques, 1, 'los bloques se cuentan igual');
     const viejo = [{ tipo: 'ESPECIALIZACION', ingreso: '2026', nombre: 'Especialización 2026-2', bloques: [{ nombre: 'Específico', fecha: '2026-11-13' }] }];
     assert.equal(proyectarPosgrado(P2, { nuevas: [], continuan: viejo }, {}).porTipo.ESPECIALIZACION.bloques, 1, 'un calendario guardado con la fecha vieja se pone al día');
     assert.equal(CALENDARIO_PREGRADO.periodos.length, 5);

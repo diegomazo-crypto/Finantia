@@ -28,8 +28,9 @@ export const SUPUESTOS_POSGRADO = {
   /* fechas de liquidación de cada bloque (Res. 016 de 2026); cuentan las del año objetivo (diciembre pasa al año siguiente) */
   continuan: [
     /* específico de la Especialización 2026-2: se dicta del 9 al 13 de noviembre de 2026, se factura en diciembre y es ingreso de 2027 (Diego, 2026-12-02).
-       Solo para esa cohorte: quienes tienen 5 o más núcleos pendientes (la 2026-1 ya pagó su específico) */
-    { tipo: 'ESPECIALIZACION', ingreso: '2026', nombre: 'Especialización 2026-2', inicio: '', minPend: 5, bloques: [b('Específico', '2026-12-01')] },
+       Solo para esa cohorte: quienes tienen 5 o más núcleos pendientes (la 2026-1 ya pagó su específico). Se cobra con la tarifa 2026
+       (tarifaBase, Diego 2026-12-02) y al valor del bloque específico: 8,25 M neto en la facturación 2026 frente a 9,2 M del promedio (valorRel) */
+    { tipo: 'ESPECIALIZACION', ingreso: '2026', nombre: 'Especialización 2026-2', inicio: '', minPend: 5, valorRel: 0.897, tarifaBase: true, bloques: [b('Específico', '2026-12-01')] },
     /* bloque 4 del MBA 2025-1: se liquida del 30 de noviembre al 4 de diciembre de 2026, se paga hasta febrero y se dicta en 2027 (Diego, 2026-12-02) */
     { tipo: 'MBA', ingreso: '2025', nombre: 'MBA 2025-1', inicio: '2025-08-04', bloques: [b('Bloque 4', '2026-12-04')] },
     { tipo: 'MBA', ingreso: '2026', nombre: 'MBA 2026-1', inicio: '2026-08-10', bloques: [b('Bloque 2', '2027-02-15'), b('Bloque 3', '2027-07-12'), b('Bloque 4', '2028-02-07')] },
@@ -58,13 +59,14 @@ export const TIPOS_POSGRADO = ['ESPECIALIZACION', 'MBA', 'MAESTRIA'];
 const subDeTipo = t => (t === 'ESPECIALIZACION' ? 'ESPECIALIZACION' : 'MAESTRIA');
 
 /* Calendarios guardados antes de las decisiones de Diego del 2026-12-02: si una cohorte guardada trae la fecha vieja
-   que venía por defecto, se toma la nueva; y hereda minPend de la cohorte por defecto del mismo nombre. */
+   que venía por defecto, se toma la nueva; y hereda minPend, valorRel y tarifaBase de la cohorte por defecto del mismo nombre. */
 const FECHAS_VIEJAS = { 'MBA 2025-1|Bloque 4': '2026-11-30', 'Especialización 2026-2|Específico': '2026-11-13' };
 function alDia(c) {
   const d = SUPUESTOS_POSGRADO.continuan.find(x => x.nombre === c?.nombre);
   if (!d || !Array.isArray(c.bloques)) return c;
   const bloques = c.bloques.map(x => { const k = `${c.nombre}|${x?.nombre}`, nueva = d.bloques.find(y => y.nombre === x?.nombre)?.fecha; return FECHAS_VIEJAS[k] === x?.fecha && nueva ? { ...x, fecha: nueva } : x; });
-  return { ...c, bloques, ...(c.minPend == null && d.minPend != null ? { minPend: d.minPend } : {}) };
+  const her = Object.fromEntries(['minPend', 'valorRel', 'tarifaBase'].filter(k => c[k] == null && d[k] != null).map(k => [k, d[k]]));
+  return { ...c, bloques, ...her };
 }
 export function supuestosPosgrado(s = {}) {
   const D = SUPUESTOS_POSGRADO;
@@ -84,20 +86,21 @@ const bloquesEf = (b, d) => { let t = 0; for (let i = 0; i < b; i++) t += (1 - d
 /** @returns {{ filas, porSubnivel, porTipo, porUnidad, supuestos, anioBase }} */
 export function proyectarPosgrado(pos, sup = {}, { price = 0, nombresProg = {} } = {}) {
   const S = supuestosPosgrado(sup), filas = {};
-  const fila = (tipo, prog, unidad, modalidad, cohorte) => (filas[[tipo, prog, unidad, modalidad, cohorte].join('|')] ||= { sub: subDeTipo(tipo), tipo, prog, unidad, modalidad, cohorte, estudiantes: 0, bloques: 0, estNucleo: 0 });
+  const fila = (tipo, prog, unidad, modalidad, cohorte) => (filas[[tipo, prog, unidad, modalidad, cohorte].join('|')] ||= { sub: subDeTipo(tipo), tipo, prog, unidad, modalidad, cohorte, estudiantes: 0, bloques: 0, peso: 0, estNucleo: 0 });
   const est = (pos?.estudiantes || []).map(e => ({ ...e, tipo: e.tipo || e.sub }));
   const anio = Number(pos?.anio || 0) + 1, cal = {};
   /* minPend: la cohorte se reconoce por los núcleos que le faltan (p. ej. la Especialización 2026-2 frente a la 2026-1, que entraron el mismo año) */
-  for (const c of S.continuan) (cal[`${c.tipo}|${c.ingreso}`] ||= []).push({ b: bloquesEnAnio(c, anio), minPend: Number(c.minPend) || 0 });
-  const bloquesDe = e => (cal[`${e.tipo}|${e.ingreso}`] || []).reduce((a, x) => a + (e.pend >= x.minPend ? x.b : 0), 0);
+  /* valorRel: valor de esos bloques frente al promedio del bloque; tarifaBase: se cobran a la tarifa del año base (sin incremento) */
+  for (const c of S.continuan) (cal[`${c.tipo}|${c.ingreso}`] ||= []).push({ b: bloquesEnAnio(c, anio), minPend: Number(c.minPend) || 0, k: (c.valorRel > 0 ? Number(c.valorRel) : 1) / (c.tarifaBase ? 1 + price : 1) });
+  const bloquesDe = e => (cal[`${e.tipo}|${e.ingreso}`] || []).reduce((a, x) => (e.pend >= x.minPend ? { b: a.b + x.b, w: a.w + x.b * x.k } : a), { b: 0, w: 0 });
   for (const e of est) {
     const d = S.desercionBloque[e.tipo] ?? 0, q = e.estado === 'MATRICULADO' ? 1 : S.recuperacion;
-    const b = bloquesDe(e);
+    const { b, w } = bloquesDe(e);
     const nuc = e.estado === 'MATRICULADO' ? Math.min(Math.max(0, e.pend - (S.enCurso[e.tipo] ?? 0)), S.maxAnio[e.tipo] ?? 0) : Math.min(e.pend, S.maxAnio[e.tipo] ?? 0);
     if (!(b > 0) && !(nuc > 0)) continue;
     const rez = !e.ingreso || Number(e.ingreso) < Number(pos?.anio || 0) - 1;
     const f = fila(e.tipo, e.prog, e.unidad, e.modalidad, rez ? 'Continúan (ingreso anterior, rezagados)' : `Continúan (ingreso ${e.ingreso})`);
-    f.estudiantes += q; f.bloques += q * bloquesEf(b, d); f.estNucleo += q * nuc;
+    const ef = q * bloquesEf(b, d); f.estudiantes += q; f.bloques += ef; f.peso += b ? ef * w / b : 0; f.estNucleo += q * nuc;
   }
   const nomProg = p => String(nombresProg[p] || p).replace(/\s+/g, ' ').trim();
   const reparto = (c, n, filtro) => {     /* reparte n nuevos con la mezcla de programa, unidad y modalidad de los nuevos del año base que pasan el filtro */
@@ -108,7 +111,7 @@ export function proyectarPosgrado(pos, sup = {}, { price = 0, nombresProg = {} }
     if (!tot) return;
     for (const [k, n0] of Object.entries(mix)) {
       const [prog, unidad, modalidad] = k.split('|'), x = n * n0 / tot, f = fila(c.tipo, Number(prog), unidad, modalidad, c.nombre);
-      f.estudiantes += x; f.bloques += x * bloquesEf(bloquesEnAnio(c, anio), S.desercionBloque[c.tipo] ?? 0); f.estNucleo += x * c.nucleos;
+      const ef = x * bloquesEf(bloquesEnAnio(c, anio), S.desercionBloque[c.tipo] ?? 0); f.estudiantes += x; f.bloques += ef; f.peso += ef; f.estNucleo += x * c.nucleos;
     }
   };
   const PP = S.porPrograma || null, idxCoh = {};
@@ -128,7 +131,7 @@ export function proyectarPosgrado(pos, sup = {}, { price = 0, nombresProg = {} }
     f.programa = nombresProg[f.prog] || String(f.prog);
     f.grupos = f.estudiantes >= S.minimo && nuc > 0 ? Math.ceil(nuc) * Math.ceil(f.estudiantes / S.tope) : 0;
     f.valor = v ? v.bruto * (1 + price) : 0; f.descuento = v && v.bruto ? 1 - v.neto / v.bruto : 0;
-    f.bruto = f.bloques * f.valor; f.descuentos = f.bruto * f.descuento; f.neto = f.bruto - f.descuentos;
+    f.bruto = f.peso * f.valor; delete f.peso; f.descuentos = f.bruto * f.descuento; f.neto = f.bruto - f.descuentos;
     for (const [o, k] of [[porSubnivel, f.sub], [porTipo, f.tipo], [porUnidad, `${f.sub}|${f.unidad}`]]) {
       const a = (o[k] ||= { estudiantes: 0, bloques: 0, estNucleo: 0, grupos: 0, bruto: 0, descuentos: 0, neto: 0 });
       for (const c of Object.keys(a)) a[c] += f[c];
