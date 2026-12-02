@@ -16,7 +16,7 @@ import { leerXlsx } from '../servidor/presupuesto/xlsx.js';
 import { libroXlsx } from '../web/xlsx.js';
 import { clase, costoAnual, planNomina, smmlv2027, SMMLV_2026 } from '../motor/nomina.js';
 import { interpretarPersonas } from '../servidor/presupuesto/nomina.js';
-import { validarEvaluacion } from '../servidor/presupuesto/evaluacion.js';
+import { validarEvaluacion, evaluacionDesdeFilas } from '../servidor/presupuesto/evaluacion.js';
 
 const U = { su: 'superusuario@demo.finantia', adm: 'administracion@demo.finantia', apr: 'aprobacion@demo.finantia', con: 'consulta@demo.finantia' };
 const LLAVE = randomBytes(32);
@@ -194,6 +194,78 @@ describe('Evaluación del presupuesto del equipo', () => {
     assert.deepEqual((await ok(pedir(base, 'GET', '/api/presupuesto/ejercicios/2027/evaluacion', { como: U.su }))).evaluacion.conclusiones, ['Otra.']);
     const bit = (await db.query("SELECT count(*)::int AS n FROM bitacora WHERE accion = 'CARGAR_EVALUACION'")).rows[0].n;
     assert.equal(bit, 3);
+  });
+});
+
+describe('Evaluación del equipo desde su Excel', () => {
+  /* Libro inventado con la forma del archivo del equipo: hoja Escenarios (signo contable) e Ingresos (bloque 2027) */
+  const C = 'Presupuesto 2027 Ingreso sugerido con costos y gastos ajustados';
+  const ESC = [
+    ['CP', 'Concepto Presupuestal', '2026 a octubre', '', 'Presupuesto 2027 Ingreso sugerido + Solicitado inicial', '', C, ''],
+    ['Inductor', 'Ingresos', -90, 1, -1000, 1, -1000, 1],
+    ['Inductor', 'Costos de Prestación del Servicio', 10, 0, 420, 0, 400, 0],
+    ['CP201', 'Actualización Materiales', 1, 0, 30, 0, 20, 0],
+    ['CP201C', 'Costo', 1, 0, 30, 0, 20, 0],
+    ['Inductor', 'Ventas', 5, 0, 100, 0, 100, 0],
+    ['', 'Costo Directo', 0, 0, 0, 0, -500, 0],
+    ['Inductor', 'Administración Académica', 5, 0, 200, 0, 200, 0],
+    ['Inductor', 'Unidades de Negocio', 1, 0, 20, 0, 20, 0],
+    ['Inductor', 'Tecnología', 1, 0, 50, 0, 50, 0],
+    ['Inductor', 'Corporativo', 1, 0, 60, 0, 60, 0],
+    ['Inductor', 'Administrativos', 1, 0, 40, 0, 40, 0],
+    ['Inductor', 'Dirección Institucional', 1, 0, 80, 0, 80, 0],
+    ['Inductor', 'Otros Ingresos', -1, 0, -70, 0, -70, 0],
+    ['Inductor', 'Gastos Bancarios', 1, 0, 10, 0, 10, 0],
+    ['Inductor', 'Depreciación y Amortización', 1, 0, 30, 0, 30, 0],
+    ['Inductor', 'Otros Gastos', 1, 0, 20, 0, 20, 0],
+    ['', 'Resultado Neto ', 0, 0, 0, 0, -5000, 0]
+  ];
+  const ING = [
+    ['', '2026 Proyectado a octubre', '', '', '2027 Optimista - (Datos suministrados)'],
+    ['', 'Total ceipa', 'Sabaneta', 'Barranquilla', 'Total ceipa', 'Sabaneta', 'Barranquilla'],
+    ['Pregrado', 1, '', '', 600, 500, 100], ['Especializaciones', 1, '', '', 150, 140, 10], ['Maestrias', 1, '', '', 50, 50, 0],
+    ['Plus', 1, '', '', 60, 55, 5], ['Extensión', 1, '', '', 20, 20, 0], ['URE', 1, '', '', 80, 70, 10],
+    ['Otros academicos', 1, '', '', 5, 0, 5], ['Esic', 1, '', '', 0, 0, 0], ['Pecuniarios', 1, '', '', 35, 30, 5], ['TOTAL', 1, '', '', 1000, 865, 135]
+  ];
+  const ANT = { rubros: [{ clave: 'NET', equipo: 1, lectura: 'Lectura de ingresos.' }, { clave: 'CD', equipo: 1, lectura: 'Con ventas.' }], unidades: [{ unidad: 'PRE', equipo: 1, lectura: 'Lectura de pregrado.' }],
+    partidas: [{ codigo: 'CP201', rubro: 'Materiales', equipo: 9, modelo: 4, explicacion: 'Material.' }, { codigo: 'CP999', rubro: 'Otra', equipo: 3, modelo: 2, explicacion: '' }],
+    observaciones: [{ titulo: 'T', texto: 'X' }], conclusiones: ['C'] };
+
+  test('toma la columna de costos y gastos ajustados, arma el EERR vigente y las unidades', () => {
+    const { contenido: c, avisos } = evaluacionDesdeFilas({ escenarios: ESC, ingresos: ING, nombre: 'equipo.xlsx' }, ANT);
+    const r = Object.fromEntries(c.rubros.map(x => [x.clave, x.equipo]));
+    assert.deepEqual([r.NET, r.CD, r.MD, r.VENTAS, r.MB, r.GO, r.RO, r.OTROS_INGRESOS, r.RN], [1000, 620, 380, 100, 280, 230, 50, 70, 60]);
+    assert.ok(avisos.some(a => /no cuadra/.test(a)), 'el resultado del archivo (5.000) no cuadra con el calculado (60)');
+    assert.deepEqual(c.unidades.map(u => [u.unidad, u.equipo]), [['PRE', 530], ['POS', 140], ['MAE', 50], ['PLUS', 55], ['EXT', 20], ['URE', 70], ['BAQ', 135]]);
+    assert.ok(!avisos.some(a => /no suman/.test(a)));
+    assert.equal(c.rubros.find(x => x.clave === 'NET').lectura, 'Lectura de ingresos.');
+    assert.equal(c.rubros.find(x => x.clave === 'CD').lectura, '', 'la lectura de costos directos era de la estructura con ventas');
+    assert.equal(c.unidades[0].lectura, 'Lectura de pregrado.');
+    assert.deepEqual(c.partidas.map(p => [p.codigo, p.equipo, p.modelo]), [['CP201', 20, 4], ['CP999', 3, 2]]);
+    assert.ok(avisos.some(a => /CP999/.test(a)));
+    assert.match(c.referencia, /equipo\.xlsx.*ajustados/);
+    assert.deepEqual(validarEvaluacion(c).rubros.length, 19);
+  });
+
+  test('sin hoja Ingresos conserva las unidades anteriores; sin la columna del año falla', () => {
+    const { contenido: c, avisos } = evaluacionDesdeFilas({ escenarios: ESC }, ANT);
+    assert.deepEqual(c.unidades.map(u => [u.unidad, u.equipo]), [['PRE', 1]]);
+    assert.ok(avisos.some(a => /no tiene la hoja Ingresos/.test(a)));
+    assert.throws(() => evaluacionDesdeFilas({ escenarios: ESC, anio: 2028 }), /Presupuesto 2028/);
+  });
+
+  test('se sube por la API como Excel y el JSON sigue funcionando', async () => {
+    const xl = Buffer.from(await libroXlsx(ESC, 'Escenarios').arrayBuffer());
+    const sube = (como, b, nombre) => pedir(base, 'POST', '/api/presupuesto/ejercicios/2027/evaluacion/archivo', { como, crudo: b, nombre });
+    assert.equal((await sube(U.con, xl, 'equipo.xlsx')).status, 403);
+    assert.equal((await sube(U.adm, Buffer.from('hola'), 'equipo.pdf')).status, 422);
+    const r = await ok(sube(U.adm, xl, 'equipo.xlsx'));
+    assert.ok(r.avisos.some(a => /Ingresos/.test(a)));
+    const { evaluacion } = await ok(pedir(base, 'GET', '/api/presupuesto/ejercicios/2027/evaluacion', { como: U.adm }));
+    assert.equal(evaluacion.rubros.find(x => x.clave === 'NET').equipo, 1000);
+    assert.ok(evaluacion.conclusiones.length, 'las conclusiones del análisis se conservan');
+    await ok(sube(U.adm, Buffer.from(JSON.stringify({ rubros: [{ clave: 'NET', equipo: 5 }] })), 'ev.json'));
+    assert.equal((await ok(pedir(base, 'GET', '/api/presupuesto/ejercicios/2027/evaluacion', { como: U.adm }))).evaluacion.rubros[0].equipo, 5);
   });
 });
 

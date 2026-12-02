@@ -10,10 +10,20 @@ import * as EJ from '../ejecucion/servicio.js';
 import * as AC from '../academica/servicio.js';
 import * as PR from './pruebas.js';
 import { TAMANO_MAXIMO as NOMINA_MAX } from '../presupuesto/nomina.js';
+import { leerXlsx, nombresHojas } from '../presupuesto/xlsx.js';
+import { inflateRawSync } from 'node:zlib';
 import { falla, DATOS_INVALIDOS } from '../errores.js';
 import { DEFAULTS, FIXED } from '../../motor/parametros.js';
 
 const ruta = (metodo, patron, fn, extra = {}) => ({ metodo, patron: new RegExp('^' + patron.replace(/:(\w+)/g, '(?<$1>[^/]+)') + '$'), fn, ...extra });
+/* Hojas Escenarios e Ingresos del Excel del equipo (si el libro no tiene alguna, queda en null) */
+const inflarZ = (d, max) => inflateRawSync(d, { maxOutputLength: max });
+async function leerHojasEquipo(bytes) {
+  const n = x => String(x || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '');
+  const hojas = (await nombresHojas(bytes, inflarZ)).map(n);
+  const leer = async h => (hojas.includes(h) ? leerXlsx(bytes, inflarZ, { hojas: [h], grande: true }) : null);
+  return { escenarios: await leer('escenarios'), ingresos: await leer('ingresos') };
+}
 const nombreDe = headers => { try { return decodeURIComponent(headers['x-nombre'] || ''); } catch { falla(DATOS_INVALIDOS, 'Nombre de archivo inválido'); } };
 /** Varios archivos en un cuerpo: la cabecera X-Archivos trae [{rol, nombre, tamano}] y el cuerpo, los archivos seguidos. */
 function partes(headers, body) {
@@ -116,6 +126,7 @@ export function rutasApi(db, auth, asistente, nomina) {
     ruta('GET', '/api/presupuesto/ejercicios/:anio/terceros', ({ actor, params, query }) => P.tercerosCuenta(db, actor, entero(params.anio), { cuenta: query.cuenta, cc: query.cc || '' })),
     ruta('GET', '/api/presupuesto/ejercicios/:anio/evaluacion', async ({ actor, params }) => ({ evaluacion: await EV.obtenerEvaluacion(db, actor, entero(params.anio)) })),
     ruta('PUT', '/api/presupuesto/ejercicios/:anio/evaluacion', ({ actor, params, body }) => EV.cargarEvaluacion(db, actor, entero(params.anio), body)),
+    ruta('POST', '/api/presupuesto/ejercicios/:anio/evaluacion/archivo', ({ actor, params, body, headers }) => EV.cargarEvaluacionArchivo(db, actor, entero(params.anio), { nombre: nombreDe(headers), contenido: body }, { leerHojas: leerHojasEquipo }), { crudo: EV.TAMANO_EXCEL }),
 
     /* Ejecución presupuestal */
     ruta('GET', '/api/ejecucion', ({ actor }) => EJ.anios(db, actor)),

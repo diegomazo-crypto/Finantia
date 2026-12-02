@@ -81,3 +81,116 @@ export async function cargarEvaluacion(db, actor, anio, contenido) {
     return { ok: true };
   });
 }
+
+/* =========================================================
+   Carga desde el Excel del equipo (el libro que envía el equipo financiero, p. ej. «PRESUPUESTO 2027 ENVIADO V2.xlsx»)
+   ========================================================= */
+export const TAMANO_EXCEL = 30 * 1024 * 1024;
+const norm = x => String(x ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+const num = v => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+
+/* Hoja Escenarios: fila «Inductor» (columna A) + concepto (columna B) → rubro. Ingresos y otros ingresos vienen con signo negativo. */
+const INDUCTORES = {
+  'ingresos': ['NET', -1], 'costos de prestacion del servicio': ['PRESTACION', 1], 'ventas': ['VENTAS', 1],
+  'administracion academica': ['ADM_ACADEMICA', 1], 'unidades de negocio': ['UNIDADES', 1], 'tecnologia': ['TECNOLOGIA', 1],
+  'corporativo': ['CORPORATIVO', 1], 'administrativos': ['ADMINISTRATIVOS', 1], 'direccion institucional': ['DIRECCION', 1],
+  'otros ingresos': ['OTROS_INGRESOS', -1], 'gastos bancarios': ['BANCARIOS', 1], 'depreciacion y amortizacion': ['DA', 1], 'otros gastos': ['OTROS_GASTOS', 1]
+};
+/* Hoja Ingresos: filas por línea; Sabaneta va a su unidad y Barranquilla se suma en BAQ. Otros académicos, ESIC y pecuniarios de Sabaneta van con pregrado. */
+const LINEAS = { 'pregrado': 'PRE', 'especializaciones': 'POS', 'maestrias': 'MAE', 'plus': 'PLUS', 'extension': 'EXT', 'ure': 'URE', 'otros academicos': 'PRE', 'esic': 'PRE', 'pecuniarios': 'PRE' };
+
+/**
+ * Extrae las cifras del equipo del libro: rubros de la hoja Escenarios (columna «Presupuesto 2027 … ajustados»),
+ * ingresos netos por unidad de la hoja Ingresos (bloque 2027, columnas Sabaneta y Barranquilla) y el valor de cada
+ * partida por proceso (códigos CP…). Las lecturas, la columna Modelo de las partidas, las observaciones y las conclusiones
+ * se conservan de la evaluación anterior: son el análisis, no cifras del equipo.
+ * @returns {{ contenido: object, avisos: string[] }}
+ */
+export function evaluacionDesdeFilas({ escenarios, ingresos = null, nombre = '', anio = 2027 }, anterior = null) {
+  const avisos = [];
+  /* Columna: la de «… ajustados» del año; si no está, la última que diga «presupuesto <año>» */
+  const cab = escenarios.slice(0, 15).map((f, i) => ({ i, f: f.map(norm) }));
+  let col = -1, filaCab = -1;
+  for (const { i, f } of cab) {
+    const k = f.findIndex(x => x.includes(`presupuesto ${anio}`) && x.includes('ajustad'));
+    if (k >= 0) { col = k; filaCab = i; break; }
+  }
+  if (col < 0) for (const { i, f } of cab) { const ks = f.map((x, k) => (x.includes(`presupuesto ${anio}`) ? k : -1)).filter(k => k >= 0); if (ks.length) { col = ks.at(-1); filaCab = i; break; } }
+  if (col < 0) falla(DATOS_INVALIDOS, `La hoja Escenarios no tiene una columna «Presupuesto ${anio}» (se busca la de costos y gastos ajustados)`);
+  const tituloCol = String(escenarios[filaCab][col]).trim();
+  const rub = {}, part = {};
+  let rnArchivo = null, signo = 1;
+  for (const f of escenarios.slice(filaCab + 1)) {
+    const a = norm(f[0]), b = norm(f[1]), v = num(f[col]);
+    /* Las partidas toman el signo de su inductor (las de ingresos vienen negativas en el archivo) */
+    if (a === 'inductor') { signo = INDUCTORES[b]?.[1] ?? 1; if (INDUCTORES[b]) { const [k, s] = INDUCTORES[b]; if (v != null && rub[k] == null) rub[k] = s * v; } }
+    else if (/^cp\d+$/.test(a) && v != null && part[a.toUpperCase()] == null) part[a.toUpperCase()] = { rubro: String(f[1]).trim(), equipo: signo * v };
+    else if (!a && b === 'resultado neto' && v != null) rnArchivo = -v;
+  }
+  const faltan = Object.values(INDUCTORES).map(x => x[0]).filter(k => rub[k] == null);
+  if (rub.NET == null) falla(DATOS_INVALIDOS, 'La hoja Escenarios no trae la fila «Inductor · Ingresos» en esa columna');
+  if (faltan.length) { avisos.push(`Sin valor en el archivo (se toman como 0): ${faltan.join(', ')}`); for (const k of faltan) rub[k] = 0; }
+  /* Estructura vigente del EERR: costos directos sin ventas, margen directo, ventas, margen bruto */
+  rub.CD = rub.PRESTACION + rub.ADM_ACADEMICA + rub.UNIDADES;
+  rub.MD = rub.NET - rub.CD; rub.MB = rub.MD - rub.VENTAS;
+  rub.GO = rub.TECNOLOGIA + rub.CORPORATIVO + rub.ADMINISTRATIVOS + rub.DIRECCION;
+  rub.RO = rub.MB - rub.GO;
+  rub.RN = rub.RO + rub.OTROS_INGRESOS - rub.BANCARIOS - rub.DA - rub.OTROS_GASTOS;
+  if (rnArchivo != null && Math.abs(rnArchivo - rub.RN) > 1000) avisos.push(`El resultado neto calculado (${Math.round(rub.RN)}) no cuadra con la fila «Resultado Neto» del archivo (${Math.round(rnArchivo)})`);
+
+  /* Unidades: hoja Ingresos, bloque del año */
+  let unidades = null;
+  if (ingresos) {
+    const iAnio = ingresos.findIndex(f => f.some(x => norm(x).startsWith(String(anio))));
+    const c0 = iAnio >= 0 ? ingresos[iAnio].findIndex(x => norm(x).startsWith(String(anio))) : -1;
+    const iSede = ingresos.findIndex((f, i) => i > iAnio && f.some((x, k) => k >= c0 && norm(x) === 'sabaneta'));
+    if (c0 >= 0 && iSede >= 0) {
+      const sedes = ingresos[iSede].map(norm), cS = sedes.findIndex((x, k) => k >= c0 && x === 'sabaneta'), cB = sedes.findIndex((x, k) => k >= c0 && x === 'barranquilla');
+      const u = {}; let baq = 0;
+      for (const f of ingresos.slice(iSede + 1)) {
+        const k = LINEAS[norm(f[0])]; if (!k) continue;
+        u[k] = (u[k] || 0) + (num(f[cS]) || 0); baq += cB >= 0 ? num(f[cB]) || 0 : 0;
+      }
+      u.BAQ = baq;
+      unidades = UNIDADES.filter(k => u[k] != null).map(k => ({ unidad: k, equipo: u[k] }));
+      const tot = unidades.reduce((s, x) => s + x.equipo, 0);
+      if (Math.abs(tot - rub.NET) > 1000) avisos.push(`Los ingresos por unidad (${Math.round(tot)}) no suman el ingreso de la hoja Escenarios (${Math.round(rub.NET)})`);
+    } else avisos.push(`La hoja Ingresos no tiene el bloque ${anio} con columnas Sabaneta y Barranquilla: se conservan los ingresos por unidad de la evaluación anterior`);
+  } else avisos.push('El libro no tiene la hoja Ingresos: se conservan los ingresos por unidad de la evaluación anterior');
+
+  const lect = (lista, clave, k) => (lista || []).find(x => x[clave] === k)?.lectura || '';
+  const rubros = RUBROS.filter(k => rub[k] != null).map(k => ({ clave: k, equipo: rub[k], lectura: k === 'CD' ? '' : lect(anterior?.rubros, 'clave', k) }));
+  unidades = (unidades || (anterior?.unidades || []).map(x => ({ unidad: x.unidad, equipo: x.equipo })))
+    .map(x => ({ ...x, lectura: lect(anterior?.unidades, 'unidad', x.unidad) }));
+  /* Partidas: las mismas del análisis, con la cifra nueva del equipo */
+  const partidas = (anterior?.partidas || []).map(p => (part[p.codigo] ? { ...p, equipo: part[p.codigo].equipo } : p));
+  const sinCifra = (anterior?.partidas || []).filter(p => !part[p.codigo]).map(p => p.codigo);
+  if (sinCifra.length) avisos.push(`Partidas sin cifra en el archivo (quedan como estaban): ${sinCifra.join(', ')}`);
+  const referencia = `Equipo: «${nombre || 'archivo del equipo'}», hoja Escenarios, columna «${tituloCol}»${unidades.length && ingresos ? '; ingresos por unidad de la hoja Ingresos' : ''}.`
+    + (anterior ? ' Las lecturas, las partidas por proceso (columna Modelo), las observaciones y las conclusiones son del análisis anterior.' : '');
+  return { contenido: { referencia, rubros, unidades, partidas, observaciones: anterior?.observaciones || [], conclusiones: anterior?.conclusiones || [] }, avisos };
+}
+
+/** Carga la evaluación desde el Excel del equipo (o, si el archivo es .json, desde el JSON de siempre). */
+export async function cargarEvaluacionArchivo(db, actor, anio, { nombre, contenido }, { leerHojas }) {
+  exigirSensible(actor, 'editar');
+  exigirEjercicio(anio);
+  if (!contenido?.length) falla(DATOS_INVALIDOS, 'El archivo está vacío');
+  if (/\.json$/i.test(nombre || '')) {
+    let c; try { c = JSON.parse(new TextDecoder().decode(contenido)); } catch { falla(DATOS_INVALIDOS, 'El archivo no es un JSON válido'); }
+    await cargarEvaluacion(db, actor, anio, c);
+    return { ok: true, avisos: [] };
+  }
+  if (!/\.xlsx$/i.test(nombre || '')) falla(DATOS_INVALIDOS, 'Suba el presupuesto del equipo como Excel (.xlsx), con las hojas Escenarios e Ingresos');
+  const { escenarios, ingresos } = await leerHojas(contenido);
+  if (!escenarios) falla(DATOS_INVALIDOS, 'El libro no tiene la hoja «Escenarios»');
+  const anterior = await leerAnterior(db, anio);
+  const { contenido: c, avisos } = evaluacionDesdeFilas({ escenarios, ingresos, nombre, anio }, anterior);
+  await cargarEvaluacion(db, actor, anio, c);
+  return { ok: true, avisos };
+}
+
+async function leerAnterior(db, anio) {
+  const r = (await db.query('SELECT contenido FROM evaluacion_equipo WHERE ejercicio = $1', [anio])).rows[0];
+  return r ? (typeof r.contenido === 'string' ? JSON.parse(r.contenido) : r.contenido) : null;
+}

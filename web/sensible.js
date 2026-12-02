@@ -123,8 +123,9 @@ export async function vEvaluacion(c, v, escenario) {
   try { ({ evaluacion: ev } = await api('GET', `/api/presupuesto/ejercicios/${anio}/evaluacion`)); }
   catch (e) { c.innerHTML = `<div class="tarjeta"><h2>Evaluación del presupuesto del equipo</h2><p class="nota neg">${esc(e.message)}</p></div>`; return; }
   const cargar = mod.editar ? `<h3>${ev ? 'Reemplazar la evaluación' : 'Cargar la evaluación'}</h3>
-    <p class="nota">Archivo JSON con las cifras del equipo en pesos (rubros y unidades), las lecturas, las partidas por proceso, las observaciones y las conclusiones.</p>
-    <form class="formfila" id="cargar-ev"><label class="campo">Archivo JSON<input type="file" name="f" required accept=".json"></label><button class="btn primario" type="submit">Cargar</button></form>` : '';
+    <p class="nota">Suba el Excel del presupuesto del equipo (.xlsx, máximo 30 MB). Se leen la hoja <b>Escenarios</b> (filas «Inductor» y partidas CP…, columna «Presupuesto ${anio} … costos y gastos ajustados») y la hoja <b>Ingresos</b> (bloque ${anio}, columnas Sabaneta y Barranquilla). La columna Modelo se recalcula sola con la versión que esté viendo. Las lecturas, las observaciones y las conclusiones del análisis se conservan. También acepta el archivo JSON de la evaluación completa.</p>
+    <form class="formfila" id="cargar-ev"><label class="campo">Archivo Excel o JSON<input type="file" name="f" required accept=".xlsx,.json"></label><button class="btn primario" type="submit">Cargar</button></form>
+    <div id="ev-avisos"></div>` : '';
   if (!ev) {
     c.innerHTML = `<div class="tarjeta"><h2>Evaluación del presupuesto del equipo ${anio}</h2><p class="nota">Todavía no se ha cargado la evaluación de este ejercicio.</p>${cargar}</div>`;
   } else {
@@ -153,9 +154,12 @@ export async function vEvaluacion(c, v, escenario) {
   $('#cargar-ev')?.addEventListener('submit', async e => {
     e.preventDefault();
     const archivo = e.target.f.files[0]; if (!archivo) return;
-    let contenido;
-    try { contenido = JSON.parse(await archivo.text()); } catch { return accion(() => Promise.reject(new Error('El archivo no es un JSON válido'))).catch(() => {}); }
-    try { await accion(() => api('PUT', `/api/presupuesto/ejercicios/${anio}/evaluacion`, contenido), 'Evaluación cargada'); vEvaluacion(c, v, escenario); } catch { /* aviso ya mostrado */ }
+    if (archivo.size > 30 * 1024 * 1024) return accion(() => Promise.reject(new Error('El archivo supera 30 MB'))).catch(() => {});
+    try {
+      const r = await accion(() => api('POST', `/api/presupuesto/ejercicios/${anio}/evaluacion/archivo`, archivo, { cab: { 'X-Nombre': encodeURIComponent(archivo.name) } }), 'Evaluación cargada');
+      await vEvaluacion(c, v, escenario);
+      if (r?.avisos?.length) { const d = $('#ev-avisos'); if (d) d.innerHTML = `<ul class="nota">${r.avisos.map(a => `<li>⚠ ${esc(a)}</li>`).join('')}</ul>`; }
+    } catch { /* aviso ya mostrado */ }
   });
 }
 
