@@ -278,7 +278,7 @@ describe('Especializaciones y maestrías', () => {
     assert.ok(!/70000\d{4}/.test(JSON.stringify(B.posgrado)));
   });
   /* calendario por defecto, pero con el específico de la especialización 2026 liquidado en 2026 (para aislar a los nuevos) */
-  const sinEspecifico2027 = () => SUPUESTOS_POSGRADO.continuan.map(c => (c.tipo === 'ESPECIALIZACION' ? { ...c, bloques: [{ nombre: 'Específico', fecha: '2026-11-13' }] } : c));
+  const sinEspecifico2027 = () => SUPUESTOS_POSGRADO.continuan.map(c => (c.tipo === 'ESPECIALIZACION' ? { ...c, bloques: [{ nombre: 'Específico', fecha: '2026-11-14' }] } : c));
   test('proyección: bloques del calendario por cohorte, grupos e ingreso con precio', () => {
     assert.ok(B.posgrado.estudiantes.every(e => e.ingreso === '2026' && e.tipo === e.sub));
     const vb = B.posgrado.precios.porBloque;
@@ -311,6 +311,8 @@ describe('Especializaciones y maestrías', () => {
     const P2 = { anio: 2026, estudiantes: [{ tipo: 'ESPECIALIZACION', sub: 'ESPECIALIZACION', ingreso: '2026', estado: 'MATRICULADO', pend: 6, prog: 1, unidad: 'Sabaneta', modalidad: 'P' }, { tipo: 'ESPECIALIZACION', sub: 'ESPECIALIZACION', ingreso: '2026', estado: 'MATRICULADO', pend: 2, prog: 1, unidad: 'Sabaneta', modalidad: 'P' }], precios: { porBloque: {}, valores: {} } };
     const R2 = proyectarPosgrado(P2, { nuevas: [], continuan: [{ tipo: 'ESPECIALIZACION', ingreso: '2026', minPend: 5, bloques: [{ nombre: 'Específico', fecha: '2026-12-01' }] }] }, {});
     assert.equal(R2.porTipo.ESPECIALIZACION.bloques, 1, 'solo la cohorte con 5 o más núcleos pendientes paga el específico en 2027');
+    const viejo = [{ tipo: 'ESPECIALIZACION', ingreso: '2026', nombre: 'Especialización 2026-2', bloques: [{ nombre: 'Específico', fecha: '2026-11-13' }] }];
+    assert.equal(proyectarPosgrado(P2, { nuevas: [], continuan: viejo }, {}).porTipo.ESPECIALIZACION.bloques, 1, 'un calendario guardado con la fecha vieja se pone al día');
     assert.equal(CALENDARIO_PREGRADO.periodos.length, 5);
     const S = { nuevas: [{ tipo: 'ESPECIALIZACION', nombre: 'E 2027-1', metas: 10, nucleos: 9, bloques: [{ nombre: 'Gerencial', fecha: '2027-02-15' }, { nombre: 'Específico', fecha: '2028-01-20' }] }], desercionBloque: { ESPECIALIZACION: 0 }, continuan: sinEspecifico2027() };
     const R = proyectarPosgrado(B.posgrado, S, {});

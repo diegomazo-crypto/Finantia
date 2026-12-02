@@ -57,8 +57,18 @@ export const SUBNIVELES = ['ESPECIALIZACION', 'MAESTRIA'];
 export const TIPOS_POSGRADO = ['ESPECIALIZACION', 'MBA', 'MAESTRIA'];
 const subDeTipo = t => (t === 'ESPECIALIZACION' ? 'ESPECIALIZACION' : 'MAESTRIA');
 
+/* Calendarios guardados antes de las decisiones de Diego del 2026-12-02: si una cohorte guardada trae la fecha vieja
+   que venía por defecto, se toma la nueva; y hereda minPend de la cohorte por defecto del mismo nombre. */
+const FECHAS_VIEJAS = { 'MBA 2025-1|Bloque 4': '2026-11-30', 'Especialización 2026-2|Específico': '2026-11-13' };
+function alDia(c) {
+  const d = SUPUESTOS_POSGRADO.continuan.find(x => x.nombre === c?.nombre);
+  if (!d || !Array.isArray(c.bloques)) return c;
+  const bloques = c.bloques.map(x => { const k = `${c.nombre}|${x?.nombre}`, nueva = d.bloques.find(y => y.nombre === x?.nombre)?.fecha; return FECHAS_VIEJAS[k] === x?.fecha && nueva ? { ...x, fecha: nueva } : x; });
+  return { ...c, bloques, ...(c.minPend == null && d.minPend != null ? { minPend: d.minPend } : {}) };
+}
 export function supuestosPosgrado(s = {}) {
   const D = SUPUESTOS_POSGRADO;
+  if (Array.isArray(s?.continuan)) s = { ...s, continuan: s.continuan.map(alDia) };
   return { ...D, ...s, desercionBloque: { ...D.desercionBloque, ...s.desercionBloque }, enCurso: { ...D.enCurso, ...s.enCurso }, maxAnio: { ...D.maxAnio, ...s.maxAnio },
     continuan: s.continuan || D.continuan, nuevas: s.nuevas || D.nuevas };
 }
