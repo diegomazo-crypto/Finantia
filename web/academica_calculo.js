@@ -8,8 +8,8 @@ const JOR = ['PD', 'PN', 'HN', 'HV', 'V', 'BD', 'BN'];
 const n0 = v => (v == null || !isFinite(v) ? '—' : nf0.format(Math.round(v)));
 const pesos = v => '$' + n0(v);
 const sum = (xs, f) => xs.reduce((s, x) => s + f(x), 0);
-const tabla = (cab, filas, pie = '') => `<div class="tabla-cont"><table><thead><tr>${cab.map((c, i) => `<th class="${i ? '' : 'izq'}">${c}</th>`).join('')}</tr></thead><tbody>${filas.join('')}${pie}</tbody></table></div>`;
-const fila = (celdas, clase = '', izq = [0]) => `<tr class="${clase}">${celdas.map((c, i) => `<td class="${izq.includes(i) ? 'izq' : ''}">${c}</td>`).join('')}</tr>`;
+const tabla = (cab, filas, pie = '', izqCab = [0]) => `<div class="tabla-cont"><table><thead><tr>${cab.map((c, i) => `<th class="${izqCab.includes(i) ? 'izq' : ''}">${c}</th>`).join('')}</tr></thead><tbody>${filas.join('')}${pie}</tbody></table></div>`;
+const fila = (celdas, clase = '', izq = [0], extra = {}) => `<tr class="${clase}">${celdas.map((c, i) => `<td class="${[izq.includes(i) ? 'izq' : '', extra[i] || ''].join(' ').trim()}">${c}</td>`).join('')}</tr>`;
 const caja = (titulo, formula, cuerpo) => `<div class="tarjeta"><h2>${titulo}</h2><p><b>${formula}</b></p>${cuerpo}</div>`;
 
 export function vCalculo(c, r, d = {}) {
@@ -24,8 +24,11 @@ export function vCalculo(c, r, d = {}) {
   }
   const filasIng = Object.values(ing).map(o => ({ ...o, valor: o.mat ? o.bruto / o.mat : 0, valorBase: o.mat ? o.bruto / o.mat / (1 + r.price) : 0, desc: o.bruto ? o.descuentos / o.bruto : 0 }))
     .sort((a, b) => a.unidad.localeCompare(b.unidad) || JOR.indexOf(a.jornada) - JOR.indexOf(b.jornada));
-  const base = o => { const t0 = Object.values(o.fuentes).reduce((s, x) => s + x, 0), fu = Object.entries(o.fuentes).filter(x => !t0 || x[1] / t0 >= 0.001).sort((a, b) => b[1] - a[1]), t = t0;
-    return fu.map(([k, n]) => `${esc(k)}${fu.length > 1 && t ? ' ' + P(n / t) : ''}`).join(' · ') || '—'; };
+  /* «Base del valor»: la fuente principal en una línea corta y el resto, si lo hay, en una segunda línea pequeña */
+  const base = o => { const t = Object.values(o.fuentes).reduce((s, x) => s + x, 0), fu = Object.entries(o.fuentes).filter(x => !t || x[1] / t >= 0.001).sort((a, b) => b[1] - a[1]);
+    if (!fu.length) return '—';
+    const cap = k => esc(k.charAt(0).toUpperCase() + k.slice(1)), [[k0, n0_], ...resto] = fu;
+    return `${cap(k0)}${resto.length && t ? ` <span class="base-pct">${P(n0_ / t)}</span>` : ''}${resto.length ? `<small>${resto.map(([k, n]) => `+ ${esc(k)} ${t ? P(n / t) : ''}`).join(' · ')}</small>` : ''}`; };
   const totIng = u => { const xs = filasIng.filter(x => x.unidad === u); return fila([`Total ${u}`, n0(sum(xs, x => x.mat)), '', '', '', M(sum(xs, x => x.bruto)), '', M(sum(xs, x => x.descuentos)), M(sum(xs, x => x.notas)), M(sum(xs, x => x.neto))], 'total'); };
   const ingreso = caja(`1. Ingreso de matrículas ${A}`, 'Matrículas del año × valor por matrícula 2027 − descuento − notas crédito = ingreso neto',
     `<ol class="pasos">
@@ -35,9 +38,9 @@ export function vCalculo(c, r, d = {}) {
       <li><b>Descuento:</b> el % facturado en 2026 por cada programa y jornada (becas, convenios, fundadores).</li>
       <li><b>Notas crédito:</b> el % del neto de cada sede en 2026.</li></ol>
     ${tabla(['Unidad · jornada', 'Matrículas ' + A, 'Valor 2026', 'Base del valor', 'Valor 2027', 'Ingreso bruto', 'Descuento', 'Descuentos', 'Notas crédito', 'Ingreso neto'],
-      filasIng.map(x => fila([`${x.unidad} · ${x.jornada}`, n0(x.mat), pesos(x.valorBase), base(x), pesos(x.valor), M(x.bruto), P(x.desc), M(x.descuentos), M(x.notas), M(x.neto)])),
-      [...new Set(filasIng.map(x => x.unidad))].map(totIng).join(''))}
-    <p class="nota">Solo matrículas de núcleo de pregrado: no incluye derechos pecuniarios, ESIC ni otros ingresos. La unidad es la sede del estudiante: un estudiante de Barranquilla en virtual cuenta para Barranquilla. «Base del valor» dice de dónde sale el valor y qué parte de las matrículas usa cada nivel.</p>`);
+      filasIng.map(x => fila([`${x.unidad} · ${x.jornada}`, n0(x.mat), pesos(x.valorBase), base(x), pesos(x.valor), M(x.bruto), P(x.desc), M(x.descuentos), M(x.notas), M(x.neto)], '', [0], { 3: 'base' })),
+      [...new Set(filasIng.map(x => x.unidad))].map(totIng).join(''), [0, 3])}
+    <p class="nota">Solo matrículas de núcleo de pregrado: no incluye derechos pecuniarios, ESIC ni otros ingresos. La unidad es la sede del estudiante: un estudiante de Barranquilla en virtual cuenta para Barranquilla. «Base del valor» dice de qué nivel sale el valor de la mayoría de las matrículas; debajo, en pequeño, los otros niveles que se usaron y su parte.</p>`);
 
   /* 2. Asignación de tiempos completos */
   const R = r.asignacion.resumen, fte = r.asignacion.fte;

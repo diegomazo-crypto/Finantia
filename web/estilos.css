@@ -311,3 +311,7 @@ td.cg-bajo::before, .leyenda b.cg-bajo::before { content: '▼'; color: var(--po
 /* cascada de estudiantes (Planeación académica): azul suma, naranja resta, gris totales; siempre con signo y flecha */
 svg.grafico rect.cas.sube { fill: var(--pos) } svg.grafico rect.cas.baja { fill: var(--neg) } svg.grafico rect.cas.tot { fill: var(--muted) }
 .cas-sube { color: var(--pos) } .cas-baja { color: var(--neg) }
+/* Planeación académica › Cómo se calcula, paso 1: columna «Base del valor» en dos líneas de ancho fijo */
+td.base { text-align: left; white-space: normal; min-width: 16ch; max-width: 22ch; line-height: 1.3 }
+td.base .base-pct { color: var(--muted); font-size: 12px }
+td.base small { display: block; color: var(--muted); font-size: 11px }
