@@ -24,8 +24,8 @@
 export const SMMLV_2026 = 1750905;
 export const UNIDADES = ['PRE', 'POS', 'MAE', 'PLUS', 'EXT', 'URE', 'BAQ'];
 export const MODOS = [
+  ['cont', 'Sin vacantes ni cargos nuevos (base, decisión del 2026-12-02)'],
   ['plan', 'Solo cargos nuevos (plan del equipo, como el Excel)'],
-  ['cont', 'Sin vacantes ni cargos nuevos'],
   ['vac', 'Solo vacantes (sin cargos nuevos)'],
   ['ambos', 'Vacantes y cargos nuevos']
 ];

@@ -323,26 +323,37 @@ function puenteExcedente(v) {
 
 /* Selector de nómina en el estado de resultados: qué cargos del plan por persona se costean (como en la pestaña de nómina).
    Cambiarlo recalcula la versión; solo en borrador y con permiso de edición y detalle sensible. */
-const MODOS_NOMINA = [['plan', 'Solo cargos nuevos (plan del equipo)'], ['cont', 'Sin vacantes ni cargos nuevos'], ['vac', 'Solo vacantes'], ['ambos', 'Vacantes y cargos nuevos']];
+const MODOS_NOMINA = [['cont', 'Sin vacantes ni cargos nuevos (base)'], ['plan', 'Solo cargos nuevos'], ['vac', 'Solo vacantes'], ['ambos', 'Vacantes y cargos nuevos']];
 function selectorNomina(v) {
-  const mod = modulo('PRESUPUESTO'), np = v.supuestos?.nominaPlan, actual = np?.modo || '';
+  const mod = modulo('PRESUPUESTO'), np = v.supuestos?.nominaPlan, sinNom = almacen.leer('finantia.eerrSinNomina') === '1';
+  const actual = sinNom ? 'sin' : (np?.modo || '');
   const puede = mod?.editar && mod?.detalleSensible && v.estado === 'BORRADOR';
-  const ops = [...(np ? [] : [['', 'Nómina de los datos base']]), ...MODOS_NOMINA];
-  return `<label>Nómina: cargos a costear <select id="eerr-nomina" ${puede ? '' : 'disabled'} title="${puede ? 'Recalcula la versión con el plan de nómina por persona' : v.estado !== 'BORRADOR' ? 'Solo se cambia en una versión en borrador' : 'Requiere permiso de edición y detalle sensible'}">${ops.map(([k, t]) => `<option value="${k}" ${k === actual ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select></label>${np ? ` <span class="nota">${Mn(np.total)} M</span>` : ''}`;
+  const ops = [...(np ? [] : [['', 'Nómina de los datos base']]), ...MODOS_NOMINA.map(([k, t]) => [k, t, !puede && k !== (np?.modo || '')]), ['sin', 'Excluir la nómina (solo vista)']];
+  return `<label>Nómina <select id="eerr-nomina" title="Los cargos a costear recalculan la versión (en borrador, con edición y detalle sensible); excluir la nómina es solo una vista">${ops.map(([k, t, dis]) => `<option value="${k}" ${k === actual ? 'selected' : ''} ${dis ? 'disabled' : ''}>${esc(t)}</option>`).join('')}</select></label>${np && !sinNom ? ` <span class="nota">${Mn(np.total)} M</span>` : ''}`;
 }
-function activarSelectorNomina(v) {
-  const s = $('#eerr-nomina'); if (!s || s.disabled) return;
+function activarSelectorNomina(v, repintar) {
+  const s = $('#eerr-nomina'); if (!s) return;
+  const np = v.supuestos?.nominaPlan, modo0 = np?.modo || '';
   s.onchange = async () => {
-    const np = v.supuestos?.nominaPlan; s.disabled = true;
+    if (s.value === 'sin') { almacen.poner('finantia.eerrSinNomina', '1'); return repintar(); }
+    almacen.poner('finantia.eerrSinNomina', '0');
+    if (s.value === modo0) return repintar();
+    const sel = s, val = s.value; sel.disabled = true;
     try {
-      await accion(() => api('POST', `/api/presupuesto/versiones/${v.id}/nomina`, s.value ? { modo: s.value, personas: np?.personas || {}, ajustes: np?.ajustes || {} } : { modo: null }), 'Nómina aplicada y versión recalculada');
+      await accion(() => api('POST', `/api/presupuesto/versiones/${v.id}/nomina`, val ? { modo: val, personas: np?.personas || {}, ajustes: np?.ajustes || {} } : { modo: null }), 'Nómina aplicada y versión recalculada');
       cacheVersion = null; await pantallaVersion(v.id, 'resumen');
-    } catch { s.value = np?.modo || ''; s.disabled = false; }
+    } catch { sel.value = modo0; sel.disabled = false; }
   };
 }
 
 async function vResumen(c, v) {
-  const b0 = v.base.eerr2026, R = v.resultados, BU = v.base.eerr2026Unidades, n = v.base.names;
+  const sinNom = almacen.leer('finantia.eerrSinNomina') === '1';
+  /* Vista sin nómina: a cada rubro se le resta su nómina (líneas de nómina y cátedra, n_) y se rehacen los subtotales */
+  const sn = o => { if (!sinNom || !o) return o; const x = { ...o }; for (const [k, , tipo] of EERR) if (tipo === 'det' && x['n_' + k]) { x[k] -= x['n_' + k]; x['n_' + k] = 0; }
+    x.NET = x.IB - x.DS; x.CD = x.PRESTACION + x.ADM_ACADEMICA + x.UNIDADES; x.MD = x.NET - x.CD; x.MB = x.MD - x.VENTAS;
+    x.GO = x.TECNOLOGIA + x.CORPORATIVO + x.ADMINISTRATIVOS + x.DIRECCION; x.RO = x.MB - x.GO; x.RN = x.RO + x.OTROS_INGRESOS - x.BANCARIOS - x.DA - x.OTROS_GASTOS; x.EBITDA = x.RN + x.DA; return x; };
+  const R0 = v.resultados, R = Object.fromEntries(ESCS.map(e => [e, { ...R0[e], eerr: sn(R0[e].eerr), eerrUnidades: R0[e].eerrUnidades.map(sn) }]));
+  const b0 = sn(v.base.eerr2026), BU = v.base.eerr2026Unidades.map(sn), n = v.base.names;
   const D = await detalleSeguro(v), aux = !!D?.DD;
   const u0 = Number(almacen.leer('finantia.eerrUnidad') ?? -1), ui = Number.isInteger(u0) && u0 >= 0 && u0 < n.length ? u0 : -1;
   const b = ui < 0 ? b0 : BU[ui], eerr = e => ui < 0 ? R[e].eerr : R[e].eerrUnidades[ui];
@@ -395,15 +406,17 @@ async function vResumen(c, v) {
     if (tipo !== 'det' && k !== 'IB') return ui < 0 ? n.map((t, i) => ({ t, i, xs: [BU[i][k], ...ESCS.map(e => R[e].eerrUnidades[i][k])] })).filter(x => hayValor(x.xs))
       .map(x => fila(1, k, esc(x.t), x.xs, null, '', [BU[x.i].NET, ...ESCS.map(e => R[e].eerrUnidades[x.i].NET)])).join('') : '';
     const ls = lineasDe(D, k);
-    if (!aux && ls.length < 2) return '';
-    const nom = ls.filter(esNomina), tra = ls.filter(li => !esNomina(li) && esTraslado(D, li)), cos = ls.filter(li => !esNomina(li) && !tra.includes(li));
-    if (!tra.length && (!nom.length || !cos.length)) return lineas(k, ls, 1);
+    if (sinNom) { const sinN = ls.filter(li => !esNomina(li)); if (!aux && sinN.length < 2) return ''; }
+    else if (!aux && ls.length < 2) return '';
+    const nom = sinNom ? [] : ls.filter(esNomina), tra = ls.filter(li => !esNomina(li) && esTraslado(D, li)), cos = ls.filter(li => !esNomina(li) && !tra.includes(li));
+    if (!tra.length && (!nom.length || !cos.length)) return lineas(k, sinNom ? cos : ls, 1);
     const grupo = (sufijo, t, grp) => { if (!grp.length) return ''; const id = `${k}-${sufijo}`, xs = G.map(g => grp.reduce((s, li) => s + lin(g, li), 0));
       return hayValor(xs) ? fila(1, k, t, xs, id, lineas(id, grp, 2)) : ''; };
     return grupo('gN', 'Nómina', nom) + grupo('gC', 'Costos y gastos', cos) + grupo('gT', 'Traslados entre unidades', tra);
   }
   c.innerHTML = `${D && !D.cuadra ? '<p class="nota neg">El detalle se calculó de nuevo en el navegador y no coincide del todo con lo guardado (el motor cambió). Edite y guarde un supuesto para recalcular la versión.</p>' : ''}
-    <div class="tarjeta"><h2>Estado de resultados ${v.ejercicio} · tres escenarios frente a 2026E</h2>
+    <div class="tarjeta"><h2>Estado de resultados ${v.ejercicio} · tres escenarios frente a 2026E${sinNom ? ' · sin nómina' : ''}</h2>
+    ${sinNom ? '<p class="nota neg">Vista sin nómina: a cada rubro se le resta la nómina de planta y la cátedra (en 2026E y en los tres escenarios). Es solo una vista; la versión no cambia.</p>' : ''}
     <p class="nota">Millones de pesos. La columna % es cada rubro sobre el ingreso neto de esa columna (en las filas por unidad, sobre el ingreso neto de la unidad). La variación es la del escenario Moderado frente a 2026E. ${!D ? 'El detalle por línea no está disponible en este momento.' : aux ? 'Toque un rubro (▸) para abrirlo en nómina y costos y gastos, y luego por línea, centro de costos, cuenta (reparto según el auxiliar contable 2026) y tercero (peso de cada tercero en la cuenta según los balances por NIT del año anterior cargados en Ejecución; es una estimación).' : 'Toque un rubro (▸) para verlo en nómina y costos y gastos, y luego por línea.'}${ui < 0 ? ' Los subtotales se abren por unidad.' : ''}</p>
     <div class="fila-drill">
       <label>Ver <select id="ver-unidad">${['Total CEIPA', ...n].map((t, i) => `<option value="${i - 1}" ${i - 1 === ui ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select></label>
@@ -417,14 +430,14 @@ async function vResumen(c, v) {
     }).join('')}
     </tbody></table></div></div>
     ${ui < 0 ? puenteExcedente(v) : ''}
-    <div class="tarjeta"><h3>Nómina dentro de cada rubro (escenario Moderado${ui < 0 ? '' : ' · ' + esc(n[ui])})</h3>
+    ${sinNom ? '' : `<div class="tarjeta"><h3>Nómina dentro de cada rubro (escenario Moderado${ui < 0 ? '' : ' · ' + esc(n[ui])})</h3>
     <div class="tabla-cont"><table><thead><tr><th>Rubro</th><th>Nómina 2026E</th><th>Nómina ${v.ejercicio}</th><th>% del rubro ${v.ejercicio}</th></tr></thead><tbody>
     ${EERR.filter(x => x[2] === 'det' && eerr('Moderado')['n_' + x[0]]).map(([k, t]) => { const e = eerr('Moderado'); return `<tr><td>${t}</td><td>${Mn(b['n_' + k])}</td><td>${Mn(e['n_' + k])}</td><td>${P(e[k] ? e['n_' + k] / e[k] : null)}</td></tr>`; }).join('')}
-    </tbody></table></div></div>`;
+    </tbody></table></div></div>`}`;
   $('#cerrar-todo').onclick = arbol($('#t-eerr'));
   $('#t-eerr').addEventListener('click', e => { const b = e.target.closest('[data-terc]'); if (b) abrirTerceros(b); });
   $('#ver-unidad').onchange = e => { almacen.poner('finantia.eerrUnidad', e.target.value); vResumen(c, v); };
-  activarSelectorNomina(v);
+  activarSelectorNomina(v, () => vResumen(c, v));
 }
 
 async function vUnidades(c, v, escenario) {

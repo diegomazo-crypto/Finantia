@@ -167,7 +167,7 @@ export { NOMBRE_RUBRO };
 async function planPersonas(c, d, v, mod, ctx) {
   const datos = await api('GET', `/api/presupuesto/datos-base/${v.datos_base_id}`);
   const actual = v.supuestos?.nominaPlan || null;
-  const st = { modo: actual?.modo || 'plan', personas: { ...(actual?.personas || {}) }, ajustes: JSON.parse(JSON.stringify(actual?.ajustes || {})), abiertos: new Set() };
+  const st = { modo: actual?.modo || 'cont', personas: { ...(actual?.personas || {}) }, ajustes: JSON.parse(JSON.stringify(actual?.ajustes || {})), abiertos: new Set() };
   const sm27 = smmlv2027(v.supuestos?.params?.Moderado?.sm ?? DEFAULTS.Moderado.sm);
   const editable = mod.editar && v.estado === 'BORRADOR';
   /* Casillas de la 1.0: incluir vacantes / incluir cargos nuevos → modo del motor */

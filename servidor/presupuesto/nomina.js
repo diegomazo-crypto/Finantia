@@ -466,7 +466,7 @@ export function crearNomina({ llave = null, env = process.env } = {}) {
    * los cargos a costear y las personas por proceso, y la versión se recalcula con ella.
    * modo = null quita el plan y la versión vuelve a la nómina de los datos base.
    */
-  async function aplicar(db, actor, versionId, { modo = 'plan', personas = {}, ajustes = {} } = {}) {
+  async function aplicar(db, actor, versionId, { modo = 'cont', personas = {}, ajustes = {} } = {}) {
     exigirSensible(actor, 'editar');
     if (modo !== null && !MODOS.some(([m]) => m === modo)) falla(DATOS_INVALIDOS, `Modo desconocido: ${modo}`);
     if (!personas || typeof personas !== 'object' || Array.isArray(personas)) falla(DATOS_INVALIDOS, 'personas debe ser un objeto { proceso: total }');
