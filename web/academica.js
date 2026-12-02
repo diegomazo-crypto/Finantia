@@ -11,7 +11,7 @@ import { vCalculo } from './academica_calculo.js';
 
 const JOR = ['PD', 'PN', 'HN', 'HV', 'V', 'BD', 'BN'];
 const JOR_N = { PD: 'Presencial diurna', PN: 'Presencial nocturna', HN: 'Híbrida nocturna', HV: 'Híbrida virtual', V: 'Virtual', BD: 'Barranquilla diurna', BN: 'Barranquilla nocturna' };
-const VISTAS = [['resumen', 'Resumen'], ['programacion', 'Programación'], ['tc', 'Tiempos completos'], ['ingreso', 'Ingreso'], ['calculo', 'Cómo se calcula'], ['supuestos', 'Supuestos y archivos']];
+const VISTAS = [['resumen', 'Resumen'], ['programacion', 'Programación'], ['tc', 'Tiempos completos'], ['ingreso', 'Ingreso'], ['calculo', 'Cómo se calcula']];
 const est = { vista: 'resumen', periodo: null, jornada: '' };
 const n0 = v => (v == null || !isFinite(v) ? '—' : nf0.format(Math.round(v)));
 const descargar = (nombre, blob) => {
@@ -27,17 +27,16 @@ export async function pantallaAcademica() {
   app.innerHTML = `
     <div class="cabeza"><div><div class="miga">Planeación académica</div><h1>Programación, tiempos completos e ingreso de pregrado${r ? ' ' + r.anioObjetivo : ''}</h1>
       <p class="nota">Módulo aparte para evaluar: no cambia el presupuesto. ${d.base ? `Base académica al periodo ${esc(d.base.periodoActual)} (${n0(d.base.resumen?.estudiantes)} estudiantes de pregrado con núcleos pendientes).` : ''}</p></div></div>
-    ${`<nav class="pestanas" aria-label="Vistas">${VISTAS.map(([k, t]) => `<a href="#/academica" data-vista="${k}" ${k === est.vista ? 'aria-current="page"' : ''}>${t}</a>`).join('')}</nav>`}
+    ${`<nav class="pestanas" aria-label="Vistas">${VISTAS.map(([k, t]) => `<a href="#/academica" data-vista="${k}" ${k === est.vista ? 'aria-current="page"' : ''}>${t}</a>`).join('')}<a href="#/supuestos/calendario">Supuestos y archivos ↗</a></nav>`}
     <section id="ac-cuerpo"></section>`;
   app.querySelectorAll('[data-vista]').forEach(a => a.onclick = e => { e.preventDefault(); est.vista = a.dataset.vista; pantallaAcademica(); });
   const c = $('#ac-cuerpo');
-  if (est.vista === 'supuestos') return vSupuestos(c, d, mod);
+  if (!VISTAS.some(([k]) => k === est.vista)) est.vista = 'resumen';
   if (!r) {
     c.innerHTML = `<div class="tarjeta"><h2>Falta cargar la base académica</h2>
-      <p>Esta vista se llena cuando se carga la base de estudiantes. En <a href="#/academica" data-ir="supuestos">Supuestos y archivos</a>, en «Cargar una base nueva»:</p>
+      <p>Esta vista se llena cuando se carga la base de estudiantes. En el módulo <a href="#/supuestos/base">Supuestos › Base académica</a>, en «Cargar una base nueva»:</p>
       <ol class="pasos"><li>Historial de estudiantes activos (Excel de Registro).</li><li>Planes de estudio (Excel).</li><li>Listado de matrícula con sede y jornada (el Excel de pregrado; se toma la hoja del listado).</li><li>Pulse «Cargar». Tarda unos segundos.</li></ol>
       <p class="nota">Para la asignación de tiempos completos cargue también la planta docente (o la nómina por cargo del presupuesto) en la misma pestaña.</p></div>`;
-    c.querySelector('[data-ir]').onclick = e => { e.preventDefault(); est.vista = 'supuestos'; pantallaAcademica(); };
     return;
   }
   if (est.vista === 'programacion') return vProgramacion(c, r);
@@ -301,13 +300,19 @@ function notaTasas(t) {
 }
 
 /* De dónde salen el precio, el IPC y los topes: un solo dueño, el presupuesto */
-const origenPres = d => { const x = d.delPresupuesto; return x?.version ? `Viene del escenario Moderado de la versión V${x.version.numero} del presupuesto; se cambia en Presupuesto › Supuestos.` : 'Viene de los valores por defecto del presupuesto (todavía no hay versión del año); se cambia en Presupuesto › Supuestos.'; };
+const origenPres = d => { const x = d.delPresupuesto; return x?.version ? `Viene del escenario Moderado de la versión V${x.version.numero} del presupuesto; se cambia en Supuestos › Macro y precios.` : 'Viene de los valores por defecto del presupuesto (todavía no hay versión del año); se cambia en Supuestos › Macro y precios.'; };
 
 /* Pestañas de Supuestos de Planeación académica (la elegida se recuerda mientras la página esté abierta) */
 const SUBP_AC = [['base', 'Base académica'], ['metas', 'Metas comerciales'], ['calendario', 'Calendario académico'], ['tasas', 'Tasas de permanencia y regreso'], ['reglas', 'Reglas de programación'], ['valor', 'Valor de matrícula'], ['planta', 'Planta docente']];
 let spAcVal = 'base';
 const spAc = () => (SUBP_AC.some(([k]) => k === spAcVal) ? spAcVal : 'base');
-function vSupuestos(c, d, mod) {
+/** Supuestos de Planeación académica dentro del módulo Supuestos: `solo` = pestaña que se muestra. */
+export async function supuestosAcademicos(c, solo, recargar) {
+  const d = await api('GET', '/api/academica');
+  return vSupuestos(c, d, modulo('ACADEMICA'), solo, recargar);
+}
+function vSupuestos(c, d, mod, solo, recargar = pantallaAcademica) {
+  if (solo) spAcVal = solo;
   const edita = mod?.editar, S = { ...d.porDefecto.supuestos, ...d.entradas.supuestos }, A0 = d.porDefecto.asignacion, Ae = d.entradas.asignacion;
   const T = d.base?.tasas?.por || {}, H = d.base?.tasas?.metodo === 'historia';
   const inp = (id, v, paso = '0.1') => `<input class="inp-num" type="number" step="${paso}" id="${id}" value="${v}" ${edita ? '' : 'disabled'}>`;
@@ -316,8 +321,8 @@ function vSupuestos(c, d, mod) {
   const fte = {}; for (const p of d.entradas.planta) fte[p.sede] = (fte[p.sede] || 0) + ((+p.continuan || 0) + (+p.nuevos || 0)) * (+p.dedicacion || 0);
   c.innerHTML = `
     <div class="tarjeta"><div class="cabeza"><h2>Supuestos de Planeación académica</h2>${edita ? '<div class="acciones"><button type="button" class="btn primario" id="ac-guardar-sup">Guardar supuestos</button><button type="button" class="btn" id="ac-def-sup">Volver a los de por defecto</button></div>' : ''}</div>
-      <p class="nota">«Guardar supuestos» guarda juntos el calendario, las tasas, las reglas de programación y la calibración del valor de matrícula, aunque estén en pestañas distintas. Las metas, el incremento de matrícula, el IPC y los topes son del presupuesto: aquí se ven como referencia y se editan en <a href="#/presupuesto/${d.delPresupuesto?.anio || ''}">Presupuesto › Supuestos</a>.</p>
-      <nav class="pestanas" aria-label="Grupos de supuestos">${SUBP_AC.map(([k, t]) => `<a href="#" data-sp="${k}" ${k === spAc() ? 'aria-current="page"' : ''}>${t}</a>`).join('')}</nav></div>
+      <p class="nota">«Guardar supuestos» guarda juntos el calendario, las tasas, las reglas de programación y la calibración del valor de matrícula, aunque estén en pestañas distintas. Las metas, el incremento de matrícula, el IPC y los topes son del presupuesto: aquí se ven como referencia y se editan en las pestañas del presupuesto de este mismo módulo (<a href="#/supuestos/macro">Macro y precios</a>, <a href="#/supuestos/metas">Ingresos y metas comerciales</a> y <a href="#/supuestos/costo">Docencia y costo de prestación</a>).</p>
+      ${solo ? '' : `<nav class="pestanas" aria-label="Grupos de supuestos">${SUBP_AC.map(([k, t]) => `<a href="#" data-sp="${k}" ${k === spAc() ? 'aria-current="page"' : ''}>${t}</a>`).join('')}</nav>`}</div>
     <div data-panel="base" ${spAc() === 'base' ? '' : 'hidden'}>
     <div class="tarjeta"><h2>Base académica</h2>
       ${d.bases.length ? tabla(['Archivos', 'Periodo en curso', 'Estudiantes', 'En reserva', 'Cargada'], d.bases.slice(0, 5).map((b, i) => fila([esc(b.nombre) + (i ? '' : ' <small>(en uso)</small>'), esc(b.resumen.periodoActual), n0(b.resumen.estudiantes), n0(b.resumen.reserva), `${fecha(b.cargadoEn)} · ${esc(b.cargadoPor)}`]))) : '<p class="nota">Todavía no hay base cargada.</p>'}
@@ -330,7 +335,7 @@ function vSupuestos(c, d, mod) {
     </div>
     </div><div data-panel="metas" ${spAc() === 'metas' ? '' : 'hidden'}>
     <div class="tarjeta"><h2>Metas comerciales de estudiantes nuevos</h2>
-      <p class="nota">Una sola tabla por sede: nuevos por programa en cada intake (periodos 1 a 5); el total de cada intake es la suma de la columna y 0 = el programa no abre en ese intake. ${d.delPresupuesto?.version ? `Es la misma tabla del presupuesto (versión V${d.delPresupuesto.version.numero}): se edita en Presupuesto › Supuestos › Metas de estudiantes nuevos.` : 'Todavía no hay versión del presupuesto del año: son las de por defecto. Se editan en Presupuesto › Supuestos.'} Dentro de cada programa, la jornada sale de la mezcla de los nuevos del año en curso.</p>
+      <p class="nota">Una sola tabla por sede: nuevos por programa en cada intake (periodos 1 a 5); el total de cada intake es la suma de la columna y 0 = el programa no abre en ese intake. ${d.delPresupuesto?.version ? `Es la misma tabla del presupuesto (versión V${d.delPresupuesto.version.numero}): se edita en Supuestos › Ingresos y metas comerciales.` : 'Todavía no hay versión del presupuesto del año: son las de por defecto. Se editan en Supuestos › Ingresos y metas comerciales.'} Dentro de cada programa, la jornada sale de la mezcla de los nuevos del año en curso.</p>
       ${['Sabaneta', 'Barranquilla'].map(u => { const Lm = d.delPresupuesto?.metasPrograma?.[u] || d.metasComerciales?.[u] || []; const tot = [0, 1, 2, 3, 4].map(k => Lm.reduce((a, q) => a + (+q.metas[k] || 0), 0));
         return tabla([`Programa · ${u}`, 'Intake 1', 'Intake 2', 'Intake 3', 'Intake 4', 'Intake 5', 'Año'], Lm.map(q => fila([q.programa ? esc(q.programa) : 'Todos los programas', ...q.metas.map(v => n0(v)), `<b>${n0(q.metas.reduce((a, b) => a + b, 0))}</b>`])),
           fila([`Total ${u}`, ...tot.map(v => n0(v)), n0(tot.reduce((a, b) => a + b, 0))], 'total')); }).join('')}
@@ -429,14 +434,14 @@ function vSupuestos(c, d, mod) {
     if (!roles.includes('historial') || !roles.includes('planes')) return accion(async () => { throw new Error('Elija al menos la historia académica y los planes de estudio'); }).catch(() => {});
     const b = e.currentTarget; b.disabled = true; b.textContent = 'Cargando…';
     const cab = { 'X-Archivos': encodeURIComponent(JSON.stringify(roles.map((r, i) => ({ rol: r, nombre: fs[i].name, tamano: fs[i].size })))) };
-    try { await accion(() => api('POST', '/api/academica/base', new Blob(fs), { cab }), 'Base académica cargada'); est.vista = 'resumen'; await pantallaAcademica(); }
+    try { await accion(() => api('POST', '/api/academica/base', new Blob(fs), { cab }), 'Base académica cargada'); await recargar(); }
     catch { b.disabled = false; b.textContent = 'Cargar'; }
   };
   $('#ac-planta').onchange = async e => {
     const f = e.target.files[0]; if (!f) return;
-    try { await accion(() => api('POST', '/api/academica/planta', f, { cab: { 'X-Nombre': encodeURIComponent(f.name) } }), 'Planta cargada'); await pantallaAcademica(); } catch { e.target.value = ''; }
+    try { await accion(() => api('POST', '/api/academica/planta', f, { cab: { 'X-Nombre': encodeURIComponent(f.name) } }), 'Planta cargada'); await recargar(); } catch { e.target.value = ''; }
   };
-  const guardar = async (tipo, cont, ok) => { try { await accion(() => api('PUT', `/api/academica/entradas/${tipo}`, cont), ok); await pantallaAcademica(); } catch { /* aviso ya mostrado */ } };
+  const guardar = async (tipo, cont, ok) => { try { await accion(() => api('PUT', `/api/academica/entradas/${tipo}`, cont), ok); await recargar(); } catch { /* aviso ya mostrado */ } };
   $('#ac-guardar-sup').onclick = () => guardar('supuestos', {
     desercion: Object.fromEntries(JOR.map(j => [j, num(`des-${j}`) / 100])), perdida: Object.fromEntries(JOR.map(j => [j, num(`per-${j}`) / 100])),
     minimo: Object.fromEntries(JOR.map(j => [j, num(`min-${j}`)])),

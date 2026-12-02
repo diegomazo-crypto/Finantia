@@ -73,7 +73,7 @@ function tarjetaMetas(v, metas, dN, ed, TP) {
       + `<tr class="sub"><td>Meta ${v.ejercicio} (suma de los programas)</td>${(metas[k] || m.meta).map((x, j) => `<td data-mps="${u}.${j}">${nf0.format(x)}</td>`).join('')}<td data-mps="${u}.t">${nf0.format(sum(metas[k] || m.meta))}</td></tr>`; };
   return `    <div class="tarjeta"><div class="cabeza"><h2>Metas de estudiantes nuevos por intake</h2>
       <div class="acciones">${ed ? '<button class="btn primario" id="guardar-metas" type="button" disabled>Guardar metas</button>' : ''}</div></div>
-      <p class="nota">Cantidad de estudiantes nuevos por intake, frente a lo real del año anterior. Una sola tabla por programa e intake (pregrado de Sabaneta y Barranquilla, especializaciones, y maestrías con MBA): la meta de cada intake es la suma de los programas, y Planeación académica usa esta misma tabla. Cada intake pesa por los periodos que paga en el año. La variación de nuevos de cada escenario = metas ponderadas × cumplimiento ÷ real ponderado − 1. ${ed ? 'Las metas son comunes a los tres escenarios.' : 'Se editan en la pestaña Supuestos.'}</p>
+      <p class="nota">Cantidad de estudiantes nuevos por intake, frente a lo real del año anterior. Una sola tabla por programa e intake (pregrado de Sabaneta y Barranquilla, especializaciones, y maestrías con MBA): la meta de cada intake es la suma de los programas, y Planeación académica usa esta misma tabla. Cada intake pesa por los periodos que paga en el año. La variación de nuevos de cada escenario = metas ponderadas × cumplimiento ÷ real ponderado − 1. ${ed ? 'Las metas son comunes a los tres escenarios.' : 'Se editan en el módulo <a href="#/supuestos/metas">Supuestos</a>.'}</p>
       ${Object.entries(FIXED.metas).map(([k, m]) => `
         <h3>${esc(m.label)}</h3>
         <div class="tabla-cont"><table><thead><tr><th>Intake</th>${m.w.map((_, j) => `<th>${j + 1}</th>`).join('')}<th>Total</th></tr></thead><tbody>
@@ -369,7 +369,7 @@ export async function vCosto(c, v, escenario, ctx) {
         <span class="campo">Modelo normal: grupos al año <b>${gTC}</b></span>
         <span class="campo">Vértice: grupos del día al año <b>${gVd}</b></span>
         <span class="campo">Vértice: núcleos de la noche al año <b>${gVn}</b></span>
-        <span class="nota">Se cambian en la pestaña Supuestos.</span></form>
+        <span class="nota">Se cambian en el módulo <a href="#/supuestos/costo">Supuestos</a>.</span></form>
       <p class="nota">Solo Pregrado y Barranquilla tienen costo de cátedra por grupo (programación 2027); en las demás unidades el tiempo completo adicional no cambia la cátedra. Pregrado usa la regla de Vértice cuando el escenario tiene Vértice activo; Barranquilla, la del modelo normal. El ahorro no pasa de la cátedra programada ni del pago de mentores. Supuesto: el pago de mentores de un núcleo de la noche se reparte por estudiantes entre los núcleos comunes de Sabaneta.</p></div>
 
     <div class="rejilla">
@@ -386,7 +386,7 @@ export async function vCosto(c, v, escenario, ctx) {
       <p class="nota">Máximo por grupo en cada sede; aplica a los tres escenarios.</p>
       <form class="formfila" id="topes">
         ${[['pres', 'Presencial'], ['virt', 'Virtual'], ['baq', 'Barranquilla']].map(([k, t]) => `<span class="campo">${t} <b>${tope[k]}</b></span>`).join('')}
-        <span class="nota">Se cambian en la pestaña Supuestos.</span>
+        <span class="nota">Se cambian en el módulo <a href="#/supuestos/costo">Supuestos</a>.</span>
       </form></div>
     </div>
 
