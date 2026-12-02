@@ -6,7 +6,8 @@
 import { $, M, Mn, accion, api, cls, esc, fecha, modulo, nf0, nf1 } from './comun.js';
 import { libroXlsx } from './xlsx.js';
 import { planNomina, MODOS, smmlv2027 } from '/motor/nomina.js';
-import { DEFAULTS } from '/motor/index.js';
+import { DEFAULTS, crearModelo } from '/motor/index.js';
+import { valorPartida } from '/motor/partidas.js';
 
 const RUBROS_NOMINA = [['PRESTACION', '4.1 Prestación de servicios'], ['ADM_ACADEMICA', '4.2 Administración académica'], ['UNIDADES', '4.3 Unidades de negocio'], ['VENTAS', '4.4 Ventas'],
   ['TECNOLOGIA', '6.1 Tecnología'], ['CORPORATIVO', '6.2 Corporativo'], ['ADMINISTRATIVOS', '6.3 Administrativo'], ['DIRECCION', '6.4 Dirección institucional']];
@@ -130,6 +131,16 @@ export async function vEvaluacion(c, v, escenario) {
     c.innerHTML = `<div class="tarjeta"><h2>Evaluación del presupuesto del equipo ${anio}</h2><p class="nota">Todavía no se ha cargado la evaluación de este ejercicio.</p>${cargar}</div>`;
   } else {
     const R = v.resultados[escenario], m = R.eerr, U = R.eerrUnidades, nombres = v.base.names, units = v.base.units || ['PRE', 'POS', 'MAE', 'PLUS', 'EXT', 'URE', 'BAQ'];
+    /* Partidas por proceso: la columna Modelo se calcula con las líneas del modelo de esta versión y escenario; si no se puede, queda la del análisis */
+    let moPartida = () => null;
+    if (ev.partidas.length) {
+      try {
+        const datos = await api('GET', `/api/presupuesto/datos-base/${v.datos_base_id}`);
+        const g = crearModelo(datos, v.supuestos || {}).escenario(escenario).pyg, uln = g.units.map(u => u.ln);
+        moPartida = p => valorPartida(p.codigo, p.rubro, datos.L, datos.LN || [], uln);
+      } catch { /* sin datos base: se usa la cifra guardada */ }
+    }
+    const partidas = ev.partidas.map(p => { const vivo = moPartida(p); return { ...p, modelo: vivo ?? p.modelo, vivo: vivo != null }; });
     const fila = (t, tipo, eq, mo, lectura) => `<tr class="${tipo}"><td>${esc(t)}</td><td class="${cls(eq)}">${Mn(eq)}</td><td class="${cls(mo)}">${Mn(mo)}</td><td class="${clsM(eq - mo)}">${Mn(eq - mo)}</td><td class="izq nota lectura">${esc(lectura || '')}</td></tr>`;
     const totEq = ev.unidades.reduce((s, u) => s + u.equipo, 0), totMo = ev.unidades.reduce((s, u) => s + (U[units.indexOf(u.unidad)]?.NET || 0), 0);
     c.innerHTML = `<div class="tarjeta"><h2>Presupuesto del equipo frente al modelo · ${anio}</h2>
@@ -143,9 +154,9 @@ export async function vEvaluacion(c, v, escenario) {
         ${fila('Total ingresos netos', 'total', totEq, totMo, '')}
       </tbody></table></div></div>` : ''}
       ${ev.partidas.length ? `<div class="tarjeta"><h3>Partidas por proceso con diferencia</h3>
-        <p class="nota">Millones de pesos. El modelo no calcula a nivel de proceso: aquí la columna Modelo es la del momento del análisis.</p>
+        <p class="nota">Millones de pesos. La columna Modelo suma las líneas del modelo de cada proceso (nómina, costo, licencias…) en esta versión y el escenario ${escenario}${partidas.some(p => !p.vivo) ? '; las marcadas con * son la cifra del momento del análisis' : ''}.</p>
         <div class="tabla-cont"><table><thead><tr><th>Código</th><th class="izq">Rubro</th><th>Equipo</th><th>Modelo</th><th>Diferencia</th><th class="izq">Explicación</th></tr></thead><tbody>
-        ${ev.partidas.map(p => `<tr><td>${esc(p.codigo)}</td><td class="izq">${esc(p.rubro)}</td><td>${Mn(p.equipo)}</td><td>${Mn(p.modelo)}</td><td class="${clsM(p.equipo - p.modelo)}">${Mn(p.equipo - p.modelo)}</td><td class="izq nota lectura">${esc(p.explicacion)}</td></tr>`).join('')}
+        ${partidas.map(p => `<tr><td>${esc(p.codigo)}</td><td class="izq">${esc(p.rubro)}</td><td>${Mn(p.equipo)}</td><td>${Mn(p.modelo)}${p.vivo ? '' : ' *'}</td><td class="${clsM(p.equipo - p.modelo)}">${Mn(p.equipo - p.modelo)}</td><td class="izq nota lectura">${esc(p.explicacion)}</td></tr>`).join('')}
         </tbody></table></div></div>` : ''}
       ${ev.observaciones.length ? `<div class="tarjeta"><h3>Observaciones de gobierno y control</h3><dl class="obs">${ev.observaciones.map(o => `<dt>${esc(o.titulo)}</dt><dd>${esc(o.texto)}</dd>`).join('')}</dl></div>` : ''}
       ${ev.conclusiones.length ? `<div class="tarjeta"><h3>Conclusiones</h3>${ev.conclusiones.map(t => `<p class="parrafo">${esc(t)}</p>`).join('')}</div>` : ''}
