@@ -290,7 +290,7 @@ tr.clic { cursor: pointer } tr.clic:hover td { background: var(--accent-soft) }
 .sel-unidades .chip { display: inline-flex; gap: 4px; align-items: center; white-space: nowrap; cursor: pointer }
 
 /* Costos y gastos: alertas frente a 2026E */
-td.cg-bajo { background: var(--pos-soft) } td.cg-sobre { background: var(--neg-soft) }
+td.cg-bajo, tr.hijo td.cg-bajo { background: var(--pos-soft) } td.cg-sobre, tr.hijo td.cg-sobre { background: var(--neg-soft) }
 td.cg-bajo::before, .leyenda b.cg-bajo::before { content: '▼'; color: var(--pos); font-size: 9px; margin-right: 4px } td.cg-sobre::before, .leyenda b.cg-sobre::before { content: '▲'; color: var(--neg); font-size: 9px; margin-right: 4px }
 .leyenda b.cg-bajo { background: var(--pos-soft); border: 1px solid var(--pos) } .leyenda b.cg-sobre { background: var(--neg-soft); border: 1px solid var(--neg) }
 .leyenda b.cg-bajo, .leyenda b.cg-sobre { display: inline-grid; place-items: center; width: 16px; height: 14px } .leyenda b.cg-bajo::before, .leyenda b.cg-sobre::before { margin: 0 }
