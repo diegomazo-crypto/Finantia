@@ -19,7 +19,8 @@ import { registrar } from '../admin/bitacora.js';
 import { falla, DATOS_INVALIDOS, NO_ENCONTRADO } from '../errores.js';
 import { leerXlsx, recorrerXlsx, nombresHojas, esZip } from '../presupuesto/xlsx.js';
 import { leerCsv } from '../presupuesto/nomina.js';
-import { DEFAULTS } from '../../motor/parametros.js';
+import { DEFAULTS, GMAX } from '../../motor/parametros.js';
+import { TOPE } from '../../motor/presupuesto.js';
 import { construirBase, aObjetos, planeacionAcademica, resumenPorPeriodo, SUPUESTOS_ACADEMICOS, PARAMETROS_ASIGNACION, JORNADAS, explicarCostos, supuestosMedidos, TRAMOS_FUERA, SUBNIVELES, TIPOS_POSGRADO, SUPUESTOS_POSGRADO, CALENDARIO_PREGRADO, tablaMetas, conMetas } from '../../motor/academica/index.js';
 
 const M = 'ACADEMICA';
@@ -34,6 +35,24 @@ const nombreArchivo = n => String(n || '').normalize('NFC').replace(/[\\/\x00-\x
 
 /** Supuestos económicos por defecto: precio e IPC del escenario Moderado del presupuesto. */
 export const SUPUESTOS_POR_DEFECTO = { ...SUPUESTOS_ACADEMICOS, price: DEFAULTS.Moderado.price, ipc: DEFAULTS.Moderado.ipc, posgrado: SUPUESTOS_POSGRADO, calendario: CALENDARIO_PREGRADO };
+
+/* Sede del presupuesto de cada jornada de pregrado, para el tope por grupo */
+const SEDE_TOPE = { PD: 'pres', PN: 'pres', HN: 'pres', HV: 'pres', V: 'virt', BD: 'baq', BN: 'baq' };
+
+/**
+ * Un dueño por variable (Diego, 2026-12-02): el incremento de matrícula, el IPC y el tope por grupo se editan solo en
+ * Presupuesto › Supuestos. Planeación académica los toma del escenario Moderado de la versión vigente del año objetivo
+ * (la aprobada; si no hay, la de número más alto). Sin versión, los valores por defecto del presupuesto.
+ */
+export async function supuestosDelPresupuesto(db, anio) {
+  const v = (await db.query(`SELECT id, numero, nombre, estado, datos_base_id, supuestos FROM version WHERE ejercicio = $1 ORDER BY (estado = 'APROBADA') DESC, numero DESC LIMIT 1`, [anio])).rows[0];
+  let p = DEFAULTS.Moderado, version = null;
+  if (v) {
+    try { const { modelo } = await modeloDe(db, { ...v, supuestos: json(v.supuestos) }); p = modelo.params.Moderado; version = { id: Number(v.id), numero: v.numero, nombre: v.nombre, estado: v.estado }; } catch { /* sin datos base: por defecto */ }
+  }
+  const t = TOPE(p);
+  return { version, escenario: 'Moderado', price: p.price, ipc: p.ipc, topeSede: { pres: t.pres, virt: t.virt, baq: t.baq }, tope: Object.fromEntries(Object.entries(SEDE_TOPE).map(([j, k]) => [j, t[k] ?? GMAX[k]])) };
+}
 
 /** Supuestos con los que se calcula: los guardados sobre los de por defecto (con la tabla de metas escalada si solo hay totales). */
 export const supuestosEfectivos = (guardados = {}) => ({ ...SUPUESTOS_POR_DEFECTO, ...guardados, metasPrograma: conMetas(guardados).metasPrograma });
@@ -275,11 +294,12 @@ export async function guardarEntrada(db, actor, tipo, contenido) {
 
 const cache = new Map();
 /** Calcula (o toma de la memoria) el resultado de una base con las entradas dadas. */
-function calcular(baseId, base, entradas) {
-  const clave = baseId + '|' + JSON.stringify(entradas);
+function calcular(baseId, base, entradas, pres = null) {
+  const clave = baseId + '|' + JSON.stringify(entradas) + '|' + JSON.stringify(pres);
   if (!cache.has(clave)) {
     if (cache.size > 6) cache.clear();
     const s = supuestosEfectivos(entradas.supuestos);
+    if (pres) Object.assign(s, { price: pres.price, ipc: pres.ipc, tope: { ...s.tope, ...pres.tope } });
     /* regreso escalonado: si no se ha escrito, se usa el medido en la historia (si la base lo trae) */
     if (!(s.regresoPorTiempo && Object.keys(s.regresoPorTiempo).length)) s.regresoPorTiempo = supuestosMedidos(base.tasas, s)?.regresoPorTiempo || null;
     const r = planeacionAcademica(base, { supuestos: s, asignacion: entradas.asignacion, planta: entradas.planta, price: s.price, ipc: s.ipc });
@@ -343,7 +363,8 @@ export async function estado(db, actor, { baseId = null } = {}) {
   out.base = { id: Number(b.id), periodoActual: base.periodoActual, tasas: base.tasas, precios: base.precios, resumen: bases.find(x => x.id === Number(b.id))?.resumen };
   /* supuestos que resultan de las tasas medidas (para el botón «Usar las tasas medidas»; no se aplican solos) */
   out.medidos = supuestosMedidos(base.tasas, supuestosEfectivos(entradas.supuestos));
-  out.resultado = calcular(Number(b.id), base, entradas);
+  out.delPresupuesto = await supuestosDelPresupuesto(db, Number(base.periodoActual.slice(0, 4)) + 1);
+  out.resultado = calcular(Number(b.id), base, entradas, out.delPresupuesto);
   if (veDetalleSensible(actor, M)) out.prestacion = await prestacionPresupuesto(db, out.resultado.anioObjetivo).catch(() => null);
   return out;
 }

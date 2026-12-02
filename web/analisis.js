@@ -40,6 +40,81 @@ const guardar = async (v, cambios, ok, ctx) => {
 };
 const pctInput = (k, x, extra = '') => `<input class="inp-num" type="number" step="0.1" inputmode="decimal" data-k="${esc(k)}" value="${+(x * 100).toFixed(2)}" ${extra}>`;
 
+/* Metas de nuevos por intake: se editan solo en Supuestos; en Ingresos se muestran para leer. */
+function tarjetaMetas(v, metas, dN, ed) {
+  const { FIXED, sum } = motor;
+  return `    <div class="tarjeta"><div class="cabeza"><h2>Metas de estudiantes nuevos por intake</h2>
+      <div class="acciones">${ed ? '<button class="btn primario" id="guardar-metas" type="button" disabled>Guardar metas</button>' : ''}</div></div>
+      <p class="nota">Cantidad de estudiantes nuevos por intake, frente a lo real del año anterior. Cada intake pesa por los periodos que paga en el año. La variación de nuevos de cada escenario = metas ponderadas × cumplimiento ÷ real ponderado − 1. ${ed ? 'Las metas son comunes a los tres escenarios.' : 'Se editan en la pestaña Supuestos.'}</p>
+      ${Object.entries(FIXED.metas).map(([k, m]) => `
+        <h3>${esc(m.label)}</h3>
+        <div class="tabla-cont"><table><thead><tr><th>Intake</th>${m.w.map((_, j) => `<th>${j + 1}</th>`).join('')}<th>Total</th></tr></thead><tbody>
+          <tr><td>Periodos que paga</td>${m.w.map(w => `<td>${w}</td>`).join('')}<td></td></tr>
+          <tr><td>Real año anterior</td>${m.real.map(x => `<td>${nf0.format(x)}</td>`).join('')}<td>${nf0.format(sum(m.real))}</td></tr>
+          <tr class="sub"><td>Meta ${v.ejercicio}</td>${(metas[k] || m.meta).map((x, j) => `<td>${ed ? `<input class="inp-num" type="number" min="0" step="1" data-meta="${k}.${j}" value="${x}" aria-label="Meta intake ${j + 1}">` : nf0.format(x)}</td>`).join('')}<td>${nf0.format(sum(metas[k] || m.meta))}</td></tr>
+          <tr><td>Variación de nuevos</td><td class="izq" colspan="${m.w.length + 1}">${ESCS.map(e => `${e} ${P(dN[e][k])}`).join(' · ')}</td></tr>
+        </tbody></table></div>`).join('')}
+      <h3>URE / Isolution</h3>
+      <div class="formfila"><label class="campo">Meta de ventas ${v.ejercicio} (millones)${ed ? `<input class="inp-num" type="number" min="0" step="10" data-meta="ure" value="${Math.round((metas.ure ?? FIXED.ure.meta) / 1e6)}">` : `<b>${M(metas.ure ?? FIXED.ure.meta)}</b>`}</label>
+        <span class="nota">Bruto 2026E ${M(FIXED.ure.ib26)}. Variación: ${ESCS.map(e => `${e} ${P(dN[e][5])}`).join(' · ')}</span></div>
+    </div>`;
+}
+
+/**
+ * Supuestos que antes se editaban en Ingresos y en Costo de prestación (metas de nuevos, profesores de tiempo completo
+ * adicionales y topes por grupo): ahora solo se editan aquí, en la pestaña Supuestos. Aplican a los tres escenarios.
+ */
+export async function vSupuestosOperativos(c, v, ctx) {
+  const { modelo } = await modeloDe(v);
+  const { effNew, TOPE, FIXED } = motor;
+  const ed = editable(v), metas = modelo.metas, p = modelo.params.Moderado, tope = TOPE(p);
+  const dN = Object.fromEntries(ESCS.map(e => [e, effNew(modelo.params[e], metas)]));
+  const REGLA = { gruposTC: 8, gruposTCVdia: 5, nucleosTCVnoche: 5 };
+  const gTC = p.gruposTC || 0, gVd = p.gruposTCVdia || 0, gVn = p.nucleosTCVnoche || 0;
+  c.innerHTML = `${tarjetaMetas(v, metas, dN, ed)}
+    <div class="tarjeta"><h2>Docencia: profesores de tiempo completo adicionales y tope por grupo</h2>
+      <p class="nota">Aplican a los tres escenarios. Planeación académica toma de aquí los topes (y el incremento de matrícula y el IPC del escenario Moderado).</p>
+      <h3>Lo que asume cada profesor de tiempo completo adicional</h3>
+      <form class="formfila" id="grupos-tc">
+        <label class="campo">Modelo normal: grupos al año${ed ? `<input class="inp-num" type="number" min="0" max="40" step="1" name="g" value="${gTC}">` : ` <b>${gTC}</b>`}</label>
+        <label class="campo">Vértice: grupos del día al año${ed ? `<input class="inp-num" type="number" min="0" max="40" step="1" name="vd" value="${gVd}">` : ` <b>${gVd}</b>`}</label>
+        <label class="campo">Vértice: núcleos de la noche al año${ed ? `<input class="inp-num" type="number" min="0" max="40" step="1" name="vn" value="${gVn}">` : ` <b>${gVn}</b>`}</label>
+        ${ed ? '<button class="btn" type="submit">Guardar</button> <button class="btn" type="button" id="regla-tc">Regla de la Rectoría (8 · 5 · 5)</button>' : ''}</form>
+      <p class="nota">El ahorro en cátedra que resulta se ve en Costo de prestación.</p>
+      <h3>Tope de estudiantes por grupo</h3>
+      <form class="formfila" id="topes">
+        ${[['pres', 'Presencial'], ['virt', 'Virtual'], ['baq', 'Barranquilla']].map(([k, t]) => `<label class="campo">${t}${ed ? `<input class="inp-num" type="number" min="5" max="200" step="1" name="${k}" value="${tope[k]}">` : `<b>${tope[k]}</b>`}</label>`).join('')}
+        ${ed ? '<button class="btn" type="submit">Guardar topes</button>' : ''}
+      </form>
+      <p class="nota">Referencia de la Rectoría: presencial 40, virtual 60, Barranquilla 40.</p></div>`;
+  if (!ed) return;
+  const guardarTC = x => guardar(v, { params: Object.fromEntries(ESCS.map(e => [e, x])) }, 'Profesores de tiempo completo guardados y versión recalculada', ctx);
+  $('#grupos-tc').onsubmit = e => {
+    e.preventDefault(); const f = new FormData(e.target), x = { gruposTC: Number(f.get('g')), gruposTCVdia: Number(f.get('vd')), nucleosTCVnoche: Number(f.get('vn')) };
+    if (Object.values(x).some(g => !Number.isInteger(g) || g < 0 || g > 40)) return accion(() => Promise.reject(new Error('Los grupos y núcleos van de 0 a 40 al año')));
+    guardarTC(x);
+  };
+  $('#regla-tc').onclick = () => guardarTC(REGLA);
+  $('#topes').onsubmit = e => {
+    e.preventDefault(); const f = new FormData(e.target), t = {};
+    for (const k of ['pres', 'virt', 'baq']) { const x = Number(f.get(k)); if (!Number.isInteger(x) || x < 5 || x > 200) return accion(() => Promise.reject(new Error('Los topes van de 5 a 200 estudiantes'))); t[k] = x; }
+    guardar(v, { params: Object.fromEntries(ESCS.map(x => [x, { tope: t }])) }, 'Topes guardados y versión recalculada', ctx);
+  };
+  const pend = {};
+  c.addEventListener('input', e => { const k = e.target.dataset.meta; if (!k) return; pend[k] = Number(e.target.value); $('#guardar-metas').disabled = false; });
+  $('#guardar-metas').onclick = () => {
+    const out = {};
+    for (const [k, x] of Object.entries(pend)) {
+      if (!isFinite(x) || x < 0) return accion(() => Promise.reject(new Error('Las metas deben ser cantidades positivas')));
+      if (k === 'ure') { out.ure = x * 1e6; continue; }
+      const [u, j] = k.split('.');
+      out[u] ??= [...(metas[u] || FIXED.metas[u].meta)];
+      out[u][Number(j)] = Math.round(x);
+    }
+    guardar(v, { metas: out }, 'Metas guardadas y versión recalculada', ctx);
+  };
+}
+
 /* =========================================================
    INGRESOS
    ========================================================= */
@@ -81,21 +156,7 @@ export async function vIngresos(c, v, escenario, ctx) {
         <tr class="total"><td>Ingreso total</td><td>${Mn(ib26 - ds26 + sum(H.OI))}</td>${puente.map(x => `<td>${Mn(x.NET + x.OI)}</td>`).join('')}</tr>
       </tbody></table></div></div>
 
-    <div class="tarjeta"><div class="cabeza"><h2>Metas de estudiantes nuevos por intake</h2>
-      <div class="acciones">${ed ? '<button class="btn primario" id="guardar-metas" type="button" disabled>Guardar metas</button>' : ''}</div></div>
-      <p class="nota">Cantidad de estudiantes nuevos por intake, frente a lo real del año anterior. Cada intake pesa por los periodos que paga en el año. La variación de nuevos de cada escenario = metas ponderadas × cumplimiento ÷ real ponderado − 1. ${ed ? 'Las metas son comunes a los tres escenarios.' : ''}</p>
-      ${Object.entries(FIXED.metas).map(([k, m]) => `
-        <h3>${esc(m.label)}</h3>
-        <div class="tabla-cont"><table><thead><tr><th>Intake</th>${m.w.map((_, j) => `<th>${j + 1}</th>`).join('')}<th>Total</th></tr></thead><tbody>
-          <tr><td>Periodos que paga</td>${m.w.map(w => `<td>${w}</td>`).join('')}<td></td></tr>
-          <tr><td>Real año anterior</td>${m.real.map(x => `<td>${nf0.format(x)}</td>`).join('')}<td>${nf0.format(sum(m.real))}</td></tr>
-          <tr class="sub"><td>Meta ${v.ejercicio}</td>${(metas[k] || m.meta).map((x, j) => `<td>${ed ? `<input class="inp-num" type="number" min="0" step="1" data-meta="${k}.${j}" value="${x}" aria-label="Meta intake ${j + 1}">` : nf0.format(x)}</td>`).join('')}<td>${nf0.format(sum(metas[k] || m.meta))}</td></tr>
-          <tr><td>Variación de nuevos</td><td class="izq" colspan="${m.w.length + 1}">${ESCS.map(e => `${e} ${P(dN[e][k])}`).join(' · ')}</td></tr>
-        </tbody></table></div>`).join('')}
-      <h3>URE / Isolution</h3>
-      <div class="formfila"><label class="campo">Meta de ventas ${v.ejercicio} (millones)${ed ? `<input class="inp-num" type="number" min="0" step="10" data-meta="ure" value="${Math.round((metas.ure ?? FIXED.ure.meta) / 1e6)}">` : `<b>${M(metas.ure ?? FIXED.ure.meta)}</b>`}</label>
-        <span class="nota">Bruto 2026E ${M(FIXED.ure.ib26)}. Variación: ${ESCS.map(e => `${e} ${P(dN[e][5])}`).join(' · ')}</span></div>
-    </div>
+    ${tarjetaMetas(v, metas, dN, false)}
 
     <div class="rejilla">
     <div class="tarjeta"><h2>Maestrías por cohortes · ${escenario}</h2>
@@ -121,20 +182,6 @@ export async function vIngresos(c, v, escenario, ctx) {
 
   vIntakes($('#ing-intake'), motor.ingresosPorIntake(p, H, metas), { escenario, anio: v.ejercicio, precio: p.price });
 
-  if (!ed) return;
-  const pend = {};
-  c.addEventListener('input', e => { const k = e.target.dataset.meta; if (!k) return; pend[k] = Number(e.target.value); $('#guardar-metas').disabled = false; });
-  $('#guardar-metas').onclick = () => {
-    const out = {};
-    for (const [k, x] of Object.entries(pend)) {
-      if (!isFinite(x) || x < 0) return accion(() => Promise.reject(new Error('Las metas deben ser cantidades positivas')));
-      if (k === 'ure') { out.ure = x * 1e6; continue; }
-      const [u, j] = k.split('.');
-      out[u] ??= [...(metas[u] || FIXED.metas[u].meta)];
-      out[u][Number(j)] = Math.round(x);
-    }
-    guardar(v, { metas: out }, 'Metas guardadas y versión recalculada', ctx);
-  };
 }
 
 /* Ingreso por intake, con drill down a modalidad: estudiantes, precio por periodo, bruto, descuento y neto. */
@@ -276,10 +323,10 @@ export async function vCosto(c, v, escenario, ctx) {
       <tr class="total"><td>Total</td><td>${nf1.format(TCS.reduce((a, t) => a + t.tc, 0))}</td><td></td><td class="${cls(TCS.reduce((a, t) => a + t.ahorro, 0))}">${M(TCS.reduce((a, t) => a + t.ahorro, 0))}</td>${difRegla ? `<td>${M(TCS.reduce((a, t) => a + t.ahorroR, 0))}</td>` : ''}</tr>
       </tbody></table></div>
       <form class="formfila" id="grupos-tc">
-        <label class="campo">Modelo normal: grupos al año${ed ? `<input class="inp-num" type="number" min="0" max="40" step="1" name="g" value="${gTC}">` : ` <b>${gTC}</b>`}</label>
-        <label class="campo">Vértice: grupos del día al año${ed ? `<input class="inp-num" type="number" min="0" max="40" step="1" name="vd" value="${gVd}">` : ` <b>${gVd}</b>`}</label>
-        <label class="campo">Vértice: núcleos de la noche al año${ed ? `<input class="inp-num" type="number" min="0" max="40" step="1" name="vn" value="${gVn}">` : ` <b>${gVn}</b>`}</label>
-        ${ed ? `<button class="btn" type="submit">Guardar</button>${difRegla ? ' <button class="btn primario" type="button" id="regla-tc">Aplicar la regla de la Rectoría (8 · 5 · 5)</button>' : ''}` : ''}</form>
+        <span class="campo">Modelo normal: grupos al año <b>${gTC}</b></span>
+        <span class="campo">Vértice: grupos del día al año <b>${gVd}</b></span>
+        <span class="campo">Vértice: núcleos de la noche al año <b>${gVn}</b></span>
+        <span class="nota">Se cambian en la pestaña Supuestos.</span></form>
       <p class="nota">Solo Pregrado y Barranquilla tienen costo de cátedra por grupo (programación 2027); en las demás unidades el tiempo completo adicional no cambia la cátedra. Pregrado usa la regla de Vértice cuando el escenario tiene Vértice activo; Barranquilla, la del modelo normal. El ahorro no pasa de la cátedra programada ni del pago de mentores. Supuesto: el pago de mentores de un núcleo de la noche se reparte por estudiantes entre los núcleos comunes de Sabaneta.</p></div>
 
     <div class="rejilla">
@@ -293,10 +340,10 @@ export async function vCosto(c, v, escenario, ctx) {
       </tbody></table></div></div>
 
     <div class="tarjeta"><h2>Tope de estudiantes por grupo</h2>
-      <p class="nota">Máximo por grupo en cada sede; aplica a los tres escenarios. Referencia de la Rectoría: presencial 40, virtual 60, Barranquilla 40.</p>
+      <p class="nota">Máximo por grupo en cada sede; aplica a los tres escenarios.</p>
       <form class="formfila" id="topes">
-        ${[['pres', 'Presencial'], ['virt', 'Virtual'], ['baq', 'Barranquilla']].map(([k, t]) => `<label class="campo">${t}${ed ? `<input class="inp-num" type="number" min="5" max="200" step="1" name="${k}" value="${tope[k]}">` : `<b>${tope[k]}</b>`}</label>`).join('')}
-        ${ed ? '<button class="btn" type="submit">Guardar topes</button>' : ''}
+        ${[['pres', 'Presencial'], ['virt', 'Virtual'], ['baq', 'Barranquilla']].map(([k, t]) => `<span class="campo">${t} <b>${tope[k]}</b></span>`).join('')}
+        <span class="nota">Se cambian en la pestaña Supuestos.</span>
       </form></div>
     </div>
 
@@ -326,18 +373,6 @@ export async function vCosto(c, v, escenario, ctx) {
   vCpsPeriodo($('#cps-periodo'), { datos, g26: modelo.pyg2026(), x: modelo.escenario(escenario), n, escenario });
 
   if (!ed) return;
-  const guardarTC = x => guardar(v, { params: Object.fromEntries(ESCS.map(e => [e, x])) }, 'Profesores de tiempo completo guardados y versión recalculada', ctx);
-  $('#grupos-tc').onsubmit = e => {
-    e.preventDefault(); const f = new FormData(e.target), x = { gruposTC: Number(f.get('g')), gruposTCVdia: Number(f.get('vd')), nucleosTCVnoche: Number(f.get('vn')) };
-    if (Object.values(x).some(g => !Number.isInteger(g) || g < 0 || g > 40)) return accion(() => Promise.reject(new Error('Los grupos y núcleos van de 0 a 40 al año')));
-    guardarTC(x);
-  };
-  const bR = $('#regla-tc'); if (bR) bR.onclick = () => guardarTC(REGLA);
-  $('#topes').onsubmit = e => {
-    e.preventDefault(); const f = new FormData(e.target), t = {};
-    for (const k of ['pres', 'virt', 'baq']) { const x = Number(f.get(k)); if (!Number.isInteger(x) || x < 5 || x > 200) return accion(() => Promise.reject(new Error('Los topes van de 5 a 200 estudiantes'))); t[k] = x; }
-    guardar(v, { params: Object.fromEntries(ESCS.map(x => [x, { tope: t }])) }, 'Topes guardados y versión recalculada', ctx);
-  };
   c.querySelectorAll('[data-palanca]').forEach(b => b.addEventListener('click', () => {
     const k = b.dataset.palanca, st = { ...estado, [k]: !estado[k] }, t = PALANCAS.find(x => x[0] === k)[1];
     guardar(v, { params: { [escenario]: params(st) } }, `${t}: ${st[k] ? 'aplicada' : 'quitada'} en el escenario ${escenario}`, ctx);

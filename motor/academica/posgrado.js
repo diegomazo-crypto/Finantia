@@ -25,7 +25,7 @@ export const CALENDARIO_PREGRADO = {
   ]
 };
 export const SUPUESTOS_POSGRADO = {
-  /* fechas de liquidación de cada bloque (Res. 016 de 2026); cuentan las que caen en el año objetivo */
+  /* fechas de liquidación de cada bloque (Res. 016 de 2026); cuentan las del año objetivo (diciembre pasa al año siguiente) */
   continuan: [
     { tipo: 'ESPECIALIZACION', ingreso: '2026', nombre: 'Especialización 2026-2', inicio: '', bloques: [b('Específico', '2026-11-13')] },
     { tipo: 'MBA', ingreso: '2025', nombre: 'MBA 2025-1', inicio: '2025-08-04', bloques: [b('Bloque 4', '2026-11-30')] },
@@ -46,8 +46,10 @@ export const SUPUESTOS_POSGRADO = {
   tope: 40,
   minimo: 8
 };
-/** Bloques de una cohorte que se liquidan en el año (lista con fechas; un número se toma tal cual). */
-export const bloquesEnAnio = (q, anio) => (Array.isArray(q?.bloques) ? q.bloques.filter(x => String(x?.fecha || '').startsWith(`${anio}-`)).length : Number(q?.bloques) || 0);
+/** Año contable de una liquidación: lo liquidado en diciembre es ingreso del año siguiente, en todos los niveles (Diego, 2026-12-02). */
+export const anioContable = fecha => { const m = /^(\d{4})-(\d{2})/.exec(String(fecha || '')); return m ? Number(m[1]) + (m[2] === '12' ? 1 : 0) : null; };
+/** Bloques de una cohorte que son ingreso del año (lista con fechas; un número se toma tal cual). */
+export const bloquesEnAnio = (q, anio) => (Array.isArray(q?.bloques) ? q.bloques.filter(x => anioContable(x?.fecha) === Number(anio)).length : Number(q?.bloques) || 0);
 export const SUBNIVELES = ['ESPECIALIZACION', 'MAESTRIA'];
 export const TIPOS_POSGRADO = ['ESPECIALIZACION', 'MBA', 'MAESTRIA'];
 const subDeTipo = t => (t === 'ESPECIALIZACION' ? 'ESPECIALIZACION' : 'MAESTRIA');

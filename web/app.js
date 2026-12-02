@@ -1,6 +1,6 @@
 /* Finantia 2.0 · pantallas (JavaScript sin dependencias). Rutas con #/… */
 
-import { vIngresos, vCosto, vSensibilidad, vPreguntas, vArchivos, detalleLineas } from './analisis.js';
+import { vIngresos, vCosto, vSensibilidad, vPreguntas, vArchivos, detalleLineas, vSupuestosOperativos } from './analisis.js';
 import { vNomina, vEvaluacion } from './sensible.js';
 import { pantallaPlaneacion, aBancos } from './planeacion.js';
 import { pantallaEjecucion } from './ejecucion.js';
@@ -422,7 +422,7 @@ const SUP_ESC = [
 ];
 const SUP_UNI = [['des', 'Deserción de antiguos'], ['dNew', 'Variación de estudiantes nuevos (unidades sin metas por intake)'], ['catAdj', 'Ajuste de cátedra']];
 
-function vSupuestos(c, v) {
+async function vSupuestos(c, v, _esc, ctx) {
   const mod = modulo('PRESUPUESTO'), editable = mod.editar && v.estado === 'BORRADOR';
   const val = (e, k) => v.supuestos?.params?.[e]?.[k] ?? v.porDefecto[e][k];
   const cambiado = (e, k) => v.supuestos?.params?.[e]?.[k] !== undefined;
@@ -448,7 +448,9 @@ function vSupuestos(c, v) {
       </tbody></table></div><p class="nota">Millones de pesos.</p></div>
     ${SUP_UNI.map(([k, t]) => `<div class="tarjeta"><h3>${t} por unidad</h3><div class="tabla-cont"><table><thead><tr><th>Escenario</th>${v.base.names.map(n => `<th>${esc(n)}</th>`).join('')}</tr></thead><tbody>
       ${ESCS.map(e => `<tr><td>${cambiado(e, k) ? '• ' : ''}${e}</td>${val(e, k).map((x, i) => `<td>${inp(e, k, x, i)}</td>`).join('')}</tr>`).join('')}
-    </tbody></table></div></div>`).join('')}`;
+    </tbody></table></div></div>`).join('')}
+    <div id="sup-operativos"><p class="nota">Cargando metas y docencia…</p></div>`;
+  await vSupuestosOperativos($('#sup-operativos'), v, ctx);
   if (!editable) return;
   const pend = {};
   c.addEventListener('input', e => {
