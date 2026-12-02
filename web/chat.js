@@ -13,6 +13,8 @@ const SUG = {
   PLANEACION: ['¿Qué explica la diferencia de VPN entre escenarios?', '¿Qué variable mueve más el VPN?', '¿En qué año se aprieta la caja?']
 };
 let ctx = null;
+/* Respuesta del asistente: texto escapado con un formato mínimo (títulos, negritas y viñetas) */
+const formato = t => esc(t).split('\n').map(l => l.replace(/^#{1,6}\s+(.*)$/, '<b>$1</b>').replace(/^\s*[-*]\s+/, '• ').replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>')).join('\n');
 
 const ruta = c => (c.modulo === 'PRESUPUESTO' ? `/api/presupuesto/versiones/${c.version}/preguntas` : `/api/preguntas/${c.modulo}/${c.anio}`);
 const abierto = () => almacen.leer('finantia.chatAbierto') === '1';
@@ -55,7 +57,7 @@ function pintar() {
     log.scrollTop = log.scrollHeight;
     try {
       const r = await accion(() => api('POST', ruta(c), { pregunta: q, escenario: c.escenario || null, version: c.version || null, pagina: c.pagina || null }));
-      log.querySelector('.pensando').outerHTML = `<div class="qa-msg"><span class="who">Asistente</span>${esc(r.respuesta)}</div>`;
+      log.querySelector('.pensando').outerHTML = `<div class="qa-msg"><span class="who">Asistente</span>${formato(r.respuesta)}</div>`;
       f.q.value = '';
     } catch { log.querySelector('.pensando')?.remove(); }
     finally { btn.disabled = false; btn.textContent = 'Enviar'; log.scrollTop = log.scrollHeight; }
@@ -73,7 +75,7 @@ async function cargar(c) {
     $('#chat-form').querySelectorAll('textarea, button').forEach(x => { x.disabled = true; });
     return;
   }
-  log.innerHTML = r.preguntas.length ? r.preguntas.slice(-20).map(q => `<div class="qa-msg u"><span class="who">${esc(q.nombre)} · ${fecha(q.fecha)}</span>${esc(q.pregunta)}</div><div class="qa-msg"><span class="who">Asistente</span>${esc(q.respuesta)}</div>`).join('')
+  log.innerHTML = r.preguntas.length ? r.preguntas.slice(-20).map(q => `<div class="qa-msg u"><span class="who">${esc(q.nombre)} · ${fecha(q.fecha)}</span>${esc(q.pregunta)}</div><div class="qa-msg"><span class="who">Asistente</span>${formato(q.respuesta)}</div>`).join('')
     : '<p class="nota">Pregunte lo que quiera sobre esta página. Las preguntas quedan guardadas y las ve quien tenga Preguntas en el módulo.</p>';
   log.scrollTop = log.scrollHeight;
 }
