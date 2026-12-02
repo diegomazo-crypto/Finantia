@@ -27,8 +27,9 @@ export const CALENDARIO_PREGRADO = {
 export const SUPUESTOS_POSGRADO = {
   /* fechas de liquidación de cada bloque (Res. 016 de 2026); cuentan las del año objetivo (diciembre pasa al año siguiente) */
   continuan: [
-    /* específico de la Especialización 2026-2: se dicta del 9 al 13 de noviembre de 2026, se factura en diciembre y es ingreso de 2027 (Diego, 2026-12-02) */
-    { tipo: 'ESPECIALIZACION', ingreso: '2026', nombre: 'Especialización 2026-2', inicio: '', bloques: [b('Específico', '2026-12-01')] },
+    /* específico de la Especialización 2026-2: se dicta del 9 al 13 de noviembre de 2026, se factura en diciembre y es ingreso de 2027 (Diego, 2026-12-02).
+       Solo para esa cohorte: quienes tienen 5 o más núcleos pendientes (la 2026-1 ya pagó su específico) */
+    { tipo: 'ESPECIALIZACION', ingreso: '2026', nombre: 'Especialización 2026-2', inicio: '', minPend: 5, bloques: [b('Específico', '2026-12-01')] },
     /* bloque 4 del MBA 2025-1: se liquida del 30 de noviembre al 4 de diciembre de 2026, se paga hasta febrero y se dicta en 2027 (Diego, 2026-12-02) */
     { tipo: 'MBA', ingreso: '2025', nombre: 'MBA 2025-1', inicio: '2025-08-04', bloques: [b('Bloque 4', '2026-12-04')] },
     { tipo: 'MBA', ingreso: '2026', nombre: 'MBA 2026-1', inicio: '2026-08-10', bloques: [b('Bloque 2', '2027-02-15'), b('Bloque 3', '2027-07-12'), b('Bloque 4', '2028-02-07')] },
@@ -75,10 +76,13 @@ export function proyectarPosgrado(pos, sup = {}, { price = 0, nombresProg = {} }
   const S = supuestosPosgrado(sup), filas = {};
   const fila = (tipo, prog, unidad, modalidad, cohorte) => (filas[[tipo, prog, unidad, modalidad, cohorte].join('|')] ||= { sub: subDeTipo(tipo), tipo, prog, unidad, modalidad, cohorte, estudiantes: 0, bloques: 0, estNucleo: 0 });
   const est = (pos?.estudiantes || []).map(e => ({ ...e, tipo: e.tipo || e.sub }));
-  const anio = Number(pos?.anio || 0) + 1, cal = {}; for (const c of S.continuan) cal[`${c.tipo}|${c.ingreso}`] = (cal[`${c.tipo}|${c.ingreso}`] || 0) + bloquesEnAnio(c, anio);
+  const anio = Number(pos?.anio || 0) + 1, cal = {};
+  /* minPend: la cohorte se reconoce por los núcleos que le faltan (p. ej. la Especialización 2026-2 frente a la 2026-1, que entraron el mismo año) */
+  for (const c of S.continuan) (cal[`${c.tipo}|${c.ingreso}`] ||= []).push({ b: bloquesEnAnio(c, anio), minPend: Number(c.minPend) || 0 });
+  const bloquesDe = e => (cal[`${e.tipo}|${e.ingreso}`] || []).reduce((a, x) => a + (e.pend >= x.minPend ? x.b : 0), 0);
   for (const e of est) {
     const d = S.desercionBloque[e.tipo] ?? 0, q = e.estado === 'MATRICULADO' ? 1 : S.recuperacion;
-    const b = cal[`${e.tipo}|${e.ingreso}`] ?? 0;
+    const b = bloquesDe(e);
     const nuc = e.estado === 'MATRICULADO' ? Math.min(Math.max(0, e.pend - (S.enCurso[e.tipo] ?? 0)), S.maxAnio[e.tipo] ?? 0) : Math.min(e.pend, S.maxAnio[e.tipo] ?? 0);
     if (!(b > 0) && !(nuc > 0)) continue;
     const rez = !e.ingreso || Number(e.ingreso) < Number(pos?.anio || 0) - 1;

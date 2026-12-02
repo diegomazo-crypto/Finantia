@@ -237,6 +237,7 @@ function validarSupuestos(s) {
         if (q.inicio != null && q.inicio !== '' && !FECHA.test(String(q.inicio))) falla(DATOS_INVALIDOS, 'Fecha de inicio inválida');
         if (q.nombre != null && !(typeof q.nombre === 'string' && q.nombre.length <= 80)) falla(DATOS_INVALIDOS, `Cohorte inválida en ${c}`);
         if (c === 'continuan' && !/^\d{4}$/.test(String(q.ingreso))) falla(DATOS_INVALIDOS, 'Año de ingreso inválido');
+        if (c === 'continuan' && q.minPend != null && !ent(q.minPend, 40)) falla(DATOS_INVALIDOS, 'Núcleos pendientes mínimos inválidos');
         if (c === 'nuevas' && !(ent(q.metas, 10000) && ent(q.nucleos, 40) && typeof q.nombre === 'string' && q.nombre.length <= 80)) falla(DATOS_INVALIDOS, 'Cohorte nueva inválida');
       }
     }
