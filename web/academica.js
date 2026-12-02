@@ -303,6 +303,10 @@ function notaTasas(t) {
 /* De dónde salen el precio, el IPC y los topes: un solo dueño, el presupuesto */
 const origenPres = d => { const x = d.delPresupuesto; return x?.version ? `Viene del escenario Moderado de la versión V${x.version.numero} del presupuesto; se cambia en Presupuesto › Supuestos.` : 'Viene de los valores por defecto del presupuesto (todavía no hay versión del año); se cambia en Presupuesto › Supuestos.'; };
 
+/* Pestañas de Supuestos de Planeación académica (la elegida se recuerda mientras la página esté abierta) */
+const SUBP_AC = [['base', 'Base académica'], ['metas', 'Metas comerciales'], ['calendario', 'Calendario académico'], ['tasas', 'Tasas de permanencia y regreso'], ['reglas', 'Reglas de programación'], ['valor', 'Valor de matrícula'], ['planta', 'Planta docente']];
+let spAcVal = 'base';
+const spAc = () => (SUBP_AC.some(([k]) => k === spAcVal) ? spAcVal : 'base');
 function vSupuestos(c, d, mod) {
   const edita = mod?.editar, S = { ...d.porDefecto.supuestos, ...d.entradas.supuestos }, A0 = d.porDefecto.asignacion, Ae = d.entradas.asignacion;
   const T = d.base?.tasas?.por || {}, H = d.base?.tasas?.metodo === 'historia';
@@ -311,6 +315,10 @@ function vSupuestos(c, d, mod) {
   const pct = v => Math.round(v * 1000) / 10;
   const fte = {}; for (const p of d.entradas.planta) fte[p.sede] = (fte[p.sede] || 0) + ((+p.continuan || 0) + (+p.nuevos || 0)) * (+p.dedicacion || 0);
   c.innerHTML = `
+    <div class="tarjeta"><div class="cabeza"><h2>Supuestos de Planeación académica</h2>${edita ? '<div class="acciones"><button type="button" class="btn primario" id="ac-guardar-sup">Guardar supuestos</button><button type="button" class="btn" id="ac-def-sup">Volver a los de por defecto</button></div>' : ''}</div>
+      <p class="nota">«Guardar supuestos» guarda juntos el calendario, las tasas, las reglas de programación y la calibración del valor de matrícula, aunque estén en pestañas distintas. Las metas, el incremento de matrícula, el IPC y los topes son del presupuesto: aquí se ven como referencia y se editan en <a href="#/presupuesto/${d.delPresupuesto?.anio || ''}">Presupuesto › Supuestos</a>.</p>
+      <nav class="pestanas" aria-label="Grupos de supuestos">${SUBP_AC.map(([k, t]) => `<a href="#" data-sp="${k}" ${k === spAc() ? 'aria-current="page"' : ''}>${t}</a>`).join('')}</nav></div>
+    <div data-panel="base" ${spAc() === 'base' ? '' : 'hidden'}>
     <div class="tarjeta"><h2>Base académica</h2>
       ${d.bases.length ? tabla(['Archivos', 'Periodo en curso', 'Estudiantes', 'En reserva', 'Cargada'], d.bases.slice(0, 5).map((b, i) => fila([esc(b.nombre) + (i ? '' : ' <small>(en uso)</small>'), esc(b.resumen.periodoActual), n0(b.resumen.estudiantes), n0(b.resumen.reserva), `${fecha(b.cargadoEn)} · ${esc(b.cargadoPor)}`]))) : '<p class="nota">Todavía no hay base cargada.</p>'}
       ${edita ? `<h3>Cargar una base nueva</h3><div class="formfila">
@@ -320,6 +328,7 @@ function vSupuestos(c, d, mod) {
         <button type="button" class="btn primario" id="ac-subir">Cargar</button></div>
         <p class="nota">Los archivos se leen en el servidor y no se guardan: solo queda la base sin documentos ni nombres (programa, estado, núcleos pendientes y jornada de cada estudiante), las tasas medidas y el valor promedio de matrícula.</p>` : ''}
     </div>
+    </div><div data-panel="metas" ${spAc() === 'metas' ? '' : 'hidden'}>
     <div class="tarjeta"><h2>Metas comerciales de estudiantes nuevos</h2>
       <p class="nota">Una sola tabla por sede: nuevos por programa en cada intake (periodos 1 a 5); el total de cada intake es la suma de la columna y 0 = el programa no abre en ese intake. ${d.delPresupuesto?.version ? `Es la misma tabla del presupuesto (versión V${d.delPresupuesto.version.numero}): se edita en Presupuesto › Supuestos › Metas de estudiantes nuevos.` : 'Todavía no hay versión del presupuesto del año: son las de por defecto. Se editan en Presupuesto › Supuestos.'} Dentro de cada programa, la jornada sale de la mezcla de los nuevos del año en curso.</p>
       ${['Sabaneta', 'Barranquilla'].map(u => { const Lm = d.delPresupuesto?.metasPrograma?.[u] || d.metasComerciales?.[u] || []; const tot = [0, 1, 2, 3, 4].map(k => Lm.reduce((a, q) => a + (+q.metas[k] || 0), 0));
@@ -334,6 +343,7 @@ function vSupuestos(c, d, mod) {
           + (PP ? ['ESPECIALIZACION', 'MAESTRIA'].filter(g => PP[g]).map(g => tabla([g === 'ESPECIALIZACION' ? 'Especialización' : 'Maestría o MBA', ...PP[g][0].metas.map((_, k) => `Intake ${k + 1}`)], PP[g].map(q => fila([esc(q.programa) + (q.tipo === 'MBA' ? ' <small>(MBA)</small>' : ''), ...q.metas.map(x => n0(x))])))).join('') : ''); })()}
       <p class="nota">Posgrado: salen de las metas del presupuesto. Con la tabla por programa guardada en el presupuesto, cada programa entra con su propia meta; sin ella, especializaciones por intake y maestrías en total, repartido entre maestrías en educación y MBA en la proporción de las cohortes.</p>
     </div>
+    </div><div data-panel="calendario" ${spAc() === 'calendario' ? '' : 'hidden'}>
     <div class="tarjeta"><h2>Calendario académico</h2>
       <h3>Pregrado</h3>
       ${(() => { const CD = d.porDefecto.supuestos.calendario, CA = S.calendario || CD;
@@ -352,7 +362,8 @@ function vSupuestos(c, d, mod) {
 
       <p class="nota">Fechas de liquidación de cada bloque según el calendario académico (fecha límite de pago o cierre de la ventana de liquidación). El ingreso de un bloque cuenta en el año en que se liquida, salvo lo liquidado en diciembre, que es del año siguiente; «Bloques en el año» se recalcula al guardar. Metas por defecto: especializaciones 465 (presupuesto, en dos cohortes); maestrías y MBA 57 repartidos con la mezcla de 2026 (por confirmar).</p>
     </div>
-    <div class="tarjeta"><h2>Supuestos de la proyección</h2>
+    </div><div data-panel="tasas" ${spAc() === 'tasas' ? '' : 'hidden'}>
+    <div class="tarjeta"><h2>Tasas de permanencia y regreso</h2>
       ${notaTasas(d.base?.tasas)}
       ${tabla(['Jornada', 'Deserción %', 'Medida', 'Pérdida %', 'Medida', ...(H ? ['Ausente al siguiente', 'Regresa al siguiente'] : []), 'Tope de grupo (del presupuesto)', 'Mínimo para abrir'], JOR.map(j => fila([`${j} · ${JOR_N[j]}`,
         inp(`des-${j}`, pct(S.desercion[j])), T[j] ? P(T[j].desercion) : '—', inp(`per-${j}`, pct(S.perdida[j])), T[j]?.perdida != null ? P(T[j].perdida) : '—',
@@ -369,13 +380,6 @@ function vSupuestos(c, d, mod) {
       ${(() => { const RM = d.base?.tasas?.regresoPorTiempo || {}, RS = S.regresoPorTiempo && Object.keys(S.regresoPorTiempo).length ? S.regresoPorTiempo : (d.medidos?.regresoPorTiempo || {}); return tabla(['Periodos por fuera', 'Regreso por periodo %', 'Medido', 'Casos'], TRAMOS.map((t, i) => fila([t, inp(`rt-${i}`, RS[t] != null ? pct(RS[t]) : ''), RM[t] ? P(RM[t].regreso) : '—', RM[t] ? n0(RM[t].observaciones) : '—']))); })()}
       ${d.base && !d.medidos?.regresoPorTiempo ? '<p class="nota"><b>La base cargada no trae el tiempo por fuera de los estudiantes</b>, así que no se puede medir el regreso por tramo. Vuelva a cargar la historia completa (con FECHA_RETIRO) en Archivos; la tabla se llena sola.</p>' : ''}
       <p class="nota">El regreso es escalonado: cada periodo, quien está en reserva vuelve con la tasa del tiempo que lleva por fuera; si no vuelve, sigue en reserva y lo intenta el periodo siguiente. Los que ya están en reserva siguen así en el periodo en curso. Mientras no se escriban otras, se usan las tasas medidas en la historia; si la base no las trae, se usa la recuperación de una sola vez.</p>
-      <h3>Reglas de programación</h3>
-      ${(() => { const D = d.porDefecto.supuestos, Q = S.equivalencias || D.equivalencias, SG = S.sinGrupo || D.sinGrupo, GCo = S.gruposCompartidos || D.gruposCompartidos || [], BQ = S.nocturnaBarranquillaPropia ?? D.nocturnaBarranquillaPropia;
-        return `<div class="formfila"><label class="campo"><input type="checkbox" id="ac-bnprop" ${BQ ? 'checked' : ''} ${edita ? '' : 'disabled'}> El nocturno de Barranquilla toma los núcleos comunes en grupos propios (BN) y los específicos con Sabaneta (HN); la virtual se junta con Sabaneta</label></div>`
-          + `<label class="campo">Mismo núcleo en el plan anterior y en el nuevo (uno por línea: nombre anterior = nombre nuevo); se programan juntos<textarea id="ac-equiv" rows="5" style="width:100%" ${edita ? '' : 'disabled'}>${esc(Object.entries(Q).map(([a, b]) => `${a} = ${b}`).join('\n'))}</textarea></label>`
-          + `<div class="formfila"><label class="campo">Mellizos (núcleos de 4 créditos que se cursan de a dos en el periodo)<select id="ac-mell" ${edita ? '' : 'disabled'}>${[['abiertos', 'El segundo solo si su grupo abre'], ['true', 'Siempre los dos'], ['false', 'Uno por periodo']].map(([v, t]) => `<option value="${v}" ${String(S.mellizos ?? D.mellizos) === v ? 'selected' : ''}>${t}</option>`).join('')}</select></label></div>`
-          + `<label class="campo">Núcleos que se cursan sin grupo programado (uno por línea)<textarea id="ac-singrupo" rows="2" style="width:100%" ${edita ? '' : 'disabled'}>${esc(SG.join('\n'))}</textarea></label>`
-          + `<label class="campo">Núcleos distintos que se dictan en un mismo grupo (uno por línea: nombre del grupo = núcleo; núcleo; …)<textarea id="ac-gcomp" rows="3" style="width:100%" ${edita ? '' : 'disabled'}>${esc(GCo.map(g => `${g.nombre} = ${g.nucleos.join('; ')}`).join('\n'))}</textarea></label>`; })()}
       <h3>Posgrado: deserción, grupos y reserva</h3>
       ${(() => { const D = d.porDefecto.supuestos.posgrado, G = { ...D, ...(S.posgrado || {}) }, C = G.continuan || D.continuan, Nw = G.nuevas || D.nuevas;
         const g = (k, t) => ({ ...D[k], ...(G[k] || {}) })[t];
@@ -385,13 +389,22 @@ function vSupuestos(c, d, mod) {
         const nom = q => esc(q.nombre || `${TIPO_N[q.tipo]} ${q.ingreso || ''}`);
         return tabla(['Tipo', 'Deserción entre bloques %', 'Núcleos del bloque en curso', 'Máximo de núcleos por año'], TIPOS.map(t => fila([TIPO_N[t], inp(`pd-${t}`, pct(g('desercionBloque', t))), inp(`pe-${t}`, g('enCurso', t), '1'), inp(`px-${t}`, g('maxAnio', t), '1')])))
           + `<div class="formfila"><label class="campo">Posgrado: regreso de la reserva %${inp('pg-rec', pct(G.recuperacion))}</label><label class="campo">Posgrado: tope de grupo${inp('pg-tope', G.tope, '1')}</label><label class="campo">Posgrado: mínimo para abrir${inp('pg-min', G.minimo, '1')}</label></div>`; })()}
+    </div></div><div data-panel="reglas" ${spAc() === 'reglas' ? '' : 'hidden'}>
+    <div class="tarjeta"><h2>Reglas de programación</h2>
+      ${(() => { const D = d.porDefecto.supuestos, Q = S.equivalencias || D.equivalencias, SG = S.sinGrupo || D.sinGrupo, GCo = S.gruposCompartidos || D.gruposCompartidos || [], BQ = S.nocturnaBarranquillaPropia ?? D.nocturnaBarranquillaPropia;
+        return `<div class="formfila"><label class="campo"><input type="checkbox" id="ac-bnprop" ${BQ ? 'checked' : ''} ${edita ? '' : 'disabled'}> El nocturno de Barranquilla toma los núcleos comunes en grupos propios (BN) y los específicos con Sabaneta (HN); la virtual se junta con Sabaneta</label></div>`
+          + `<label class="campo">Mismo núcleo en el plan anterior y en el nuevo (uno por línea: nombre anterior = nombre nuevo); se programan juntos<textarea id="ac-equiv" rows="5" style="width:100%" ${edita ? '' : 'disabled'}>${esc(Object.entries(Q).map(([a, b]) => `${a} = ${b}`).join('\n'))}</textarea></label>`
+          + `<div class="formfila"><label class="campo">Mellizos (núcleos de 4 créditos que se cursan de a dos en el periodo)<select id="ac-mell" ${edita ? '' : 'disabled'}>${[['abiertos', 'El segundo solo si su grupo abre'], ['true', 'Siempre los dos'], ['false', 'Uno por periodo']].map(([v, t]) => `<option value="${v}" ${String(S.mellizos ?? D.mellizos) === v ? 'selected' : ''}>${t}</option>`).join('')}</select></label></div>`
+          + `<label class="campo">Núcleos que se cursan sin grupo programado (uno por línea)<textarea id="ac-singrupo" rows="2" style="width:100%" ${edita ? '' : 'disabled'}>${esc(SG.join('\n'))}</textarea></label>`
+          + `<label class="campo">Núcleos distintos que se dictan en un mismo grupo (uno por línea: nombre del grupo = núcleo; núcleo; …)<textarea id="ac-gcomp" rows="3" style="width:100%" ${edita ? '' : 'disabled'}>${esc(GCo.map(g => `${g.nombre} = ${g.nucleos.join('; ')}`).join('\n'))}</textarea></label>`; })()}
     </div>
+    </div><div data-panel="valor" ${spAc() === 'valor' ? '' : 'hidden'}>
     <div class="tarjeta"><h2>Valor de matrícula</h2>
       <p class="nota">Incremento de matrícula: <b>${P(d.delPresupuesto?.price ?? S.price)}</b>. ${origenPres(d)}</p>
       ${tabla(['Unidad', 'Bruto por matrícula en el historial', 'Bruto facturado por matrícula (opcional)', 'Ajuste'], ['Sabaneta', 'Barranquilla'].map(u => { const h = d.base?.precios?.valores?.[u]?.bruto, f = S.valorFacturado?.[u]; return fila([u, h ? pesos(h) : '—', inp(`vf-${u}`, f ?? '', '1000'), h && f ? P(f / h - 1) : 'sin ajuste']); }))}
       <p class="nota">Si se escribe el bruto facturado por matrícula (estudiante-periodo) del año base, todos los valores de esa unidad se ajustan en esa proporción; el % de descuento no cambia. Vacío: se usa el historial.</p>
     </div>
-    ${edita ? '<div class="tarjeta"><div class="formfila"><button type="button" class="btn primario" id="ac-guardar-sup">Guardar supuestos</button><button type="button" class="btn" id="ac-def-sup">Volver a los de por defecto</button></div><p class="nota">Guarda el calendario, la proyección y la calibración del valor de matrícula. Las metas, el incremento de matrícula, el IPC y los topes se guardan en Presupuesto › Supuestos.</p></div>' : ''}
+    </div><div data-panel="planta" ${spAc() === 'planta' ? '' : 'hidden'}>
     <div class="tarjeta"><h2>Planta docente y asignación</h2>
       <p class="nota">IPC para cátedra y mentores: <b>${P(d.delPresupuesto?.ipc ?? S.ipc)}</b>. ${origenPres(d)}</p>
       <p class="nota">${d.entradas.planta.length ? `Planta cargada (${esc(d.cargas.planta?.nombre || '')}, ${fecha(d.cargas.planta?.actualizadoEn)}): tiempos completos equivalentes que continúan más nuevos: ${Object.entries(fte).map(([s, f]) => `${esc(s)} ${nf1.format(f)}`).join(' · ')}.` : 'Sin planta cargada: los grupos van todos a cátedra.'}</p>
@@ -405,7 +418,10 @@ function vSupuestos(c, d, mod) {
         <label class="campo"><input type="checkbox" id="as-nue" ${(Ae.incluir_nuevos ?? A0.incluir_nuevos) ? 'checked' : ''} ${edita ? '' : 'disabled'}> Contar los cargos nuevos</label>
       </div>
       ${edita ? '<div class="formfila"><button type="button" class="btn primario" id="ac-guardar-as">Guardar parámetros de asignación</button></div>' : ''}
-    </div>`;
+    </div></div>`;
+  c.querySelectorAll('[data-sp]').forEach(a => a.onclick = e => { e.preventDefault(); spAcVal = a.dataset.sp;
+    c.querySelectorAll('[data-sp]').forEach(x => { if (x === a) x.setAttribute('aria-current', 'page'); else x.removeAttribute('aria-current'); });
+    c.querySelectorAll('[data-panel]').forEach(p => { p.hidden = p.dataset.panel !== spAcVal; }); });
   if (!edita) return;
   const num = id => Number($('#' + id).value);
   $('#ac-subir').onclick = async e => {

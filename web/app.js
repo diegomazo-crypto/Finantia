@@ -496,12 +496,23 @@ async function vSupuestos(c, v, _esc, ctx) {
     const id = `${e}.${k}${i == null ? '' : '.' + i}`, num = (x * 100).toFixed(2).replace(/\.?0+$/, '');
     return editable ? `<input class="inp-num" type="number" step="0.01" inputmode="decimal" data-k="${id}" value="${num}" aria-label="${esc(id)}">` : P(x);
   };
-  c.innerHTML = `<div class="tarjeta"><div class="cabeza"><h2>Supuestos por escenario</h2>
+  const tablaEsc = ks => `<div class="tabla-cont"><table><thead><tr><th>Supuesto</th>${ESCS.map(e => `<th>${e}</th>`).join('')}</tr></thead><tbody>
+    ${SUP_ESC.filter(([k]) => ks.includes(k)).map(([k, t]) => `<tr><td>${t}</td>${ESCS.map(e => `<td>${cambiado(e, k) ? '• ' : ''}${inp(e, k, val(e, k))}</td>`).join('')}</tr>`).join('')}
+    </tbody></table></div>`;
+  const tablaUni = ([k, t]) => `<div class="tarjeta"><h3>${t} por unidad</h3><div class="tabla-cont"><table><thead><tr><th>Escenario</th>${v.base.names.map(n => `<th>${esc(n)}</th>`).join('')}</tr></thead><tbody>
+      ${ESCS.map(e => `<tr><td>${cambiado(e, k) ? '• ' : ''}${e}</td>${val(e, k).map((x, i) => `<td>${inp(e, k, x, i)}</td>`).join('')}</tr>`).join('')}
+    </tbody></table></div></div>`;
+  const uni = k => SUP_UNI.find(x => x[0] === k);
+  /* Pestañas de Supuestos: cada variable vive en una sola (un dueño por variable) */
+  const SUBP = [['macro', 'Macro y precios'], ['metas', 'Ingresos y metas comerciales'], ['costo', 'Docencia y costo de prestación'], ['archivos', 'Archivos']];
+  const sp0 = almacen.leer('finantia.supPestana'), sp = SUBP.some(([k]) => k === sp0) ? sp0 : 'macro';
+  c.innerHTML = `<div class="tarjeta"><div class="cabeza"><h2>Supuestos de la versión</h2>
       <div class="acciones">${editable ? '<button class="btn primario" id="guardar" type="button" disabled>Guardar y recalcular</button>' : ''}</div></div>
-    <p class="nota">${editable ? 'Valores en porcentaje (la TRM, en pesos). Los cambios quedan en la bitácora con el valor anterior.' : v.estado === 'BORRADOR' ? 'Solo lectura: su rol no edita supuestos.' : 'Solo lectura: la versión ya no es un borrador. Para cambiarla, cree una copia.'} Marcados con • los que difieren del valor por defecto.</p>
-    <div class="tabla-cont"><table><thead><tr><th>Supuesto</th>${ESCS.map(e => `<th>${e}</th>`).join('')}</tr></thead><tbody>
-    ${SUP_ESC.map(([k, t]) => `<tr><td>${t}</td>${ESCS.map(e => `<td>${cambiado(e, k) ? '• ' : ''}${inp(e, k, val(e, k))}</td>`).join('')}</tr>`).join('')}
-    </tbody></table></div></div>
+    <p class="nota">${editable ? 'Valores en porcentaje (la TRM, en pesos). Los cambios de las tablas por escenario y por unidad se guardan juntos con este botón, aunque estén en pestañas distintas; las metas, los profesores TC y los topes tienen su propio botón. Todo queda en la bitácora con el valor anterior.' : v.estado === 'BORRADOR' ? 'Solo lectura: su rol no edita supuestos.' : 'Solo lectura: la versión ya no es un borrador. Para cambiarla, cree una copia.'} Marcados con • los que difieren del valor por defecto. Planeación académica toma de aquí el incremento de matrícula, el IPC, las metas y los topes.</p>
+    <nav class="pestanas" aria-label="Grupos de supuestos">${SUBP.map(([k, t]) => `<a href="#" data-sp="${k}" ${k === sp ? 'aria-current="page"' : ''}>${t}</a>`).join('')}</nav></div>
+    <div data-panel="macro" ${sp === 'macro' ? '' : 'hidden'}>
+    <div class="tarjeta"><h3>Precios e inflación por escenario</h3>${tablaEsc(['price', 'ipc', 'sm'])}
+      <p class="nota">El IPC y el incremento del SMMLV mueven la nómina (plan por persona) y los costos; el incremento de matrícula, el valor de cada periodo.</p></div>
     <div class="tarjeta"><h3>TRM y pago a CINTANA</h3>
       <p class="nota">TRM en pesos por dólar. El pago a CINTANA es de USD ${nf0.format(v.cintanaUSD?.[0] ?? 0)} al año en ${(v.cintanaUSD || []).map((u, i) => u ? v.ejercicio + i : null).filter(Boolean).join(' y ')}; el contrato sigue vigente en ${v.ejercicio + 2} sin pago y luego termina, así que la TRM de esos años no cambia el resultado. El costo va en Dirección institucional (línea Cintana) y, en 2026E, fue de ${M(v.base.base2026.FX)}.</p>
       <div class="tabla-cont"><table><thead><tr><th>Escenario</th>${val('Moderado', 'trm').map((_, i) => `<th>TRM ${v.ejercicio + i}</th>`).join('')}</tr></thead><tbody>
@@ -511,12 +522,24 @@ async function vSupuestos(c, v, _esc, ctx) {
       <div class="tabla-cont"><table><thead><tr><th>Escenario</th>${val('Moderado', 'trm').map((_, i) => `<th>${v.ejercicio + i}</th>`).join('')}</tr></thead><tbody>
       <tr class="det"><td>USD</td>${val('Moderado', 'trm').map((_, i) => `<td>${nf0.format(v.cintanaUSD?.[i] || 0)}</td>`).join('')}</tr>
       ${ESCS.map(e => `<tr><td>${e}</td>${val(e, 'trm').map((x, i) => `<td>${Mn((v.cintanaUSD?.[i] || 0) * x)}</td>`).join('')}</tr>`).join('')}
-      </tbody></table></div><p class="nota">Millones de pesos.</p></div>
-    ${SUP_UNI.map(([k, t]) => `<div class="tarjeta"><h3>${t} por unidad</h3><div class="tabla-cont"><table><thead><tr><th>Escenario</th>${v.base.names.map(n => `<th>${esc(n)}</th>`).join('')}</tr></thead><tbody>
-      ${ESCS.map(e => `<tr><td>${cambiado(e, k) ? '• ' : ''}${e}</td>${val(e, k).map((x, i) => `<td>${inp(e, k, x, i)}</td>`).join('')}</tr>`).join('')}
-    </tbody></table></div></div>`).join('')}
-    <div id="sup-operativos"><p class="nota">Cargando metas y docencia…</p></div>`;
+      </tbody></table></div><p class="nota">Millones de pesos.</p></div></div>
+    <div data-panel="metas" ${sp === 'metas' ? '' : 'hidden'}>
+    <div class="tarjeta"><h3>Cumplimiento de metas y descuento por escenario</h3>${tablaEsc(['cump', 'cumpURE', 'dpp'])}</div>
+    ${tablaUni(uni('des'))}${tablaUni(uni('dNew'))}
+    <div id="sup-operativos"><p class="nota">Cargando metas y docencia…</p></div></div>
+    <div data-panel="costo" ${sp === 'costo' ? '' : 'hidden'}>
+    ${tablaUni(uni('catAdj'))}
+    <div id="sup-docencia"></div></div>
+    <div data-panel="archivos" ${sp === 'archivos' ? '' : 'hidden'}><div id="sup-archivos"><p class="nota">Cargando archivos…</p></div></div>
+`;
+  c.querySelectorAll('[data-sp]').forEach(a => a.onclick = e => {
+    e.preventDefault(); almacen.poner('finantia.supPestana', a.dataset.sp);
+    c.querySelectorAll('[data-sp]').forEach(x => { if (x !== a) x.removeAttribute('aria-current'); else x.setAttribute('aria-current', 'page'); });
+    c.querySelectorAll('[data-panel]').forEach(p => { p.hidden = p.dataset.panel !== a.dataset.sp; });
+  });
+  vArchivos($('#sup-archivos'), v.ejercicio).catch(e => { $('#sup-archivos').innerHTML = `<div class="tarjeta"><p class="nota">${esc(e.message)}</p></div>`; });
   await vSupuestosOperativos($('#sup-operativos'), v, ctx);
+  { const doc = $('#sup-operativos').lastElementChild; if (doc && doc.querySelector('#topes')) $('#sup-docencia').append(doc); }
   if (!editable) return;
   const pend = {};
   c.addEventListener('input', e => {
