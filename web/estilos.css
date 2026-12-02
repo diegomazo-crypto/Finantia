@@ -307,3 +307,7 @@ td.cg-bajo::before, .leyenda b.cg-bajo::before { content: '▼'; color: var(--po
 .chat-form textarea { flex: 1; resize: none; font: inherit; padding: 8px; border: 1px solid var(--line); border-radius: 8px; background: transparent; color: inherit }
 .chat-pie { margin: 0; padding: 0 14px 10px; font-size: 11px }
 @media (max-width: 600px) { #chat { right: 16px; bottom: 16px } }
+
+/* cascada de estudiantes (Planeación académica): azul suma, naranja resta, gris totales; siempre con signo y flecha */
+svg.grafico rect.cas.sube { fill: var(--pos) } svg.grafico rect.cas.baja { fill: var(--neg) } svg.grafico rect.cas.tot { fill: var(--muted) }
+.cas-sube { color: var(--pos) } .cas-baja { color: var(--neg) }

@@ -202,6 +202,12 @@ export function proyectar(base, sup = {}) {
   const mezE = ests.map(e => mezcla(e.mix && Object.keys(e.mix).length ? e.mix : { 'VIRTUAL SABANETA|V': 1 }));
 
   const estados = {};      /* periodo|unidad|jornada → {matriculados, reserva, graduados, desertores} (suma de réplicas) */
+  /* periodo|unidad → cascada de matriculados (suma de réplicas): matriculados del periodo y entradas y salidas frente al anterior.
+     matriculados(t) = matriculados(t−1) − terminan(t−1) − desertan(t−1) − aReserva(t) + nuevos(t) + recuperados(t).
+     terminan y desertan se cuentan al cierre del periodo en que estaban matriculados; aReserva, nuevos y recuperados al
+     inicio del periodo. recuperados = vuelven de reserva de cupo y reingresos (la historia no los separa). Los «en curso»
+     del periodo actual cuentan como matriculados. */
+  const flujos = {};
   const porProg = {};      /* periodo|unidad|jornada|programa → matrículas que pagan (sin ESIC) y nuevos por intake, del año objetivo */
   const reps = [];
   const sumar = (o, k, v = 1) => { o[k] = (o[k] || 0) + v; };
@@ -223,23 +229,24 @@ export function proyectar(base, sup = {}) {
           for (let q = 0; q < n; q++) {
             const [pr, seg] = z.claves[elegir(rnd, z.pesos, z.total)].split('|');
             const plan = base.planes[`${pr}|${ultimoPlan[pr]}`]; if (!plan) continue;
-            E.push({ pend: plan.slice(), seg: segDe(u, seg), bq: bnPropia(u, seg), u, p: Number(pr), st: 'A', forz: true, skip: false, cur: -1, ik: ty === anioObjetivo ? tp : 0 });
+            E.push({ pend: plan.slice(), seg: segDe(u, seg), bq: bnPropia(u, seg), u, p: Number(pr), st: 'A', forz: true, skip: false, cur: -1, ik: ty === anioObjetivo ? tp : 0, nw: t });
           }
         }
       }
       /* quién se matricula */
-      const mat = [];
+      const mat = [], fl = u => (flujos[`${t}|${u}`] ||= { matriculados: 0, nuevos: 0, terminan: 0, desertan: 0, aReserva: 0, recuperados: 0 });
       for (const s of E) {
         if (s.st === 'D' || s.st === 'G') continue;
-        if (s.skip) { s.skip = false; continue; }
+        if (s.skip) { s.skip = false; s.enc = s.st === 'A'; continue; }
         if (s.forz) { s.forz = false; s.st = 'A'; mat.push(s); continue; }
-        if (s.st === 'A') { if (rnd() < S.pausa) { s.st = 'R'; s.k = 1; } else mat.push(s); }
+        if (s.st === 'A') { if (rnd() < S.pausa) { s.st = 'R'; s.k = 1; if (s.m) fl(s.u).aReserva++; } else mat.push(s); }
         else if (RT) {                /* regreso escalonado: tasa según los periodos que lleva por fuera */
           if (rnd() < RT[tramoFuera(s.k)]) { s.st = 'A'; s.k = 0; mat.push(s); } else s.k++;
         }
         else if (rnd() < S.recuperacion) { s.st = 'A'; mat.push(s); }
         else s.st = 'X';             /* no volvió en su oportunidad: sale */
       }
+      for (const s of mat) { if (s.nw === t) fl(s.u).nuevos++; else if (!s.m) fl(s.u).recuperados++; }
       /* oferta */
       const primera = {};
       for (const s of mat) { const o = nombre(s.pend[0]); sumar(primera, `${jor(s, o)}|${o}`); }
@@ -265,6 +272,8 @@ export function proyectar(base, sup = {}) {
       for (const s of E) {
         if (s.st === 'D' || s.st === 'G') continue;
         const key = `${t}|${s.u}|${s.seg}`, o = (estados[key] ||= { matriculados: 0, reserva: 0, graduados: 0, desertores: 0, noVuelven: 0, n1: 0, n2: 0, n3: 0, n4: 0, n5: 0 });
+        const enr = s.cur !== -1 || !!s.enc, f = fl(s.u); s.enc = false; s.m = enr;
+        if (enr) f.matriculados++;
         if (s.st === 'X') { s.st = 'D'; o.noVuelven++; continue; }
         if (s.cur !== -1) {
           o.matriculados++;
@@ -276,9 +285,9 @@ export function proyectar(base, sup = {}) {
           const ap = s.cur.filter(() => rnd() >= S.perdida[s.seg]).sort((a, b) => b - a);
           for (const i of ap) s.pend.splice(i, 1);
           s.cur = -1;
-          if (!s.pend.length) { s.st = 'G'; o.graduados++; continue; }
+          if (!s.pend.length) { s.st = 'G'; o.graduados++; f.terminan++; continue; }
         } else o.reserva++;
-        if (rnd() < S.desercion[s.seg]) { s.st = 'D'; o.desertores++; }
+        if (rnd() < S.desercion[s.seg]) { s.st = 'D'; o.desertores++; if (enr) f.desertan++; }
       }
     });
     const totObj = Object.entries(grp).reduce((a, [k, v]) => a + (k.startsWith(`${anioObjetivo}-`) ? v : 0), 0);
@@ -302,6 +311,8 @@ export function proyectar(base, sup = {}) {
       .sort((a, b) => ordenPer[a.periodo] - ordenPer[b.periodo] || a.unidad.localeCompare(b.unidad) || JORNADAS.indexOf(a.jornada) - JORNADAS.indexOf(b.jornada)),
     porPrograma: Object.entries(porProg).map(([k, o]) => { const [periodo, unidad_, jornada, prog] = k.split('|'); return { periodo, unidad: unidad_, jornada, prog: prog === '' ? null : Number(prog), ...Object.fromEntries(Object.entries(o).map(([c, v]) => [c, v / S.replicas])) }; }),
     programacion,
+    flujos: Object.entries(flujos).map(([k, o]) => { const [periodo, unidad_] = k.split('|'); return { periodo, unidad: unidad_, ...Object.fromEntries(Object.entries(o).map(([c, v]) => [c, v / S.replicas])) }; })
+      .sort((a, b) => ordenPer[a.periodo] - ordenPer[b.periodo] || a.unidad.localeCompare(b.unidad)),
     alternas: Object.entries(R.alt).map(([k, n]) => { const [periodo, de, a] = k.split('|'); return { periodo, de, a, estudiantes: n }; }),
     rango: { min: reps[orden[0]].totObj, mediana: R.totObj, max: reps[orden[orden.length - 1]].totObj }
   };

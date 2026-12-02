@@ -436,6 +436,16 @@ describe('Servicio de planeación académica', () => {
 
 describe('Metas comerciales e ingreso por intake', () => {
   const B = construirBase({ historial: HIST, planes: PLANES, listado: LIS });
+  test('cascada de estudiantes: cada periodo cierra con el anterior por sede', () => {
+    const P = proyectar(B, SUP), F = {};
+    for (const f of P.flujos) (F[f.unidad] ||= {})[f.periodo] = f;
+    let n = 0;
+    for (const [u, X] of Object.entries(F)) P.periodos.forEach((t, i) => {
+      if (!i || !X[t]) return; const a = X[P.periodos[i - 1]] || { matriculados: 0, terminan: 0, desertan: 0 }, b = X[t];
+      assert.ok(Math.abs(a.matriculados - a.terminan - a.desertan - b.aReserva + b.nuevos + b.recuperados - b.matriculados) < 1e-9, `${u} ${t}`); n++;
+    });
+    assert.ok(n >= 4 && P.flujos.some(f => f.nuevos > 0) && P.flujos.some(f => f.terminan > 0) && P.flujos.some(f => f.aReserva > 0));
+  });
   test('una sola tabla por programa e intake: el formato anterior se convierte sin cambiar totales ni mezcla', () => {
     const viejo = { metas: { Sabaneta: [30, 10, 10, 10, 10], Barranquilla: [5, 2, 2, 2, 2] }, metasPrograma: { Sabaneta: [{ programa: 'ADMINISTRACION', meta: 20 }, { programa: 'CONTADURIA', meta: 10, intakes: [1] }], Barranquilla: null } };
     const T = tablaMetas({ ...SUPUESTOS_ACADEMICOS, ...viejo });

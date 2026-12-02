@@ -361,7 +361,7 @@ function calcular(baseId, base, entradas, pres = null) {
       anioObjetivo: P.anioObjetivo, periodos: P.periodos, rango: P.rango, replicas: s.replicas,
       porPeriodo: resumenPorPeriodo(P), estados: P.estados, programacion: P.programacion, alternas: P.alternas,
       asignacion: { resumen: r.asignacion.resumen, porTipo: Object.values(porTipo), fte: r.asignacion.fte, mentorEst: r.asignacion.mentorEst },
-      ingreso: r.ingreso, posgrado: r.posgrado, price: s.price, ipc: s.ipc,
+      flujos: P.flujos, ingreso: r.ingreso, posgrado: r.posgrado, price: s.price, ipc: s.ipc,
       costos: explicarCostos(s.ipc, { ...PARAMETROS_ASIGNACION, ...entradas.asignacion, vertice: { ...PARAMETROS_ASIGNACION.vertice, ...entradas.asignacion.vertice } }),
       parametrosAsignacion: { ...PARAMETROS_ASIGNACION, ...entradas.asignacion, tradicional: { ...PARAMETROS_ASIGNACION.tradicional, ...entradas.asignacion.tradicional }, vertice: { ...PARAMETROS_ASIGNACION.vertice, ...entradas.asignacion.vertice } }
     });

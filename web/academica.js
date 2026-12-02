@@ -12,7 +12,7 @@ import { fijarChat } from './chat.js';
 
 const JOR = ['PD', 'PN', 'HN', 'HV', 'V', 'BD', 'BN'];
 const JOR_N = { PD: 'Presencial diurna', PN: 'Presencial nocturna', HN: 'Híbrida nocturna', HV: 'Híbrida virtual', V: 'Virtual', BD: 'Barranquilla diurna', BN: 'Barranquilla nocturna' };
-const VISTAS = [['resumen', 'Resumen'], ['programacion', 'Programación'], ['tc', 'Tiempos completos'], ['ingreso', 'Ingreso'], ['calculo', 'Cómo se calcula']];
+const VISTAS = [['resumen', 'Resumen'], ['programacion', 'Programación'], ['ingreso', 'Ingreso'], ['estudiantes', 'Estudiantes'], ['tc', 'Tiempos completos'], ['calculo', 'Cómo se calcula']];
 const est = { vista: 'resumen', periodo: null, jornada: '' };
 const n0 = v => (v == null || !isFinite(v) ? '—' : nf0.format(Math.round(v)));
 const descargar = (nombre, blob) => {
@@ -27,8 +27,8 @@ export async function pantallaAcademica() {
   const mod = modulo('ACADEMICA'), r = d.resultado;
   app.innerHTML = `
     <div class="cabeza"><div><div class="miga">Planeación académica</div><h1>Programación, tiempos completos e ingreso de pregrado${r ? ' ' + r.anioObjetivo : ''}</h1>
-      <p class="nota">Módulo aparte para evaluar: no cambia el presupuesto. ${d.base ? `Base académica al periodo ${esc(d.base.periodoActual)} (${n0(d.base.resumen?.estudiantes)} estudiantes de pregrado con núcleos pendientes${d.base.resumen?.esic ? `; ${n0(d.base.resumen.esic)} de ESIC quedan por fuera: no abren grupos, no generan cátedra ni ingreso` : ''}).` : ''}</p></div></div>
-    ${`<nav class="pestanas" aria-label="Vistas">${VISTAS.map(([k, t]) => `<a href="#/academica" data-vista="${k}" ${k === est.vista ? 'aria-current="page"' : ''}>${t}</a>`).join('')}<a href="#/supuestos/calendario">Supuestos y archivos ↗</a></nav>`}
+      <p class="nota">El ingreso de pregrado y posgrado de Sabaneta y el pregrado de Barranquilla se llevan al presupuesto desde Presupuesto › Ingresos; los supuestos de este módulo se editan en <a href="#/supuestos/calendario">Supuestos</a>. ${d.base ? `Base académica al periodo ${esc(d.base.periodoActual)} (${n0(d.base.resumen?.estudiantes)} estudiantes de pregrado con núcleos pendientes${d.base.resumen?.esic ? `; ${n0(d.base.resumen.esic)} de ESIC quedan por fuera: no abren grupos, no generan cátedra ni ingreso` : ''}).` : ''}</p></div></div>
+    ${`<nav class="pestanas" aria-label="Vistas">${VISTAS.map(([k, t]) => `<a href="#/academica" data-vista="${k}" ${k === est.vista ? 'aria-current="page"' : ''}>${t}</a>`).join('')}</nav>`}
     <section id="ac-cuerpo"></section>`;
   app.querySelectorAll('[data-vista]').forEach(a => a.onclick = e => { e.preventDefault(); est.vista = a.dataset.vista; pantallaAcademica(); });
   const c = $('#ac-cuerpo');
@@ -44,6 +44,7 @@ export async function pantallaAcademica() {
   if (est.vista === 'programacion') return vProgramacion(c, r);
   if (est.vista === 'tc') return vTC(c, r, d);
   if (est.vista === 'ingreso') return vIngreso(c, r);
+  if (est.vista === 'estudiantes') return vEstudiantes(c, r);
   if (est.vista === 'calculo') return vCalculo(c, r, d);
   return vResumen(c, r);
 }
@@ -71,6 +72,53 @@ function vResumen(c, r) {
       ${tabla(['Jornada', 'Estudiante-núcleo', 'Grupos', 'Estudiantes por grupo'], JOR.filter(j => porJ[j]).map(j => fila([`${j} · ${JOR_N[j]}`, n0(porJ[j].est), n0(porJ[j].grupos), nf1.format(porJ[j].est / porJ[j].grupos)])))}
       ${r.alternas.length ? `<p class="nota">Estudiantes que toman el núcleo en otra jornada porque en la suya no abre (${A}): ${n0(r.alternas.filter(a => a.periodo.startsWith(A + '-')).reduce((s, a) => s + a.estudiantes, 0))}.</p>` : ''}
     </div>`;
+}
+
+/* ------------------------------------------------------------------ estudiantes */
+/* Cascada de matriculados por periodo y sede: del periodo anterior al siguiente con nuevos, quienes terminan, pasan a
+   reserva, se retiran sin reservar (deserción) y vuelven de reserva o reingresan. Azul suma (+), naranja resta (−). */
+const RENGLONES = [['nuevos', '+ Estudiantes nuevos (meta comercial)', 1], ['terminan', '− Terminan el plan de estudios', -1], ['aReserva', '− Pasan a reserva de cupo', -1],
+  ['desertan', '− Se retiran sin reservar cupo (deserción)', -1], ['recuperados', '+ Vuelven de reserva de cupo y reingresos', 1]];
+function cascada(r, X, pers) {
+  const ant = t => r.periodos[r.periodos.indexOf(t) - 1];
+  return pers.map(t => { const a = X[ant(t)] || {}, b = X[t] || {};
+    return { t, ini: a.matriculados || 0, nuevos: b.nuevos || 0, terminan: a.terminan || 0, aReserva: b.aReserva || 0, desertan: a.desertan || 0, recuperados: b.recuperados || 0, fin: b.matriculados || 0 }; });
+}
+function graficoCascada(C, titulo) {
+  const ini = C[0].ini, fin = C[C.length - 1].fin, suma = k => C.reduce((s, x) => s + x[k], 0);
+  const barras = [{ t: `${C[0].t.replace(/-\d+$/, '')} inicio`, v: ini, total: true }, ...RENGLONES.map(([k, n, sg]) => ({ t: n.slice(2).replace(/ \(.*\)/, ''), v: sg * suma(k) })), { t: 'Último periodo', v: fin, total: true }];
+  let run = 0; const tops = barras.map(b => { if (b.total) { run = b.v; return [0, b.v]; } const a = run; run += b.v; return [Math.min(a, run), Math.max(a, run)]; });
+  const max = Math.max(...tops.map(x => x[1])) * 1.12 || 1, W = 760, H = 260, izq = 10, base = 200, bw = (W - izq) / barras.length;
+  const y = v => base - v / max * (base - 20);
+  return `<svg class="grafico" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(titulo)}">
+    <line class="eje cero" x1="${izq}" x2="${W}" y1="${base}" y2="${base}"/>
+    ${barras.map((b, i) => { const [lo, hi] = tops[i], x = izq + i * bw + bw * 0.18, w = bw * 0.64, sg = b.total ? '' : b.v >= 0 ? '+' : '−';
+      const cl = b.total ? 'tot' : b.v >= 0 ? 'sube' : 'baja';
+      return `<rect class="cas ${cl}" x="${x}" y="${y(hi)}" width="${w}" height="${Math.max(1, y(lo) - y(hi))}" data-tip="${esc(b.t)}: ${sg}${n0(Math.abs(b.v))}"/>
+        <text class="final" x="${x + w / 2}" y="${y(hi) - 6}" text-anchor="middle">${sg}${n0(Math.abs(b.v))}${b.total ? '' : b.v >= 0 ? ' ▲' : ' ▼'}</text>
+        ${b.t.split(' ').reduce((ls, w2) => { const l = ls[ls.length - 1]; if (l && (l + ' ' + w2).length <= 16) ls[ls.length - 1] = l + ' ' + w2; else ls.push(w2); return ls; }, []).slice(0, 3).map((l, j) => `<text class="tick" x="${x + w / 2}" y="${base + 16 + j * 13}" text-anchor="middle">${esc(l)}</text>`).join('')}`; }).join('')}
+  </svg>`;
+}
+function vEstudiantes(c, r) {
+  const A = r.anioObjetivo, pers = r.periodos.filter(p => p.startsWith(A + '-'));
+  if (!r.flujos?.length) { c.innerHTML = '<div class="tarjeta"><p class="nota">Recalcule la planeación académica para ver la cascada de estudiantes.</p></div>'; return; }
+  const porU = { 'Total CEIPA': {} };
+  for (const f of r.flujos) {
+    (porU[f.unidad] ||= {})[f.periodo] = f;
+    const T = (porU['Total CEIPA'][f.periodo] ||= { matriculados: 0, nuevos: 0, terminan: 0, desertan: 0, aReserva: 0, recuperados: 0 });
+    for (const k of Object.keys(T)) T[k] += f[k] || 0;
+  }
+  const sedes = ['Sabaneta', 'Barranquilla', 'Total CEIPA'].filter(u => porU[u] && Object.keys(porU[u]).length);
+  const sgn = (v, sg) => v ? `<span class="${sg > 0 ? 'cas-sube' : 'cas-baja'}">${sg > 0 ? '+' : '−'}${n0(v)}</span>` : '0';
+  c.innerHTML = `<div class="tarjeta"><h2>Estudiantes por periodo ${A}</h2>
+      <p class="nota">Matriculados de pregrado (sin ESIC), promedio de ${r.replicas} réplicas. Cada periodo parte de los matriculados del anterior: suman los nuevos de la meta comercial y quienes vuelven de reserva de cupo o reingresan (la base no separa unos de otros); restan quienes terminan el plan de estudios y quienes se retiran (al cierre del periodo anterior) y quienes pasan a reserva de cupo. Quienes se retiran sin reservar cupo van en un renglón aparte. Azul ▲ suma, naranja ▼ resta.</p></div>
+    ${sedes.map(u => { const C = cascada(r, porU[u], pers), suma = k => C.reduce((s, x) => s + x[k], 0);
+      return `<div class="tarjeta"><h2>${esc(u)}</h2>
+        ${graficoCascada(C, `Cascada de estudiantes ${u} ${A}`)}
+        ${tabla(['Concepto', ...pers, 'Año'], [
+          fila(['Estudiantes del periodo anterior', ...C.map(x => n0(x.ini)), n0(C[0].ini)]),
+          ...RENGLONES.map(([k, n, sg]) => fila([n, ...C.map(x => sgn(x[k], sg)), sgn(suma(k), sg)], 'det')),
+        ], fila(['= Estudiantes del periodo', ...C.map(x => n0(x.fin)), n0(C[C.length - 1].fin)], 'total'))}</div>`; }).join('')}`;
 }
 
 /* ------------------------------------------------------------------ programación */
