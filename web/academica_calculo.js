@@ -28,7 +28,7 @@ export function vCalculo(c, r, d = {}) {
   const base = o => { const t = Object.values(o.fuentes).reduce((s, x) => s + x, 0), fu = Object.entries(o.fuentes).filter(x => !t || x[1] / t >= 0.001).sort((a, b) => b[1] - a[1]);
     if (!fu.length) return '—';
     const cap = k => esc(k.charAt(0).toUpperCase() + k.slice(1)), [[k0, n0_], ...resto] = fu;
-    return `${cap(k0)}${resto.length && t ? ` <span class="base-pct">${P(n0_ / t)}</span>` : ''}${resto.length ? `<small>${resto.map(([k, n]) => `+ ${esc(k)} ${t ? P(n / t) : ''}`).join(' · ')}</small>` : ''}`; };
+    return `${cap(k0)}${resto.length && t ? ` <span class="base-pct">${P(n0_ / t)}</span>` : ''}${resto.map(([k, n]) => `<small>+ ${esc(k)} ${t ? P(n / t) : ''}</small>`).join('')}`; };
   const totIng = u => { const xs = filasIng.filter(x => x.unidad === u); return fila([`Total ${u}`, n0(sum(xs, x => x.mat)), '', '', '', M(sum(xs, x => x.bruto)), '', M(sum(xs, x => x.descuentos)), M(sum(xs, x => x.notas)), M(sum(xs, x => x.neto))], 'total'); };
   const ingreso = caja(`1. Ingreso de matrículas ${A}`, 'Matrículas del año × valor por matrícula 2027 − descuento − notas crédito = ingreso neto',
     `<ol class="pasos">
