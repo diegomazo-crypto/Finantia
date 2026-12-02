@@ -52,15 +52,15 @@ function pintar() {
     e.preventDefault();
     const q = f.q.value.trim(); if (!q) return;
     const btn = f.querySelector('button'), log = $('#chat-log'); btn.disabled = true; btn.textContent = 'Pensando…';
+    f.q.value = ''; f.q.disabled = true; f.q.placeholder = 'Esperando la respuesta…';
     if (log.querySelector('p.nota')) log.innerHTML = '';
     log.insertAdjacentHTML('beforeend', `<div class="qa-msg u"><span class="who">Usted</span>${esc(q)}</div><div class="qa-msg pensando"><span class="who">Asistente</span>…</div>`);
     log.scrollTop = log.scrollHeight;
     try {
       const r = await accion(() => api('POST', ruta(c), { pregunta: q, escenario: c.escenario || null, version: c.version || null, pagina: c.pagina || null }));
       log.querySelector('.pensando').outerHTML = `<div class="qa-msg"><span class="who">Asistente</span>${formato(r.respuesta)}</div>`;
-      f.q.value = '';
-    } catch { log.querySelector('.pensando')?.remove(); }
-    finally { btn.disabled = false; btn.textContent = 'Enviar'; log.scrollTop = log.scrollHeight; }
+    } catch { log.querySelector('.pensando')?.remove(); if (!f.q.value) f.q.value = q; }
+    finally { btn.disabled = false; btn.textContent = 'Enviar'; f.q.disabled = false; f.q.placeholder = 'Pregunte sobre lo que ve en esta página'; f.q.focus(); log.scrollTop = log.scrollHeight; }
   };
   cargar(c);
 }
