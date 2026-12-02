@@ -303,7 +303,7 @@ describe('Especializaciones y maestrías', () => {
     const q = { tipo: 'MBA', bloques: [{ nombre: 'B1', fecha: '2026-11-30' }, { nombre: 'B2', fecha: '2027-02-15' }, { nombre: 'B3', fecha: '2027-07-12' }, { nombre: 'B4', fecha: '2028-02-07' }] };
     assert.equal(bloquesEnAnio(q, 2027), 2); assert.equal(bloquesEnAnio(q, 2028), 1); assert.equal(bloquesEnAnio({ bloques: 3 }, 2027), 3);
     const D = SUPUESTOS_POSGRADO, n = c => bloquesEnAnio(c, 2027);
-    assert.deepEqual(D.continuan.map(n), [0, 0, 2, 2], 'Res. 016: especialización 2026 y MBA 2025 ya liquidaron; MBA y maestrías 2026 liquidan 2 bloques en 2027');
+    assert.deepEqual(D.continuan.map(n), [0, 1, 2, 2], 'Res. 016: especialización 2026 ya liquidó; el bloque 4 del MBA 2025 se dicta en 2027; MBA y maestrías 2026 liquidan 2 bloques en 2027');
     assert.deepEqual(D.nuevas.map(n), [2, 1, 3, 1, 2], 'el específico de la especialización 2027-2 se liquida en diciembre: es ingreso de 2028');
     assert.equal(bloquesEnAnio({ bloques: [{ fecha: '2026-12-10' }, { fecha: '2027-12-01' }] }, 2027), 1, 'diciembre pasa al año siguiente');
     assert.equal(CALENDARIO_PREGRADO.periodos.length, 5);

@@ -28,7 +28,8 @@ export const SUPUESTOS_POSGRADO = {
   /* fechas de liquidación de cada bloque (Res. 016 de 2026); cuentan las del año objetivo (diciembre pasa al año siguiente) */
   continuan: [
     { tipo: 'ESPECIALIZACION', ingreso: '2026', nombre: 'Especialización 2026-2', inicio: '', bloques: [b('Específico', '2026-11-13')] },
-    { tipo: 'MBA', ingreso: '2025', nombre: 'MBA 2025-1', inicio: '2025-08-04', bloques: [b('Bloque 4', '2026-11-30')] },
+    /* bloque 4 del MBA 2025-1: se liquida del 30 de noviembre al 4 de diciembre de 2026, se paga hasta febrero y se dicta en 2027 (Diego, 2026-12-02) */
+    { tipo: 'MBA', ingreso: '2025', nombre: 'MBA 2025-1', inicio: '2025-08-04', bloques: [b('Bloque 4', '2026-12-04')] },
     { tipo: 'MBA', ingreso: '2026', nombre: 'MBA 2026-1', inicio: '2026-08-10', bloques: [b('Bloque 2', '2027-02-15'), b('Bloque 3', '2027-07-12'), b('Bloque 4', '2028-02-07')] },
     { tipo: 'MAESTRIA', ingreso: '2026', nombre: 'Maestrías 2026-1', inicio: '2026-08-03', bloques: [b('Bloque 2', '2026-10-12'), b('Bloque 3', '2027-04-05'), b('Bloque 4', '2027-08-02')] }
   ],
