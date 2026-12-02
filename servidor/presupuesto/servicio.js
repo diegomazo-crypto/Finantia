@@ -13,7 +13,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { crearModelo, DEFAULTS, ESCS, FIXED, lineasMensuales } from '../../motor/index.js';
 import { resumenVigente } from '../../motor/presupuesto.js';
-import { tercerosDelAnio, repartirTerceros } from '../ejecucion/servicio.js';
+import { tercerosDelAnio, repartirTerceros, proveedoresDelAnio } from '../ejecucion/servicio.js';
 import { exigir, veDetalleSensible } from '../admin/permisos.js';
 import { registrar } from '../admin/bitacora.js';
 import { falla, DATOS_INVALIDOS, NO_ENCONTRADO, ESTADO_INVALIDO, NO_AUTORIZADO } from '../errores.js';
@@ -453,6 +453,24 @@ export async function contextoBase(db, actor, datosBaseId) {
     cacheBase.set(datosBaseId, { units: datos.units, names: datos.names, base2026: m.base2026, eerr2026: g.tot, eerr2026Unidades: g.units });
   }
   return cacheBase.get(datosBaseId);
+}
+
+/**
+ * Lo causado a proveedores (terceros) el año anterior al ejercicio, por rubro, mes y total, de los balances por NIT
+ * cargados en Ejecución. Solo con el detalle sensible del Presupuesto. `unidad` = índice de la unidad, o vacío para todas.
+ */
+const cacheProv = new Map();
+export async function proveedores(db, actor, anio, { unidad = '' } = {}) {
+  exigir(actor, M, 'ver');
+  if (!veDetalleSensible(actor, M)) falla(NO_AUTORIZADO, 'El detalle por proveedor requiere el detalle sensible del módulo Presupuesto');
+  const u = unidad === '' || unidad == null ? null : Number(unidad);
+  if (u != null && !(Number.isInteger(u) && u >= 0 && u < 20)) falla(DATOS_INVALIDOS, 'Unidad inválida');
+  const previo = anio - 1;
+  const marca = (await db.query('SELECT count(*)::int AS n, max(cargado_en) AS en FROM ejecucion_mes WHERE anio = $1 AND terceros IS NOT NULL', [previo])).rows[0];
+  if (!marca?.n) return { anio: previo, meses: Array(12).fill(false), antesDe: null, rubros: [] };
+  const clave = `${previo}|${u}|${marca.n}|${new Date(marca.en).getTime()}`;
+  if (!cacheProv.has(clave)) { if (cacheProv.size > 20) cacheProv.clear(); cacheProv.set(clave, await proveedoresDelAnio(db, previo, { unidad: u })); }
+  return cacheProv.get(clave);
 }
 
 /** Cambios de supuestos y pasos de aprobación de una versión, el más reciente primero. */

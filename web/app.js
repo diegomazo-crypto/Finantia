@@ -235,7 +235,7 @@ async function pantallaEjercicios(anio) {
 /* =========================================================
    PRESUPUESTO · una versión
    ========================================================= */
-const PESTANAS = [['resumen', 'Estado de resultados'], ['ingresos', 'Ingresos'], ['unidades', 'Por unidad'], ['costos', 'Costos y gastos'], ['costo', 'Costo de prestación'], ['nomina', 'Nómina por cargo', 'sensible'], ['sensibilidad', 'Sensibilidad'], ['evaluacion', 'Evaluación del equipo', 'sensible', 2027], ['preguntas', 'Preguntas'], ['aprobacion', 'Aprobación']];
+const PESTANAS = [['resumen', 'Estado de resultados'], ['ingresos', 'Ingresos'], ['unidades', 'Por unidad'], ['costos', 'Costos y gastos'], ['proveedores', 'Proveedores año anterior', 'sensible'], ['costo', 'Costo de prestación'], ['nomina', 'Nómina por cargo', 'sensible'], ['sensibilidad', 'Sensibilidad'], ['evaluacion', 'Evaluación del equipo', 'sensible', 2027], ['preguntas', 'Preguntas'], ['aprobacion', 'Aprobación']];
 /* Nómina por cargo y evaluación: solo con el detalle sensible; la evaluación del equipo existe solo para 2027. */
 const pestanasDe = v => PESTANAS.filter(([k, , sens, anio]) => (!sens || modulo('PRESUPUESTO')?.detalleSensible) && (!anio || anio === v.ejercicio) && (k !== 'preguntas' || modulo('PRESUPUESTO')?.preguntas));
 let cacheVersion = null;
@@ -254,7 +254,7 @@ async function pantallaVersion(id, pestana) {
       <div class="miga"><a href="#/presupuesto/${v.ejercicio}">Presupuesto ${v.ejercicio}</a></div>
       <h1>V${v.numero} · ${esc(v.nombre)}</h1>
       <p class="nota"><span class="estado ${v.estado}">${ESTADOS[v.estado]}</span> Ronda ${v.ronda} · calculada ${fecha(r?.calculadoEn)}${v.escenario_oficial ? ' · escenario oficial: ' + v.escenario_oficial : ''}</p></div>
-      ${['resumen', 'supuestos'].includes(pestana) ? '' : `<div class="acciones" role="group" aria-label="Escenario">${ESCS.map(e => `<button type="button" class="btn ${e === escenario ? 'primario' : ''}" data-esc="${e}" aria-pressed="${e === escenario}">${e}</button>`).join('')}</div>`}
+      ${['resumen', 'supuestos', 'proveedores'].includes(pestana) ? '' : `<div class="acciones" role="group" aria-label="Escenario">${ESCS.map(e => `<button type="button" class="btn ${e === escenario ? 'primario' : ''}" data-esc="${e}" aria-pressed="${e === escenario}">${e}</button>`).join('')}</div>`}
     </div>
     <div class="kpis">
       ${kpi('Ingreso neto', r.tot.NET)} ${kpi('EBITDA', r.tot.EBITDA, P(r.tot.EBITDA / r.tot.NET) + ' del neto')}
@@ -267,7 +267,7 @@ async function pantallaVersion(id, pestana) {
   app.querySelector('.pestanas [aria-current]')?.scrollIntoView({ inline: 'center', block: 'nearest' });
   const cuerpo = $('#cuerpo');
   const fn = {
-    resumen: vResumen, ingresos: vIngresos, unidades: vUnidades, costos: vCostos, costo: vCosto,
+    resumen: vResumen, ingresos: vIngresos, unidades: vUnidades, costos: vCostos, proveedores: vProveedores, costo: vCosto,
     sensibilidad: vSensibilidad, supuestos: vSupuestos, preguntas: vPreguntas, aprobacion: vAprobacion, nomina: vNomina, evaluacion: vEvaluacion
   }[pestana] || vResumen;
   if (['ingresos', 'costo', 'sensibilidad'].includes(pestana)) cuerpo.innerHTML = '<p class="nota">Calculando…</p>';
@@ -482,12 +482,17 @@ async function vCostos(c, v, escenario) {
   const lineasR = k => lineasDe(D, k).filter(li => conNom || !esNomina(li));
   /* Valor de una línea (o de un reparto del auxiliar) en cada columna: unidades elegidas, total elegidas, total 2026E */
   const enU = (g, li, u, en) => { const x = g.units[u].ln[li] || 0; if (!en) return x; const [uu, , , sh] = en; return uu < 0 || uu === u ? x * sh : 0; };
-  const cols = (li, en) => { const us = sel.map(u => enU(gE, li, u, en)); return [...us, us.reduce((a, x) => a + x, 0), sel.reduce((a, u) => a + enU(g26, li, u, en), 0)]; };
-  const sumaC = xss => xss.reduce((a, xs) => a.map((x, j) => x + xs[j]), Array(sel.length + 2).fill(0));
+  /* columnas: unidades elegidas (escenario), total elegidas, total 2026E y, ocultas, 2026E de cada unidad (para el color) */
+  const cols = (li, en) => { const us = sel.map(u => enU(gE, li, u, en)), bs = sel.map(u => enU(g26, li, u, en)); return [...us, us.reduce((a, x) => a + x, 0), bs.reduce((a, x) => a + x, 0), ...bs]; };
+  const sumaC = xss => xss.reduce((a, xs) => a.map((x, j) => x + xs[j]), Array(2 * sel.length + 2).fill(0));
   const T = sumaC(rubros.flatMap(([k]) => lineasR(k)).map(li => cols(li)));
   const nT = sel.length; /* índice de la columna total elegidas; nT + 1 = 2026E */
-  const celdas = xs => xs.slice(0, nT).map(x => `<td class="${cls(x)}">${Mn(x)}</td>`).join('')
-    + `<td class="${cls(xs[nT])}"><b>${Mn(xs[nT])}</b></td><td class="pct">${T[nT] ? P(xs[nT] / T[nT]) : '—'}</td><td>${Mn(xs[nT + 1])}</td><td>${P(xs[nT + 1] ? xs[nT] / xs[nT + 1] - 1 : null)}</td>`;
+  /* Color: por debajo de lo ejecutado 2026E, o por encima de 2026E × (1 + IPC del escenario) */
+  const ipc = v.supuestos?.params?.[escenario]?.ipc ?? v.porDefecto[escenario].ipc;
+  const alerta = (x, b) => { if (Math.abs(x) < 5e5 && Math.abs(b) < 5e5) return ''; if (x < 0 || b < 0) return ''; if (x < b * 0.999) return ' cg-bajo'; if (x > b * (1 + ipc) * 1.001 + 5e5 * (b ? 0 : 1)) return ' cg-sobre'; return ''; };
+  const tip = (x, b) => { const a = alerta(x, b); return a ? ` title="${a === ' cg-bajo' ? 'Por debajo de lo ejecutado' : 'Por encima del incremento (IPC ' + P(ipc) + ') sobre lo ejecutado'} en 2026E: ${Mn(b)}"` : ''; };
+  const celdas = xs => xs.slice(0, nT).map((x, j) => `<td class="${cls(x)}${alerta(x, xs[nT + 2 + j])}"${tip(x, xs[nT + 2 + j])}>${Mn(x)}</td>`).join('')
+    + `<td class="${cls(xs[nT])}${alerta(xs[nT], xs[nT + 1])}"${tip(xs[nT], xs[nT + 1])}><b>${Mn(xs[nT])}</b></td><td class="pct">${T[nT] ? P(xs[nT] / T[nT]) : '—'}</td><td>${Mn(xs[nT + 1])}</td><td>${P(xs[nT + 1] ? xs[nT] / xs[nT + 1] - 1 : null)}</td>`;
   const porTot = (a, z) => Math.abs(z.xs[nT]) - Math.abs(a.xs[nT]);
   const nombre = ([cod, nom]) => `${esc(nom)} <i>${esc(cod)}</i>`;
   const fila = (nivel, de, t, xs, id, hijos) => `<tr class="hijo n${nivel}" data-de="${de}" hidden><td>${id && hijos ? botonAbrir(id, t) : t}</td>${celdas(xs)}</tr>${id && hijos ? hijos : ''}`;
@@ -504,6 +509,7 @@ async function vCostos(c, v, escenario) {
   c.innerHTML = `${!D.cuadra ? '<p class="nota neg">El detalle se calculó de nuevo en el navegador y no coincide del todo con lo guardado (el motor cambió). Edite y guarde un supuesto para recalcular la versión.</p>' : ''}
     <div class="tarjeta"><h2>Costos y gastos ${v.ejercicio} por unidad · ${escenario}</h2>
     <p class="nota">Millones de pesos del escenario ${escenario} (se cambia arriba), una columna por unidad. ${tTot}: la suma de las unidades elegidas; el % es cada renglón sobre el total de costos y gastos de la selección; al lado, 2026E y la variación. ${conNom ? 'Incluye la nómina y la cátedra (marcadas «nómina»).' : 'Sin nómina ni cátedra: están en «Nómina por cargo» y en el estado de resultados.'} Toque un rubro (▸) para ver sus líneas${aux ? ', luego el centro de costos y la cuenta (reparto según el auxiliar contable 2026)' : ''}.</p>
+    <div class="leyenda"><span><b class="cg-bajo"></b>Por debajo de lo ejecutado en 2026E</span><span><b class="cg-sobre"></b>Por encima de 2026E + el incremento aplicado (IPC ${escenario} ${P(ipc)})</span><span class="nota">Se compara cada celda con la misma unidad en 2026E; pase el cursor para ver el valor de 2026E.</span></div>
     <fieldset class="sel-unidades"><legend>Unidades en el análisis</legend>
       ${nA.map((x, i) => `<label class="chip"><input type="checkbox" data-cgu="${i}" ${sel.includes(i) ? 'checked' : ''}> ${esc(x)}</label>`).join('')}
       <button class="btn" type="button" id="cg-todas" ${todas ? 'disabled' : ''}>Todas</button></fieldset>
@@ -527,6 +533,46 @@ async function vCostos(c, v, escenario) {
   $('#cg-rubro').onchange = e => { almacen.poner('finantia.costosRubro', e.target.value); vCostos(c, v, escenario); };
   $('#cg-nomina').onchange = e => { almacen.poner('finantia.costosNomina', e.target.checked ? '1' : '0'); vCostos(c, v, escenario); };
   anchos(c);
+}
+
+/* ---------- Proveedores del año anterior: lo causado a cada tercero por rubro, mes y total (balances por NIT de Ejecución) ---------- */
+async function vProveedores(c, v) {
+  const n = v.base.names, previo = v.ejercicio - 1;
+  const u0 = Number(almacen.leer('finantia.provUnidad') ?? -1), ui = Number.isInteger(u0) && u0 >= 0 && u0 < n.length ? u0 : -1;
+  const r0 = almacen.leer('finantia.provRubro');
+  c.innerHTML = '<p class="nota">Calculando…</p>';
+  let r; try { r = await api('GET', `/api/presupuesto/ejercicios/${v.ejercicio}/proveedores?unidad=${ui < 0 ? '' : ui}`); }
+  catch (e) { c.innerHTML = `<div class="tarjeta"><h2>Proveedores ${previo}</h2><p class="nota">${esc(e.message)}</p></div>`; return; }
+  const nombreR = k => EERR.find(x => x[0] === k)?.[1] || k;
+  const orden = k => { const i = EERR.findIndex(x => x[0] === k); return i < 0 ? 99 : i; };
+  const R = r.rubros.sort((a, b) => orden(a.rubro) - orden(b.rubro)), rk = R.some(x => x.rubro === r0) ? r0 : '';
+  const ver = R.filter(x => !rk || x.rubro === rk);
+  const mesesV = r.meses.map((m, i) => m ? i : -1).filter(i => i >= 0), conAntes = r.antesDe != null;
+  const cab = `<th>Rubro · proveedor</th>${conAntes ? `<th>${MESES[0]}–${MESES[r.antesDe - 2]}</th>` : ''}${mesesV.map(i => `<th>${MESES[i]}</th>`).join('')}<th>Total</th><th class="pct">%</th>`;
+  const T = ver.reduce((a, x) => a + x.total, 0);
+  const sumaR = (x, f) => x.proveedores.reduce((a, p) => a + f(p), 0);
+  const celdas = (antes, meses, tot) => `${conAntes ? `<td>${Mn(antes)}</td>` : ''}${mesesV.map(i => `<td class="${cls(meses[i])}">${Mn(meses[i])}</td>`).join('')}<td><b>${Mn(tot)}</b></td><td class="pct">${T ? P(tot / T) : '—'}</td>`;
+  const filas = ver.map(x => {
+    const id = `pr-${x.rubro}`, ms = Array.from({ length: 12 }, (_, i) => sumaR(x, p => p.meses[i]));
+    return `<tr class="det"><td>${botonAbrir(id, `${nombreR(x.rubro)} <small>(${x.terceros} terceros)</small>`)}</td>${celdas(sumaR(x, p => p.antes), ms, x.total)}</tr>`
+      + x.proveedores.map(p => `<tr class="hijo n1" data-de="${id}" hidden><td>${esc(p.nombre || 'Sin nombre')}${p.nit ? ` <i>${esc(p.nit)}</i>` : ''}</td>${celdas(p.antes, p.meses, p.total)}</tr>`).join('');
+  }).join('');
+  const TM = Array.from({ length: 12 }, (_, i) => ver.reduce((a, x) => a + sumaR(x, p => p.meses[i]), 0)), TA = ver.reduce((a, x) => a + sumaR(x, p => p.antes), 0);
+  const cargados = mesesV.map(i => MESES[i]).join(', ');
+  c.innerHTML = `<div class="tarjeta"><h2>Proveedores ${previo} por rubro · ${ui < 0 ? 'Total CEIPA' : esc(n[ui])}</h2>
+    <p class="nota">Millones de pesos. Lo causado (gasto contable) a cada tercero en ${previo}, por mes y en total, según los balances de prueba por NIT cargados en Ejecución${cargados ? ` (meses con detalle por NIT: ${cargados})` : ''}${conAntes ? `; la columna ${MESES[0]}–${MESES[r.antesDe - 2]} es el saldo acumulado que trae el balance de ${MESES[r.antesDe - 1]}` : ''}. Sin nómina ni cátedra. Cada movimiento se clasifica en su rubro y unidad como en Ejecución y se reparte entre los terceros de la cuenta según su movimiento del mes; el balance por NIT no trae centro de costos, así que la unidad es aproximada. Es lo causado, no lo pagado: los pagos (egresos) no están en el balance.</p>
+    <div class="fila-drill">
+      <label>Ver <select id="pv-unidad">${['Total CEIPA', ...n].map((t, i) => `<option value="${i - 1}" ${i - 1 === ui ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select></label>
+      <label>Rubro <select id="pv-rubro"><option value="">Todos los rubros</option>${R.map(x => `<option value="${x.rubro}" ${x.rubro === rk ? 'selected' : ''}>${nombreR(x.rubro)}</option>`).join('')}</select></label>
+      <button type="button" class="btn" id="pv-cerrar">Cerrar todo</button>
+    </div>
+    ${R.length ? `<div class="tabla-cont"><table id="t-prov"><thead><tr>${cab}</tr></thead><tbody>${filas}
+      <tr class="total"><td>Total</td>${celdas(TA, TM, T)}</tr></tbody></table></div>`
+      : `<p class="nota">No hay balances por NIT de ${previo} cargados en Ejecución. Cárguelos en Ejecución › ${previo} (el balance de prueba por NIT de Contai de cada mes) y esta pestaña se llena sola.</p>`}
+    <p class="nota">Por rubro se muestran hasta 60 terceros; el resto se agrupa en «Otros».</p></div>`;
+  if (R.length) $('#pv-cerrar').onclick = arbol($('#t-prov'));
+  $('#pv-unidad').onchange = e => { almacen.poner('finantia.provUnidad', e.target.value); vProveedores(c, v); };
+  $('#pv-rubro').onchange = e => { almacen.poner('finantia.provRubro', e.target.value); vProveedores(c, v); };
 }
 
 /* ---------- supuestos ---------- */

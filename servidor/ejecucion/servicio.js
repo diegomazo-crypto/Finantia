@@ -98,14 +98,16 @@ async function realDelAnio(db, anio, base, datos) {
     const crudo = json(r.filas), f = crudo.map(([cuenta, cc, movimiento, nombre, nombreCC]) => ({ cuenta, cc, movimiento, nombre, nombreCC }));
     const x = clasificarBalance(f, datos, mapa, part);
     R[r.mes - 1] = x.real; detalle[r.mes - 1] = x.detalle; sin[r.mes - 1] = x.sinClasificar;
-    if (r.mes > 1 && crudo.some(c => c[5] != null))
-      saldos.push({ mes: r.mes, previo: clasificarBalance(crudo.map(([cuenta, cc, , nombre, nombreCC, ant]) => ({ cuenta, cc, movimiento: ant || 0, nombre, nombreCC })), datos, mapa, part).real });
+    if (r.mes > 1 && crudo.some(c => c[5] != null)) {
+      const xp = clasificarBalance(crudo.map(([cuenta, cc, , nombre, nombreCC, ant]) => ({ cuenta, cc, movimiento: ant || 0, nombre, nombreCC })), datos, mapa, part);
+      saldos.push({ mes: r.mes, previo: xp.real, detalle: xp.detalle });
+    }
     meses.push({ mes: r.mes, nombre: r.nombre, forma: r.forma, conCC: r.con_cc !== false, cargadoEn: r.cargado_en, cargadoPor: r.por, filas: f.length,
       total: x.total, sinClasificar: x.totalSinClasificar, nSinClasificar: x.sinClasificar.length, aparte: x.aparte });
   }
   /* Meses sin balance antes de uno que trae saldo anterior: se estiman con ese saldo (acumulado desde enero) */
   const estimados = completarConSaldoAnterior(R, saldos, base?.P);
-  return { R, meses, detalle, sin, mapa, estimados };
+  return { R, meses, detalle, sin, mapa, estimados, saldos };
 }
 
 /** Años con algo para mostrar: ejercicios con versión aprobada, bases cargadas y meses cargados. */
@@ -151,6 +153,56 @@ export async function tercerosDelAnio(db, anio, { hasta = 12, conAnterior = fals
     primero = false;
   }
   return { porCuenta: acc, meses };
+}
+
+/**
+ * Lo causado a cada tercero en el año, por rubro y mes, a partir de los balances de prueba por NIT cargados en Ejecución.
+ * Cada movimiento clasificado (línea, unidad, centro de costos, cuenta) se reparte entre los terceros de esa cuenta en
+ * ese mes según su movimiento. Sin nómina ni cátedra (no son proveedores) ni ingresos. Si el primer mes cargado trae el
+ * saldo anterior, lo de los meses previos va en una columna aparte («antes»). `unidad` = índice de unidad o null (todas).
+ */
+export async function proveedoresDelAnio(db, anio, { unidad = null, max = 60 } = {}) {
+  const base = await baseDelAnio(db, anio), datos = base?.datos || (await datosBase(db)).datos;
+  const { detalle, saldos } = await realDelAnio(db, anio, base, datos);
+  const filas = (await db.query('SELECT mes, terceros, terceros_iv, terceros_etiqueta FROM ejecucion_mes WHERE anio = $1 AND terceros IS NOT NULL ORDER BY mes', [anio])).rows;
+  const porMes = Array(12).fill(null), antes = new Map(); let mesAntes = null;
+  for (const r of filas) {
+    const xs = descifrar({ cifrado: r.terceros, iv: r.terceros_iv, etiqueta: r.terceros_etiqueta }, aadTerceros(anio, r.mes)); if (!xs) continue;
+    const m = new Map();
+    for (const [cuenta, cc, nit, nombre, mov, ant] of xs) {
+      const k = `${cc || ''}|${cuenta}`;
+      if (mov) { let t = m.get(k); if (!t) m.set(k, (t = new Map())); const o = t.get(nit) || { nit, nombre, valor: 0 }; o.valor += mov; t.set(nit, o); }
+      if (mesAntes == null && r.mes > 1 && ant) { let t = antes.get(k); if (!t) antes.set(k, (t = new Map())); const o = t.get(nit) || { nit, nombre, valor: 0 }; o.valor += ant; t.set(nit, o); }
+    }
+    porMes[r.mes - 1] = m;
+    if (mesAntes == null) mesAntes = r.mes > 1 && antes.size ? r.mes : 0;
+  }
+  const esProveedor = li => { const [bloque, cod] = datos.L[li]; return !['N', 'C', 'IB', 'DS'].includes(cod) && bloque !== 'OTROS_INGRESOS'; };
+  /* rubro → nit → { nombre, meses[12], antes } */
+  const acc = new Map();
+  const sumar = (dets, terc, col) => {
+    for (const d of dets || []) {
+      if (!esProveedor(d.li) || (unidad != null && d.u !== unidad)) continue;
+      const rub = datos.L[d.li][0], T = terc && (terc.get(`${d.cc || ''}|${d.cuenta}`) || terc.get(`|${d.cuenta}`));
+      const ts = [...(T?.values() || [])].filter(t => Math.abs(t.valor) >= 1), tot = ts.reduce((a, t) => a + t.valor, 0);
+      const partes = ts.length && Math.abs(tot) >= 1 ? ts.map(t => [t.nit, t.nombre, d.valor * t.valor / tot]) : [['', 'Sin tercero en el balance por NIT', d.valor]];
+      let R = acc.get(rub); if (!R) acc.set(rub, (R = new Map()));
+      for (const [nit, nombre, v] of partes) {
+        const o = R.get(nit) || { nit, nombre, meses: Array(12).fill(0), antes: 0 }; if (!o.nombre && nombre) o.nombre = nombre;
+        if (col === 'antes') o.antes += v; else o.meses[col] += v; R.set(nit, o);
+      }
+    }
+  };
+  for (let m = 0; m < 12; m++) if (porMes[m]) sumar(detalle[m], porMes[m], m);
+  const sAntes = mesAntes ? saldos.find(x => x.mes === mesAntes) : null;
+  if (sAntes) sumar(sAntes.detalle, antes, 'antes');
+  const rubros = [...acc].map(([rubro, R]) => {
+    const xs = [...R.values()].map(o => ({ ...o, total: o.antes + o.meses.reduce((a, x) => a + x, 0) })).filter(o => Math.abs(o.total) >= 1).sort((a, b) => b.total - a.total);
+    const top = xs.slice(0, max), resto = xs.slice(max);
+    if (resto.length) top.push({ nit: '', nombre: `Otros ${resto.length} terceros`, meses: Array.from({ length: 12 }, (_, m) => resto.reduce((a, o) => a + o.meses[m], 0)), antes: resto.reduce((a, o) => a + o.antes, 0), total: resto.reduce((a, o) => a + o.total, 0), n: resto.length });
+    return { rubro, terceros: xs.length, proveedores: top, total: xs.reduce((a, o) => a + o.total, 0) };
+  }).filter(r => Math.abs(r.total) >= 1);
+  return { anio, meses: porMes.map(Boolean), antesDe: sAntes ? mesAntes : null, rubros, nombres: datos.names || null };
 }
 
 /** Reparte `valor` entre los terceros de la cuenta según su peso; los más pequeños se agrupan. */
