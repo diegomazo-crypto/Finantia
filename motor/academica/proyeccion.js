@@ -152,6 +152,8 @@ function mezcla(par) {
  */
 export function proyectar(base, sup = {}) {
   const S = conMetas(sup);
+  /* ESIC no es de CEIPA: no abre grupos, no genera cátedra ni ingreso y no entra en la mezcla de los nuevos */
+  const ests = base.estudiantes.filter(e => !e.esic), esicExcluidos = base.estudiantes.length - ests.length;
   const PER = periodosDesde(base.periodoActual, S.periodos);
   const RT = S.regresoPorTiempo && Object.keys(S.regresoPorTiempo).length ? S.regresoPorTiempo : null;
   const anio0 = Number(base.periodoActual.slice(0, 4)), anioObjetivo = anio0 + 1;
@@ -173,7 +175,7 @@ export function proyectar(base, sup = {}) {
   for (const k of Object.keys(base.planes)) { const [pr, pe] = k.split('|').map(Number); if (!(pr in ultimoPlan) || pe > ultimoPlan[pr]) ultimoPlan[pr] = pe; }
   /* Mezcla de los nuevos: programa, jornada y sede de quienes empezaron en el año en curso (o sin primera nota) */
   const mixN = { Sabaneta: {}, Barranquilla: {} };
-  for (const e of base.estudiantes) {
+  for (const e of ests) {
     if (e.first && e.first < `${anio0}-01`) continue;
     for (const [k, w] of Object.entries(e.mix || {})) {
       const [sede, j] = k.split('|'); const m = mixN[unidad(sede)], kk = `${e.prog}|${j}|${sede}`;
@@ -197,7 +199,7 @@ export function proyectar(base, sup = {}) {
       return Object.keys(par).length ? mezcla(par) : mezN[u];
     });
   }
-  const mezE = base.estudiantes.map(e => mezcla(e.mix && Object.keys(e.mix).length ? e.mix : { 'VIRTUAL SABANETA|V': 1 }));
+  const mezE = ests.map(e => mezcla(e.mix && Object.keys(e.mix).length ? e.mix : { 'VIRTUAL SABANETA|V': 1 }));
 
   const estados = {};      /* periodo|unidad|jornada → {matriculados, reserva, graduados, desertores} (suma de réplicas) */
   const porProg = {};      /* periodo|unidad|jornada|programa → matrículas que pagan (sin ESIC) y nuevos por intake, del año objetivo */
@@ -206,7 +208,7 @@ export function proyectar(base, sup = {}) {
   for (let rep = 0; rep < S.replicas; rep++) {
     const rnd = generador(S.semilla + rep * 7919);
     const dem = {}, grp = {}, alt = {};
-    const E = base.estudiantes.map((e, i) => {
+    const E = ests.map((e, i) => {
       const m = mezE[i], [sede, seg] = m.claves[elegir(rnd, m.pesos, m.total)].split('|');
       const activo = e.estado === 'MATRICULADO';
       return { pend: e.pend.slice(), seg: segDe(unidad(sede), seg), bq: bnPropia(unidad(sede), seg), u: unidad(sede), p: e.prog, esic: !!e.esic, st: activo ? 'A' : 'R', k: activo ? 0 : (e.fuera || 1), forz: activo && !e.enCurso, skip: activo ? e.enCurso : true, cur: -1 };
@@ -294,6 +296,7 @@ export function proyectar(base, sup = {}) {
   const ordenPer = Object.fromEntries(PER.map((p, i) => [p, i]));
   const programacion = Object.values(prog).sort((a, b) => ordenPer[a.periodo] - ordenPer[b.periodo] || JORNADAS.indexOf(a.jornada) - JORNADAS.indexOf(b.jornada) || b.estudiantes - a.estudiantes);
   return {
+    esicExcluidos,
     periodos: PER, anioObjetivo, supuestos: S, replicaMediana: med,
     estados: Object.entries(estados).map(([k, o]) => { const [periodo, unidad_, jornada] = k.split('|'); return { periodo, unidad: unidad_, jornada, ...Object.fromEntries(Object.entries(o).map(([c, v]) => [c, v / S.replicas])) }; })
       .sort((a, b) => ordenPer[a.periodo] - ordenPer[b.periodo] || a.unidad.localeCompare(b.unidad) || JORNADAS.indexOf(a.jornada) - JORNADAS.indexOf(b.jornada)),

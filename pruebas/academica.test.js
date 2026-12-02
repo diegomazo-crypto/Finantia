@@ -213,20 +213,20 @@ describe('Proyección, asignación e ingreso', () => {
     const sinAjuste = ingresoPregrado(P, B.precios, { price: 0.1 });
     assert.ok(Math.abs(ing.porUnidad.Sabaneta.neto - sinAjuste.porUnidad.Sabaneta.neto) < 1e-6);
   });
-  test('ESIC: cuenta en grupos pero no genera ingreso ni mueve el precio medido', () => {
+  test('ESIC: queda por fuera de la planeación (no abre grupos, no genera cátedra ni ingreso)', () => {
     const esicDocs = new Set(['900001000', '900001004', '900001008', '900001012']);
     const HE = HIST.map(h => esicDocs.has(h.DOCUMENTO) ? { ...h, VALOR_NETO: 0 } : h);
     const BE = construirBase({ historial: HE, planes: PLANES, listado: LIS });
     assert.equal(BE.estudiantes.filter(e => e.esic).length, 4);
-    
-    const PE = proyectar(BE, SUP), P0 = proyectar(B, SUP);
-    const esicMat = PE.porPrograma.reduce((s, x) => s + x.esic, 0);
-    assert.ok(esicMat > 0);
-    const totMat = Q => Q.estados.filter(e => e.periodo.startsWith(String(Q.anioObjetivo))).reduce((s, e) => s + e.matriculados, 0);
-    assert.ok(Math.abs(totMat(PE) - totMat(P0)) < 1e-9, 'siguen en los grupos');
-    const ie = ingresoPregrado(PE, BE.precios, { price: 0, notasCredito: {} }), i0 = ingresoPregrado(P0, B.precios, { price: 0, notasCredito: {} });
-    assert.ok(ie.porUnidad.Sabaneta.neto < i0.porUnidad.Sabaneta.neto);
-    assert.ok(Math.abs(ie.porUnidad.Sabaneta.esic - esicMat) < 1e-9);
+    assert.equal(BE.resumen.esic, 4);
+    const sinEsic = { ...BE, estudiantes: BE.estudiantes.filter(e => !e.esic) };
+    const PE = proyectar(BE, SUP), PS = proyectar(sinEsic, SUP);
+    assert.equal(PE.esicExcluidos, 4);
+    assert.deepEqual(PE.programacion, PS.programacion, 'la programación es la misma que sin los ESIC');
+    assert.deepEqual(PE.estados, PS.estados);
+    const ie = ingresoPregrado(PE, BE.precios, { price: 0, notasCredito: {} }), is = ingresoPregrado(PS, BE.precios, { price: 0, notasCredito: {} });
+    assert.equal(ie.porUnidad.Sabaneta.neto, is.porUnidad.Sabaneta.neto);
+    assert.ok(PE.porPrograma.every(x => x.esic === 0));
   });
   test('descuento por programa y notas crédito', () => {
     const tabla = { Sabaneta: { 'ADMINISTRACION|TODAS': { matriculas: 100, bruto: 3000000, descuento: 0.1 }, 'TOTAL UNIDAD|TODAS': { matriculas: 500, bruto: 2500000, descuento: 0.2 } } };

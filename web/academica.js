@@ -26,7 +26,7 @@ export async function pantallaAcademica() {
   const mod = modulo('ACADEMICA'), r = d.resultado;
   app.innerHTML = `
     <div class="cabeza"><div><div class="miga">Planeación académica</div><h1>Programación, tiempos completos e ingreso de pregrado${r ? ' ' + r.anioObjetivo : ''}</h1>
-      <p class="nota">Módulo aparte para evaluar: no cambia el presupuesto. ${d.base ? `Base académica al periodo ${esc(d.base.periodoActual)} (${n0(d.base.resumen?.estudiantes)} estudiantes de pregrado con núcleos pendientes).` : ''}</p></div></div>
+      <p class="nota">Módulo aparte para evaluar: no cambia el presupuesto. ${d.base ? `Base académica al periodo ${esc(d.base.periodoActual)} (${n0(d.base.resumen?.estudiantes)} estudiantes de pregrado con núcleos pendientes${d.base.resumen?.esic ? `; ${n0(d.base.resumen.esic)} de ESIC quedan por fuera: no abren grupos, no generan cátedra ni ingreso` : ''}).` : ''}</p></div></div>
     ${`<nav class="pestanas" aria-label="Vistas">${VISTAS.map(([k, t]) => `<a href="#/academica" data-vista="${k}" ${k === est.vista ? 'aria-current="page"' : ''}>${t}</a>`).join('')}<a href="#/supuestos/calendario">Supuestos y archivos ↗</a></nav>`}
     <section id="ac-cuerpo"></section>`;
   app.querySelectorAll('[data-vista]').forEach(a => a.onclick = e => { e.preventDefault(); est.vista = a.dataset.vista; pantallaAcademica(); });
@@ -183,14 +183,14 @@ function vIngreso(c, r) {
     <div class="kpis">
       ${kpi('Ingreso neto', M(T.neto), `bruto ${M(T.bruto)} menos descuentos ${M(T.descuentos)}${T.notas ? ` y notas crédito ${M(T.notas)}` : ''}`)}
       ${UNIDADES.filter(u => U[u]).map(u => kpi(`Ingreso neto ${u}`, M(U[u].neto), `${P(U[u].neto / T.neto)} del total`)).join('')}
-      ${kpi('Matrículas de núcleo', n0(T.matriculados), T.esic >= 0.5 ? `con ingreso; más ${n0(T.esic)} de ESIC sin ingreso` : 'un estudiante en un núcleo, en un periodo')}
+      ${kpi('Matrículas de núcleo', n0(T.matriculados), 'un estudiante en un núcleo, en un periodo')}
       ${kpi('Valor neto por matrícula', pesos(T.neto / T.matriculados), `bruto ${pesos(T.bruto / T.matriculados)}`)}
       ${kpi('Descuento promedio', P(T.descuentos / T.bruto))}
     </div>
     <h3>De bruto a neto por unidad</h3>
     ${barrasH(UNIDADES.filter(u => U[u]).map(u => ({ etiqueta: u, partes: [{ v: U[u].neto, clase: 'neto', tip: `${u} · ingreso neto: ${M(U[u].neto)} (bruto ${M(U[u].bruto)})` }, { v: U[u].descuentos, clase: 'desc', tip: `${u} · descuentos: ${M(U[u].descuentos)} (${P(U[u].descuentos / U[u].bruto)} del bruto)` }, { v: U[u].notas || 0, clase: 'nc', tip: `${u} · notas crédito: ${M(U[u].notas || 0)}` }], texto: `${M(U[u].neto)} neto · ${P(U[u].descuentos / U[u].bruto)} de descuento${U[u].notas ? ` · ${M(U[u].notas)} notas crédito` : ''}` })), { alto: 44 })}
     <div class="leyenda"><span><b class="neto"></b>Ingreso neto</span><span><b class="desc"></b>Descuentos</span><span><b class="nc"></b>Notas crédito (la barra completa es el ingreso bruto)</span></div>
-    <p class="nota">Solo matrículas de núcleo de pregrado: no incluye derechos pecuniarios ni otros ingresos. Los estudiantes ESIC cuentan en los grupos pero no generan ingreso${T.esic >= 0.5 ? ` (${n0(T.esic)} matrículas)` : ''}.${r.ingreso.conTablaPrograma ? ' Valor y descuento por programa y jornada según la facturación del año base sin ESIC.' : ''} La virtual de un estudiante de Barranquilla va a Barranquilla.${Object.entries(r.ingreso.calibracion || {}).filter(([, f]) => Math.abs(f - 1) > 1e-9).map(([u, f]) => ` Valor de ${u} calibrado con la facturación (${f > 1 ? '+' : ''}${nf1.format((f - 1) * 100)}% sobre el historial).`).join('')}</p></div>
+    <p class="nota">Solo matrículas de núcleo de pregrado: no incluye derechos pecuniarios ni otros ingresos. Los estudiantes ESIC quedan por fuera de la planeación: no abren grupos, no generan cátedra ni ingreso.${r.ingreso.conTablaPrograma ? ' Valor y descuento por programa y jornada según la facturación del año base sin ESIC.' : ''} La virtual de un estudiante de Barranquilla va a Barranquilla.${Object.entries(r.ingreso.calibracion || {}).filter(([, f]) => Math.abs(f - 1) > 1e-9).map(([u, f]) => ` Valor de ${u} calibrado con la facturación (${f > 1 ? '+' : ''}${nf1.format((f - 1) * 100)}% sobre el historial).`).join('')}</p></div>
 
     <div class="tarjeta"><h2>Ingreso neto por periodo</h2>
     <p class="nota">Los cinco periodos de 8 semanas de ${A}. Millones de pesos; encima de cada columna, el total del periodo.</p>
@@ -207,8 +207,8 @@ function vIngreso(c, r) {
         + tablaAgrupada(G, TT); })()}
     <p class="nota">Pregrado: ${r.ingreso.conTablaPrograma ? `valor por matrícula = bruto facturado del año base por programa y jornada, sin ESIC (si hay menos de 30 matrículas, el del programa y, si no está, el de la unidad) × (1 + ${P(r.price)}); el descuento es el de esa misma fila` : `valor por matrícula = promedio del último año por unidad y jornada (si hay menos de 30 matrículas, el de la unidad) × (1 + ${P(r.price)}); el descuento es el de ese mismo promedio`}; luego se restan las notas crédito (${UNIDADES.map(u => `${u} ${P(r.ingreso.notasCredito?.[u] || 0)}`).join(', ')}). Los ESIC no generan ingreso. Posgrado: bloques liquidados en el año × valor del bloque; lo liquidado en diciembre es ingreso del año siguiente. El paso a paso está en «Cómo se calcula».</p>
     <details><summary>Detalle por periodo, unidad y jornada</summary>
-    ${tabla(['Periodo · unidad · jornada', 'Matrículas', 'ESIC (sin ingreso)', 'Valor', 'Descuento', 'Notas crédito', 'Fuente del valor', 'Ingreso neto'], F.filter(f => f.matriculados >= 0.5 || f.esic >= 0.5).map(f => fila([`${f.periodo} · ${f.unidad} · ${f.jornada}`, n0(f.matriculados), n0(f.esic || 0), pesos(f.valor), P(f.descuento), M(f.notas || 0), f.fuente, M(f.neto)])))}</details>
-    ${r.ingreso.porPrograma?.length ? `<details><summary>Detalle por programa</summary>${tabla(['Unidad · programa', 'Matrículas', 'ESIC (sin ingreso)', 'Bruto', 'Descuento', 'Notas crédito', 'Ingreso neto'], r.ingreso.porPrograma.filter(x => x.matriculados >= 0.5 || x.esic >= 0.5).map(x => fila([`${x.unidad} · ${esc(x.programa)}`, n0(x.matriculados), n0(x.esic), M(x.bruto), x.bruto ? P(x.descuentos / x.bruto) : '—', M(x.notas), M(x.neto)])))}</details>` : ''}</div>`;
+    ${tabla(['Periodo · unidad · jornada', 'Matrículas', 'Valor', 'Descuento', 'Notas crédito', 'Fuente del valor', 'Ingreso neto'], F.filter(f => f.matriculados >= 0.5).map(f => fila([`${f.periodo} · ${f.unidad} · ${f.jornada}`, n0(f.matriculados), pesos(f.valor), P(f.descuento), M(f.notas || 0), f.fuente, M(f.neto)])))}</details>
+    ${r.ingreso.porPrograma?.length ? `<details><summary>Detalle por programa</summary>${tabla(['Unidad · programa', 'Matrículas', 'Bruto', 'Descuento', 'Notas crédito', 'Ingreso neto'], r.ingreso.porPrograma.filter(x => x.matriculados >= 0.5).map(x => fila([`${x.unidad} · ${esc(x.programa)}`, n0(x.matriculados), M(x.bruto), x.bruto ? P(x.descuentos / x.bruto) : '—', M(x.notas), M(x.neto)])))}</details>` : ''}</div>`;
   c.insertAdjacentHTML('beforeend', tarjetaIntakes(r) + tarjetaPosgrado(r));
   activarTips(c);
 }
@@ -433,7 +433,7 @@ function vSupuestos(c, d, mod, solo, recargar = pantallaAcademica) {
       <p class="nota">Si se escribe el bruto facturado por matrícula (estudiante-periodo) del año base, todos los valores de esa unidad se ajustan en esa proporción; el % de descuento no cambia. Vacío: se usa el historial. Si hay facturación por programa (abajo), esta se usa en su lugar.</p>
     </div>
     <div class="tarjeta"><h2>Facturación del año base por programa (sin ESIC)</h2>
-      <p class="nota">Valor bruto y % de descuento por unidad, programa y jornada, medidos en la facturación del año base sin los estudiantes ESIC. Cada programa se cobra con su valor y su descuento; si la jornada tiene menos de 30 matrículas se usa la fila del programa (TODAS) y, si el programa no está, la de la unidad (TOTAL UNIDAD). Los estudiantes ESIC cuentan en los grupos pero no generan ingreso.</p>
+      <p class="nota">Valor bruto y % de descuento por unidad, programa y jornada, medidos en la facturación del año base sin los estudiantes ESIC. Cada programa se cobra con su valor y su descuento; si la jornada tiene menos de 30 matrículas se usa la fila del programa (TODAS) y, si el programa no está, la de la unidad (TOTAL UNIDAD). Los estudiantes ESIC quedan por fuera: no abren grupos, no generan cátedra ni ingreso.</p>
       ${(() => { const T = S.preciosPrograma; if (!T) return '<p class="nota"><b>Sin tabla cargada:</b> el valor y el descuento salen del historial académico por unidad y jornada.</p>';
         const L = Object.entries(T).flatMap(([u, o]) => Object.entries(o).map(([k, v]) => { const [prog, jor] = k.split('|'); return { u, prog, jor, ...v }; }));
         return `<p class="nota">${L.length} filas cargadas.</p><details><summary>Ver la tabla</summary>${tabla(['Unidad', 'Programa', 'Jornada', 'Matrículas', 'Bruto por matrícula', 'Descuento'], L.map(x => fila([x.u, esc(x.prog), x.jor, n0(x.matriculas), pesos(x.bruto), P(x.descuento)])))}</details>`; })()}
