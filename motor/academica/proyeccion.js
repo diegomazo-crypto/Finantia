@@ -25,6 +25,8 @@ export const SUPUESTOS_ACADEMICOS = {
   recuperacion: 0.60,          /* ESTIMADO (no medido): de quienes entran en reserva, los que vuelven el periodo siguiente (una sola oportunidad) */
   regresoPorTiempo: null,      /* {'1','2','3','4-5','6-10','11+'} → regreso por periodo según periodos por fuera; si se da, reemplaza la recuperación de una sola vez */
   valorFacturado: { Sabaneta: null, Barranquilla: null }, /* bruto facturado por matrícula del año base; si se da, calibra el valor del historial */
+  preciosPrograma: null,   /* facturación del año base sin ESIC por unidad, programa y jornada: {unidad: {'PROGRAMA|JORNADA': {matriculas, bruto, descuento}}} */
+  notasCredito: { Sabaneta: 0.0342, Barranquilla: 0.0579 },  /* notas crédito 2026 de pregrado ÷ neto facturado sin ESIC (auditoría 2026-12-02) */
   metas: { Sabaneta: [685, 202, 248, 300, 169], Barranquilla: [140, 34, 42, 51, 29] },  /* totales por intake del formato anterior (sin tabla por programa) */
   crecimiento: 0,              /* crecimiento anual de las metas después del año objetivo */
   tope: { PD: 40, PN: 40, HN: 40, HV: 40, V: 60, BD: 40, BN: 40 },  /* Barranquilla 40: Diego verificó los salones (2026-12-01) */
@@ -198,6 +200,7 @@ export function proyectar(base, sup = {}) {
   const mezE = base.estudiantes.map(e => mezcla(e.mix && Object.keys(e.mix).length ? e.mix : { 'VIRTUAL SABANETA|V': 1 }));
 
   const estados = {};      /* periodo|unidad|jornada → {matriculados, reserva, graduados, desertores} (suma de réplicas) */
+  const porProg = {};      /* periodo|unidad|jornada|programa → matrículas que pagan (sin ESIC) y nuevos por intake, del año objetivo */
   const reps = [];
   const sumar = (o, k, v = 1) => { o[k] = (o[k] || 0) + v; };
   for (let rep = 0; rep < S.replicas; rep++) {
@@ -206,7 +209,7 @@ export function proyectar(base, sup = {}) {
     const E = base.estudiantes.map((e, i) => {
       const m = mezE[i], [sede, seg] = m.claves[elegir(rnd, m.pesos, m.total)].split('|');
       const activo = e.estado === 'MATRICULADO';
-      return { pend: e.pend.slice(), seg: segDe(unidad(sede), seg), bq: bnPropia(unidad(sede), seg), u: unidad(sede), st: activo ? 'A' : 'R', k: activo ? 0 : (e.fuera || 1), forz: activo && !e.enCurso, skip: activo ? e.enCurso : true, cur: -1 };
+      return { pend: e.pend.slice(), seg: segDe(unidad(sede), seg), bq: bnPropia(unidad(sede), seg), u: unidad(sede), p: e.prog, esic: !!e.esic, st: activo ? 'A' : 'R', k: activo ? 0 : (e.fuera || 1), forz: activo && !e.enCurso, skip: activo ? e.enCurso : true, cur: -1 };
     });
     PER.forEach((t, ti) => {
       const [ty, tp] = t.split('-').map(Number);
@@ -218,7 +221,7 @@ export function proyectar(base, sup = {}) {
           for (let q = 0; q < n; q++) {
             const [pr, seg] = z.claves[elegir(rnd, z.pesos, z.total)].split('|');
             const plan = base.planes[`${pr}|${ultimoPlan[pr]}`]; if (!plan) continue;
-            E.push({ pend: plan.slice(), seg: segDe(u, seg), bq: bnPropia(u, seg), u, st: 'A', forz: true, skip: false, cur: -1, ik: ty === anioObjetivo ? tp : 0 });
+            E.push({ pend: plan.slice(), seg: segDe(u, seg), bq: bnPropia(u, seg), u, p: Number(pr), st: 'A', forz: true, skip: false, cur: -1, ik: ty === anioObjetivo ? tp : 0 });
           }
         }
       }
@@ -264,6 +267,10 @@ export function proyectar(base, sup = {}) {
         if (s.cur !== -1) {
           o.matriculados++;
           if (s.ik && t.startsWith(`${anioObjetivo}-`)) o['n' + s.ik]++;   /* nuevos del año objetivo por intake de ingreso */
+          if (t.startsWith(`${anioObjetivo}-`)) {
+            const q = (porProg[`${key}|${s.p ?? ''}`] ||= { matriculados: 0, esic: 0, n1: 0, n2: 0, n3: 0, n4: 0, n5: 0 });
+            if (s.esic) q.esic++; else { q.matriculados++; if (s.ik) q['n' + s.ik]++; }
+          }
           const ap = s.cur.filter(() => rnd() >= S.perdida[s.seg]).sort((a, b) => b - a);
           for (const i of ap) s.pend.splice(i, 1);
           s.cur = -1;
@@ -290,6 +297,7 @@ export function proyectar(base, sup = {}) {
     periodos: PER, anioObjetivo, supuestos: S, replicaMediana: med,
     estados: Object.entries(estados).map(([k, o]) => { const [periodo, unidad_, jornada] = k.split('|'); return { periodo, unidad: unidad_, jornada, ...Object.fromEntries(Object.entries(o).map(([c, v]) => [c, v / S.replicas])) }; })
       .sort((a, b) => ordenPer[a.periodo] - ordenPer[b.periodo] || a.unidad.localeCompare(b.unidad) || JORNADAS.indexOf(a.jornada) - JORNADAS.indexOf(b.jornada)),
+    porPrograma: Object.entries(porProg).map(([k, o]) => { const [periodo, unidad_, jornada, prog] = k.split('|'); return { periodo, unidad: unidad_, jornada, prog: prog === '' ? null : Number(prog), ...Object.fromEntries(Object.entries(o).map(([c, v]) => [c, v / S.replicas])) }; }),
     programacion,
     alternas: Object.entries(R.alt).map(([k, n]) => { const [periodo, de, a] = k.split('|'); return { periodo, de, a, estudiantes: n }; }),
     rango: { min: reps[orden[0]].totObj, mediana: R.totObj, max: reps[orden[orden.length - 1]].totObj }

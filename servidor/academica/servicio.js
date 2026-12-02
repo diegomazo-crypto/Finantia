@@ -281,6 +281,19 @@ function validarSupuestos(s) {
       if (x != null && !(typeof x === 'number' && x >= 100000 && x <= 100000000)) falla(DATOS_INVALIDOS, `Valor facturado inválido para ${u}`);
     }
   }
+  if (s.preciosPrograma != null) {
+    const T = s.preciosPrograma;
+    if (typeof T !== 'object' || Array.isArray(T)) falla(DATOS_INVALIDOS, 'Precios por programa inválidos');
+    for (const [u, M] of Object.entries(T)) {
+      if (!['Sabaneta', 'Barranquilla'].includes(u) || typeof M !== 'object' || Array.isArray(M) || Object.keys(M).length > 400) falla(DATOS_INVALIDOS, `Precios por programa inválidos para ${u}`);
+      for (const [k, x] of Object.entries(M)) if (!(/^[^|]{1,120}\|(PD|PN|HN|HV|V|BD|BN|TODAS)$/.test(k) && x && Number.isFinite(x.matriculas) && x.matriculas >= 0 && Number.isFinite(x.bruto) && x.bruto >= 0 && x.bruto <= 100000000 && Number.isFinite(x.descuento) && x.descuento >= 0 && x.descuento < 1))
+        falla(DATOS_INVALIDOS, `Precio por programa inválido: ${String(k).slice(0, 60)}`);
+    }
+  }
+  if (s.notasCredito != null) {
+    if (typeof s.notasCredito !== 'object' || Array.isArray(s.notasCredito)) falla(DATOS_INVALIDOS, 'Notas crédito inválidas');
+    for (const [u, x] of Object.entries(s.notasCredito)) if (!['Sabaneta', 'Barranquilla'].includes(u) || !(typeof x === 'number' && x >= 0 && x < 0.5)) falla(DATOS_INVALIDOS, `Notas crédito inválidas para ${u}`);
+  }
   if (s.replicas != null && !(Number.isInteger(s.replicas) && s.replicas >= 1 && s.replicas <= 60)) falla(DATOS_INVALIDOS, 'Las réplicas van de 1 a 60');
   if (s.ventana != null && !(Number.isInteger(s.ventana) && s.ventana >= 1 && s.ventana <= 6)) falla(DATOS_INVALIDOS, 'La ventana va de 1 a 6 núcleos');
   if (s.metas != null) for (const u of Object.keys(s.metas)) {

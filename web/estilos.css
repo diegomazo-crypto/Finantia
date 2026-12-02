@@ -182,11 +182,11 @@ svg.grafico .linea { fill: none; stroke: var(--accent); stroke-width: 2.5 } svg.
 svg.grafico .ref { stroke: var(--mark); stroke-width: 1.5; stroke-dasharray: 5 4 }
 .leyenda { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 12px; color: var(--muted); margin-top: 8px }
 .leyenda b { display: inline-block; width: 12px; height: 12px; border-radius: 3px; margin-right: 6px; vertical-align: -2px }
-svg.grafico rect.s1, svg.grafico rect.neto { fill: var(--accent) } svg.grafico rect.s2 { fill: var(--mark) } svg.grafico rect.desc { fill: var(--neg-soft); stroke: var(--neg); stroke-width: 1 }
+svg.grafico rect.s1, svg.grafico rect.neto { fill: var(--accent) } svg.grafico rect.s2 { fill: var(--mark) } svg.grafico rect.desc { fill: var(--neg-soft); stroke: var(--neg); stroke-width: 1 } svg.grafico rect.nc { fill: var(--neg) }
 svg.barrash { min-width: 620px }
 svg.grafico [data-tip] { cursor: pointer } svg.grafico rect[data-tip]:hover { opacity: .8 } svg.grafico text { pointer-events: none } svg.grafico rect.zona { fill: transparent } svg.grafico rect.zona:hover { fill: var(--sunk); opacity: .5 }
 .tip-grafico { position: fixed; z-index: 50; max-width: 360px; pointer-events: none; background: var(--ink); color: var(--surface); font-size: 12px; line-height: 1.35; padding: 6px 9px; border-radius: 6px; box-shadow: 0 4px 14px rgba(0, 0, 0, .25) }
-.leyenda b.s1, .leyenda b.neto { background: var(--accent) } .leyenda b.s2 { background: var(--mark) } .leyenda b.desc { background: var(--neg-soft); border: 1px solid var(--neg) }
+.leyenda b.s1, .leyenda b.neto { background: var(--accent) } .leyenda b.s2 { background: var(--mark) } .leyenda b.desc { background: var(--neg-soft); border: 1px solid var(--neg) } .leyenda b.nc { background: var(--neg) }
 .leyenda b.pos { background: var(--pos) } .leyenda b.neg { background: var(--neg) } .leyenda b.linea { background: var(--accent) } .leyenda b.ref { background: var(--mark) }
 tr.memo td { color: var(--muted); font-style: italic }
 td.chg{font-weight:600}

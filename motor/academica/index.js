@@ -13,6 +13,6 @@ export * from './posgrado.js';
 export function planeacionAcademica(base, { supuestos = {}, asignacion = {}, planta = [], price, ipc }) {
   const proy = proyectar(base, supuestos);
   const obj = proy.programacion.filter(g => g.periodo.startsWith(`${proy.anioObjetivo}-`));
-  return { proyeccion: proy, asignacion: asignar(obj, planta, asignacion, { ipc }), ingreso: ingresoPregrado(proy, base.precios, { price }),
+  return { proyeccion: proy, asignacion: asignar(obj, planta, asignacion, { ipc }), ingreso: ingresoPregrado(proy, base.precios, { price, nombresProg: base.nombresProg }),
     posgrado: proyectarPosgrado(base.posgrado, supuestos.posgrado, { price, nombresProg: base.nombresProg }), price, ipc };
 }

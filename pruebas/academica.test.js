@@ -195,7 +195,7 @@ describe('Proyección, asignación e ingreso', () => {
     const ing = ingresoPregrado(P, B.precios, { price: 0.1 });
     const f = ing.filas.find(x => x.unidad === 'Barranquilla' && x.jornada === 'BN');
     assert.ok(Math.abs(f.valor - 2200000) < 1e-6); assert.ok(Math.abs(f.descuento - 0.3) < 1e-9);
-    assert.ok(Math.abs(f.neto - f.matriculados * 2200000 * 0.7) < 1e-3);
+    assert.ok(Math.abs(f.neto - f.matriculados * 2200000 * 0.7 * (1 - f.nc)) < 1e-3);
     const tot = planeacionAcademica(B, { supuestos: SUP, planta: PLANTA, price: 0.1, ipc: 0.05 });
     assert.ok(tot.ingreso.porUnidad.Sabaneta.neto > 0);
   });
@@ -212,6 +212,33 @@ describe('Proyección, asignación e ingreso', () => {
     assert.ok(Math.abs(ing.calibracion.Barranquilla - 0.8) < 1e-12); assert.equal(ing.calibracion.Sabaneta, 1);
     const sinAjuste = ingresoPregrado(P, B.precios, { price: 0.1 });
     assert.ok(Math.abs(ing.porUnidad.Sabaneta.neto - sinAjuste.porUnidad.Sabaneta.neto) < 1e-6);
+  });
+  test('ESIC: cuenta en grupos pero no genera ingreso ni mueve el precio medido', () => {
+    const esicDocs = new Set(['900001000', '900001004', '900001008', '900001012']);
+    const HE = HIST.map(h => esicDocs.has(h.DOCUMENTO) ? { ...h, VALOR_NETO: 0 } : h);
+    const BE = construirBase({ historial: HE, planes: PLANES, listado: LIS });
+    assert.equal(BE.estudiantes.filter(e => e.esic).length, 4);
+    
+    const PE = proyectar(BE, SUP), P0 = proyectar(B, SUP);
+    const esicMat = PE.porPrograma.reduce((s, x) => s + x.esic, 0);
+    assert.ok(esicMat > 0);
+    const totMat = Q => Q.estados.filter(e => e.periodo.startsWith(String(Q.anioObjetivo))).reduce((s, e) => s + e.matriculados, 0);
+    assert.ok(Math.abs(totMat(PE) - totMat(P0)) < 1e-9, 'siguen en los grupos');
+    const ie = ingresoPregrado(PE, BE.precios, { price: 0, notasCredito: {} }), i0 = ingresoPregrado(P0, B.precios, { price: 0, notasCredito: {} });
+    assert.ok(ie.porUnidad.Sabaneta.neto < i0.porUnidad.Sabaneta.neto);
+    assert.ok(Math.abs(ie.porUnidad.Sabaneta.esic - esicMat) < 1e-9);
+  });
+  test('descuento por programa y notas crédito', () => {
+    const tabla = { Sabaneta: { 'ADMINISTRACION|TODAS': { matriculas: 100, bruto: 3000000, descuento: 0.1 }, 'TOTAL UNIDAD|TODAS': { matriculas: 500, bruto: 2500000, descuento: 0.2 } } };
+    const ing = ingresoPregrado(P, B.precios, { price: 0.1, preciosPrograma: tabla, notasCredito: { Sabaneta: 0.05 }, nombresProg: { 11: 'Administración', 22: 'CONTADURIA' } });
+    const adm = ing.porPrograma.find(x => x.unidad === 'Sabaneta' && x.programa === 'Administración');
+    const con = ing.porPrograma.find(x => x.unidad === 'Sabaneta' && x.programa === 'CONTADURIA');
+    assert.ok(Math.abs(adm.bruto - adm.matriculados * 3300000) < 1e-3);
+    assert.ok(Math.abs(adm.descuentos - adm.bruto * 0.1) < 1e-3);
+    assert.ok(Math.abs(adm.notas - (adm.bruto - adm.descuentos) * 0.05) < 1e-3);
+    assert.ok(Math.abs(con.bruto - con.matriculados * 2750000) < 1e-3, 'sin fila del programa usa la de la unidad');
+    assert.ok(Math.abs(con.neto - con.bruto * 0.8 * 0.95) < 1e-3);
+    assert.ok(ing.conTablaPrograma);
   });
   test('reserva: una sola oportunidad de volver; quien no vuelve sale como desertor', () => {
     const soloReserva = { ...B, estudiantes: B.estudiantes.map(e => ({ ...e, estado: 'RESERVA', enCurso: false })) };

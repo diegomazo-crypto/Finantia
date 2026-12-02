@@ -168,7 +168,7 @@ function columnasPeriodo(per) {
 
 function vIngreso(c, r) {
   const U = r.ingreso.porUnidad, A = r.anioObjetivo, F = r.ingreso.filas;
-  const T = UNIDADES.reduce((o, u) => { const x = U[u] || {}; for (const k of ['matriculados', 'bruto', 'descuentos', 'neto']) o[k] += x[k] || 0; return o; }, { matriculados: 0, bruto: 0, descuentos: 0, neto: 0 });
+  const T = UNIDADES.reduce((o, u) => { const x = U[u] || {}; for (const k of ['matriculados', 'esic', 'bruto', 'descuentos', 'notas', 'neto']) o[k] += x[k] || 0; return o; }, { matriculados: 0, esic: 0, bruto: 0, descuentos: 0, notas: 0, neto: 0 });
   /* por periodo y por unidad · jornada (sumando los periodos) */
   const per = {}, uj = {};
   for (const f of F) {
@@ -181,16 +181,16 @@ function vIngreso(c, r) {
   const kpi = (t, v, sub = '') => `<div class="kpi"><small>${t}</small><b>${v}</b>${sub ? `<small>${sub}</small>` : ''}</div>`;
   c.innerHTML = `<div class="tarjeta"><h2>Ingreso de matrículas de pregrado ${A}</h2>
     <div class="kpis">
-      ${kpi('Ingreso neto', M(T.neto), `bruto ${M(T.bruto)} menos descuentos ${M(T.descuentos)}`)}
+      ${kpi('Ingreso neto', M(T.neto), `bruto ${M(T.bruto)} menos descuentos ${M(T.descuentos)}${T.notas ? ` y notas crédito ${M(T.notas)}` : ''}`)}
       ${UNIDADES.filter(u => U[u]).map(u => kpi(`Ingreso neto ${u}`, M(U[u].neto), `${P(U[u].neto / T.neto)} del total`)).join('')}
-      ${kpi('Matrículas de núcleo', n0(T.matriculados), 'un estudiante en un núcleo, en un periodo')}
+      ${kpi('Matrículas de núcleo', n0(T.matriculados), T.esic >= 0.5 ? `con ingreso; más ${n0(T.esic)} de ESIC sin ingreso` : 'un estudiante en un núcleo, en un periodo')}
       ${kpi('Valor neto por matrícula', pesos(T.neto / T.matriculados), `bruto ${pesos(T.bruto / T.matriculados)}`)}
       ${kpi('Descuento promedio', P(T.descuentos / T.bruto))}
     </div>
     <h3>De bruto a neto por unidad</h3>
-    ${barrasH(UNIDADES.filter(u => U[u]).map(u => ({ etiqueta: u, partes: [{ v: U[u].neto, clase: 'neto', tip: `${u} · ingreso neto: ${M(U[u].neto)} (bruto ${M(U[u].bruto)})` }, { v: U[u].descuentos, clase: 'desc', tip: `${u} · descuentos: ${M(U[u].descuentos)} (${P(U[u].descuentos / U[u].bruto)} del bruto)` }], texto: `${M(U[u].neto)} neto · ${P(U[u].descuentos / U[u].bruto)} de descuento` })), { alto: 44 })}
-    <div class="leyenda"><span><b class="neto"></b>Ingreso neto</span><span><b class="desc"></b>Descuentos (la barra completa es el ingreso bruto)</span></div>
-    <p class="nota">Solo matrículas de núcleo de pregrado: no incluye derechos pecuniarios, ESIC ni otros ingresos. La virtual de un estudiante de Barranquilla va a Barranquilla.${Object.entries(r.ingreso.calibracion || {}).filter(([, f]) => Math.abs(f - 1) > 1e-9).map(([u, f]) => ` Valor de ${u} calibrado con la facturación (${f > 1 ? '+' : ''}${nf1.format((f - 1) * 100)}% sobre el historial).`).join('')}</p></div>
+    ${barrasH(UNIDADES.filter(u => U[u]).map(u => ({ etiqueta: u, partes: [{ v: U[u].neto, clase: 'neto', tip: `${u} · ingreso neto: ${M(U[u].neto)} (bruto ${M(U[u].bruto)})` }, { v: U[u].descuentos, clase: 'desc', tip: `${u} · descuentos: ${M(U[u].descuentos)} (${P(U[u].descuentos / U[u].bruto)} del bruto)` }, { v: U[u].notas || 0, clase: 'nc', tip: `${u} · notas crédito: ${M(U[u].notas || 0)}` }], texto: `${M(U[u].neto)} neto · ${P(U[u].descuentos / U[u].bruto)} de descuento${U[u].notas ? ` · ${M(U[u].notas)} notas crédito` : ''}` })), { alto: 44 })}
+    <div class="leyenda"><span><b class="neto"></b>Ingreso neto</span><span><b class="desc"></b>Descuentos</span><span><b class="nc"></b>Notas crédito (la barra completa es el ingreso bruto)</span></div>
+    <p class="nota">Solo matrículas de núcleo de pregrado: no incluye derechos pecuniarios ni otros ingresos. Los estudiantes ESIC cuentan en los grupos pero no generan ingreso${T.esic >= 0.5 ? ` (${n0(T.esic)} matrículas)` : ''}.${r.ingreso.conTablaPrograma ? ' Valor y descuento por programa y jornada según la facturación del año base sin ESIC.' : ''} La virtual de un estudiante de Barranquilla va a Barranquilla.${Object.entries(r.ingreso.calibracion || {}).filter(([, f]) => Math.abs(f - 1) > 1e-9).map(([u, f]) => ` Valor de ${u} calibrado con la facturación (${f > 1 ? '+' : ''}${nf1.format((f - 1) * 100)}% sobre el historial).`).join('')}</p></div>
 
     <div class="tarjeta"><h2>Ingreso neto por periodo</h2>
     <p class="nota">Los cinco periodos de 8 semanas de ${A}. Millones de pesos; encima de cada columna, el total del periodo.</p>
@@ -205,9 +205,10 @@ function vIngreso(c, r) {
         const L = Object.values(byK).filter(x => x.neto > 0), ts = L.reduce((a, x) => a + x.neto, 0);
         return `<h3>${esc(sede)} · ${M(ts)} (${P(ts / TT)} del total)</h3>` + barrasH(L.map(x => ({ etiqueta: x.k, partes: [{ v: x.neto, clase: sede === 'Sabaneta' ? 's1' : 's2', tip: `${sede} · ${x.k}: ingreso neto ${M(x.neto)} (${P(x.neto / ts)} de la sede)` }], texto: `${M(x.neto)} · ${P(x.neto / ts)} de la sede` })), { izq: 260, der: 200 }); }).join('')
         + tablaAgrupada(G, TT); })()}
-    <p class="nota">Pregrado: valor por matrícula = promedio del último año por unidad y jornada (si hay menos de 30 matrículas, el de la unidad) × (1 + ${P(r.price)}); el descuento es el de ese mismo promedio. Posgrado: bloques liquidados en el año × valor del bloque; lo liquidado en diciembre es ingreso del año siguiente. El paso a paso está en «Cómo se calcula».</p>
+    <p class="nota">Pregrado: ${r.ingreso.conTablaPrograma ? `valor por matrícula = bruto facturado del año base por programa y jornada, sin ESIC (si hay menos de 30 matrículas, el del programa y, si no está, el de la unidad) × (1 + ${P(r.price)}); el descuento es el de esa misma fila` : `valor por matrícula = promedio del último año por unidad y jornada (si hay menos de 30 matrículas, el de la unidad) × (1 + ${P(r.price)}); el descuento es el de ese mismo promedio`}; luego se restan las notas crédito (${UNIDADES.map(u => `${u} ${P(r.ingreso.notasCredito?.[u] || 0)}`).join(', ')}). Los ESIC no generan ingreso. Posgrado: bloques liquidados en el año × valor del bloque; lo liquidado en diciembre es ingreso del año siguiente. El paso a paso está en «Cómo se calcula».</p>
     <details><summary>Detalle por periodo, unidad y jornada</summary>
-    ${tabla(['Periodo · unidad · jornada', 'Matrículas', 'Valor', 'Descuento', 'Fuente del valor', 'Ingreso neto'], F.filter(f => f.matriculados >= 0.5).map(f => fila([`${f.periodo} · ${f.unidad} · ${f.jornada}`, n0(f.matriculados), pesos(f.valor), P(f.descuento), f.fuente, M(f.neto)])))}</details></div>`;
+    ${tabla(['Periodo · unidad · jornada', 'Matrículas', 'ESIC (sin ingreso)', 'Valor', 'Descuento', 'Notas crédito', 'Fuente del valor', 'Ingreso neto'], F.filter(f => f.matriculados >= 0.5 || f.esic >= 0.5).map(f => fila([`${f.periodo} · ${f.unidad} · ${f.jornada}`, n0(f.matriculados), n0(f.esic || 0), pesos(f.valor), P(f.descuento), M(f.notas || 0), f.fuente, M(f.neto)])))}</details>
+    ${r.ingreso.porPrograma?.length ? `<details><summary>Detalle por programa</summary>${tabla(['Unidad · programa', 'Matrículas', 'ESIC (sin ingreso)', 'Bruto', 'Descuento', 'Notas crédito', 'Ingreso neto'], r.ingreso.porPrograma.filter(x => x.matriculados >= 0.5 || x.esic >= 0.5).map(x => fila([`${x.unidad} · ${esc(x.programa)}`, n0(x.matriculados), n0(x.esic), M(x.bruto), x.bruto ? P(x.descuentos / x.bruto) : '—', M(x.notas), M(x.neto)])))}</details>` : ''}</div>`;
   c.insertAdjacentHTML('beforeend', tarjetaIntakes(r) + tarjetaPosgrado(r));
   activarTips(c);
 }
@@ -311,6 +312,28 @@ export async function supuestosAcademicos(c, solo, recargar) {
   const d = await api('GET', '/api/academica');
   return vSupuestos(c, d, modulo('ACADEMICA'), solo, recargar);
 }
+/* CSV de facturación por programa → {unidad: {'PROGRAMA|JORNADA': {matriculas, bruto, descuento}}} */
+export function tablaPreciosPrograma(txt) {
+  const lineas = txt.replace(/^\uFEFF/, '').split(/\r?\n/).filter(l => l.trim());
+  const sep = (lineas[0].match(/;/g) || []).length > (lineas[0].match(/,/g) || []).length ? ';' : ',';
+  const partir = l => { const out = []; let cur = '', q = false; for (const ch of l) { if (ch === '"') q = !q; else if (ch === sep && !q) { out.push(cur); cur = ''; } else cur += ch; } out.push(cur); return out.map(x => x.trim()); };
+  const cab = partir(lineas[0]).map(x => x.toLowerCase()), col = n => cab.indexOf(n);
+  const req = ['unidad', 'programa', 'jornada', 'matriculas', 'bruto_por_matricula', 'pct_descuento'];
+  const falta = req.filter(n => col(n) < 0); if (falta.length) throw new Error('Faltan columnas: ' + falta.join(', '));
+  const numero = x => Number(String(x).replace(/\s/g, '').replace(/%$/, ''));
+  const T = {};
+  for (const l of lineas.slice(1)) {
+    const v = partir(l), u = v[col('unidad')], prog = v[col('programa')].replace(/\|/g, '/').slice(0, 120), jor = v[col('jornada')].toUpperCase();
+    if (!['Sabaneta', 'Barranquilla'].includes(u) || !prog || !/^(PD|PN|HN|HV|V|BD|BN|TODAS)$/.test(jor)) continue;
+    let desc = numero(v[col('pct_descuento')]); if (desc > 1) desc /= 100;
+    const o = { matriculas: numero(v[col('matriculas')]), bruto: numero(v[col('bruto_por_matricula')]), descuento: desc };
+    if (!(o.bruto > 0) || !(o.descuento >= 0 && o.descuento < 1)) continue;
+    (T[u] ||= {})[`${prog}|${jor}`] = o;
+  }
+  if (!Object.keys(T).length) throw new Error('El archivo no trae filas válidas');
+  return T;
+}
+
 function vSupuestos(c, d, mod, solo, recargar = pantallaAcademica) {
   if (solo) spAcVal = solo;
   const edita = mod?.editar, S = { ...d.porDefecto.supuestos, ...d.entradas.supuestos }, A0 = d.porDefecto.asignacion, Ae = d.entradas.asignacion;
@@ -407,7 +430,17 @@ function vSupuestos(c, d, mod, solo, recargar = pantallaAcademica) {
     <div class="tarjeta"><h2>Valor de matrícula</h2>
       <p class="nota">Incremento de matrícula: <b>${P(d.delPresupuesto?.price ?? S.price)}</b>. ${origenPres(d)}</p>
       ${tabla(['Unidad', 'Bruto por matrícula en el historial', 'Bruto facturado por matrícula (opcional)', 'Ajuste'], ['Sabaneta', 'Barranquilla'].map(u => { const h = d.base?.precios?.valores?.[u]?.bruto, f = S.valorFacturado?.[u]; return fila([u, h ? pesos(h) : '—', inp(`vf-${u}`, f ?? '', '1000'), h && f ? P(f / h - 1) : 'sin ajuste']); }))}
-      <p class="nota">Si se escribe el bruto facturado por matrícula (estudiante-periodo) del año base, todos los valores de esa unidad se ajustan en esa proporción; el % de descuento no cambia. Vacío: se usa el historial.</p>
+      <p class="nota">Si se escribe el bruto facturado por matrícula (estudiante-periodo) del año base, todos los valores de esa unidad se ajustan en esa proporción; el % de descuento no cambia. Vacío: se usa el historial. Si hay facturación por programa (abajo), esta se usa en su lugar.</p>
+    </div>
+    <div class="tarjeta"><h2>Facturación del año base por programa (sin ESIC)</h2>
+      <p class="nota">Valor bruto y % de descuento por unidad, programa y jornada, medidos en la facturación del año base sin los estudiantes ESIC. Cada programa se cobra con su valor y su descuento; si la jornada tiene menos de 30 matrículas se usa la fila del programa (TODAS) y, si el programa no está, la de la unidad (TOTAL UNIDAD). Los estudiantes ESIC cuentan en los grupos pero no generan ingreso.</p>
+      ${(() => { const T = S.preciosPrograma; if (!T) return '<p class="nota"><b>Sin tabla cargada:</b> el valor y el descuento salen del historial académico por unidad y jornada.</p>';
+        const L = Object.entries(T).flatMap(([u, o]) => Object.entries(o).map(([k, v]) => { const [prog, jor] = k.split('|'); return { u, prog, jor, ...v }; }));
+        return `<p class="nota">${L.length} filas cargadas.</p><details><summary>Ver la tabla</summary>${tabla(['Unidad', 'Programa', 'Jornada', 'Matrículas', 'Bruto por matrícula', 'Descuento'], L.map(x => fila([x.u, esc(x.prog), x.jor, n0(x.matriculas), pesos(x.bruto), P(x.descuento)])))}</details>`; })()}
+      ${edita ? `<div class="formfila"><label class="campo">Cargar la facturación por programa (CSV: unidad, programa, jornada, matriculas, bruto_por_matricula, pct_descuento)<input type="file" id="ac-precprog" accept=".csv,.txt"></label>${S.preciosPrograma ? '<button type="button" class="btn" id="ac-precprog-quitar">Quitar la tabla</button>' : ''}</div>` : ''}
+      <h3>Notas crédito</h3>
+      <div class="formfila">${['Sabaneta', 'Barranquilla'].map(u => `<label class="campo">${u}: % del neto facturado${inp(`nc-${u}`, Math.round(((S.notasCredito || {})[u] ?? 0) * 10000) / 100, '0.01')}</label>`).join('')}</div>
+      <p class="nota">Las notas crédito del año base (anulaciones y devoluciones de matrícula) como % del neto facturado sin ESIC. Se restan del ingreso neto.</p>
     </div>
     </div><div data-panel="planta" ${spAc() === 'planta' ? '' : 'hidden'}>
     <div class="tarjeta"><h2>Planta docente y asignación</h2>
@@ -442,7 +475,8 @@ function vSupuestos(c, d, mod, solo, recargar = pantallaAcademica) {
     try { await accion(() => api('POST', '/api/academica/planta', f, { cab: { 'X-Nombre': encodeURIComponent(f.name) } }), 'Planta cargada'); await recargar(); } catch { e.target.value = ''; }
   };
   const guardar = async (tipo, cont, ok) => { try { await accion(() => api('PUT', `/api/academica/entradas/${tipo}`, cont), ok); await recargar(); } catch { /* aviso ya mostrado */ } };
-  $('#ac-guardar-sup').onclick = () => guardar('supuestos', {
+  let tablaProg = S.preciosPrograma ?? null;
+  const recoger = () => ({
     desercion: Object.fromEntries(JOR.map(j => [j, num(`des-${j}`) / 100])), perdida: Object.fromEntries(JOR.map(j => [j, num(`per-${j}`) / 100])),
     minimo: Object.fromEntries(JOR.map(j => [j, num(`min-${j}`)])),
     pausa: num('ac-pausa') / 100, recuperacion: num('ac-recup') / 100, ventana: num('ac-ventana'), replicas: num('ac-replicas'),
@@ -459,8 +493,17 @@ function vSupuestos(c, d, mod, solo, recargar = pantallaAcademica) {
         nuevas: (G.nuevas || D.nuevas).map((q, i) => ({ ...q, inicio: $(`#pn-${i}-i`).value, nucleos: num(`pn-${i}-n`), bloques: fechas(q, `pn-${i}`) })),
         desercionBloque: Object.fromEntries(TIPOS.map(t => [t, num(`pd-${t}`) / 100])), enCurso: Object.fromEntries(TIPOS.map(t => [t, num(`pe-${t}`)])), maxAnio: Object.fromEntries(TIPOS.map(t => [t, num(`px-${t}`)])) }; })(),
     regresoPorTiempo: TRAMOS.every((t, i) => $(`#rt-${i}`).value.trim()) ? Object.fromEntries(TRAMOS.map((t, i) => [t, num(`rt-${i}`) / 100])) : null,
-    valorFacturado: Object.fromEntries(['Sabaneta', 'Barranquilla'].map(u => [u, $(`#vf-${u}`).value.trim() ? num(`vf-${u}`) : null]))
-  }, 'Supuestos guardados');
+    valorFacturado: Object.fromEntries(['Sabaneta', 'Barranquilla'].map(u => [u, $(`#vf-${u}`).value.trim() ? num(`vf-${u}`) : null])),
+    preciosPrograma: tablaProg,
+    notasCredito: Object.fromEntries(['Sabaneta', 'Barranquilla'].map(u => [u, num(`nc-${u}`) / 100]))
+  });
+  $('#ac-guardar-sup').onclick = () => guardar('supuestos', recoger(), 'Supuestos guardados');
+  if ($('#ac-precprog')) $('#ac-precprog').onchange = async e => {
+    const f = e.target.files[0]; if (!f) return;
+    try { tablaProg = tablaPreciosPrograma(await f.text()); } catch (err) { e.target.value = ''; return accion(async () => { throw err; }).catch(() => {}); }
+    await guardar('supuestos', recoger(), 'Facturación por programa cargada');
+  };
+  if ($('#ac-precprog-quitar')) $('#ac-precprog-quitar').onclick = () => { tablaProg = null; guardar('supuestos', recoger(), 'Tabla quitada'); };
   if ($('#ac-medidos')) $('#ac-medidos').onclick = () => {
     const m = d.medidos;
     for (const j of JOR) { $(`#des-${j}`).value = pct(m.desercion[j]); $(`#per-${j}`).value = pct(m.perdida[j]); }

@@ -162,8 +162,12 @@ export function construirBase({ historial, planes, listado = null, periodoListad
     }
     return best ? P.planes[best].filter(c => !ok(c)) : null;
   };
+  /* ESIC: ninguna columna lo marca. Regla de la auditoría (2026-12-02): estudiante de pregrado cuya última matrícula
+     del año en curso tiene valor neto < 5% del bruto (su ingreso llega por la participación ESIC, no por matrícula).
+     Siguen contando para grupos y docencia, pero no generan ingreso de matrícula. */
+  const esic = esicDelAnio(historial, ultimo.slice(0, 4));
   const estudiantes = [];
-  let retirados = 0, graduados = 0;
+  let retirados = 0, graduados = 0, nEsic = 0;
   for (const [doc, e] of porDoc) {
     if (e.nivel !== 'PREGRADO') continue;
     const pend = faltantes(e);
@@ -179,7 +183,8 @@ export function construirBase({ historial, planes, listado = null, periodoListad
     const mix = seg.has(doc) ? { [seg.get(doc)]: 1 } : pf && Object.values(pf).reduce((x, y) => x + y, 0) >= 20 ? normalizar(pf) : e.seg ? { [e.seg]: 1 } : (mixProg[e.prog] || {});
     const activo = e.estado.startsWith('MATRICULADO');
     const ult = e.normales.filter(esPeriodoPregrado).reduce((a, b) => (a > b ? a : b), '');
-    estudiantes.push({ prog: e.prog, estado: activo ? 'MATRICULADO' : 'RESERVA', pend, first, enCurso: e.normales.includes(ultimo), mix,
+    if (esic.has(doc)) nEsic++;
+    estudiantes.push({ prog: e.prog, estado: activo ? 'MATRICULADO' : 'RESERVA', pend, first, enCurso: e.normales.includes(ultimo), mix, ...(esic.has(doc) ? { esic: true } : {}),
       ...(activo ? {} : { fuera: ult ? Math.max(1, periodosEntre(ult, ultimo)) : null }) });
   }
   /* posgrado: estudiantes vigentes (matriculados y en reserva) con los núcleos que les faltan; año de ingreso = el de su primera nota */
@@ -201,9 +206,9 @@ export function construirBase({ historial, planes, listado = null, periodoListad
   if (th && tl) Object.assign(th, { periodoListado: tl.periodoListado });
   const { porProg, ...planesSinIndice } = P;
   return { estudiantes, ...planesSinIndice, mixProg, tasas,
-    precios: precios(historial, segDe, mixProg, ultimo), periodoActual: ultimo,
+    precios: precios(historial, segDe, mixProg, ultimo, esic), periodoActual: ultimo,
     posgrado: { anio: anioPos, estudiantes: posgrado, precios: preciosPosgrado(historial, anioPos, P.nombresProg) },
-    resumen: { posgrado: posgrado.length, estudiantes: estudiantes.length, historial: porDoc.size, listado: lis.length, retirados, graduados } };
+    resumen: { posgrado: posgrado.length, estudiantes: estudiantes.length, esic: nEsic, historial: porDoc.size, listado: lis.length, retirados, graduados } };
 }
 
 /** Periodos de 8 semanas entre dos periodos 'AAAA-MM' (5 por año). */
@@ -331,7 +336,20 @@ export function supuestosMedidos(tasas, sup) {
 }
 
 /** Valor de matrícula promedio (bruto y neto) por unidad|jornada, de las matrículas del último año del historial. */
-function precios(historial, segDe, mixProg, anio) {
+/** Documentos de pregrado cuya última matrícula del año `y` tiene neto < 5% del bruto (estudiantes de ESIC). */
+export function esicDelAnio(historial, y) {
+  const ult = new Map();
+  for (const r of historial) {
+    if (S(r.NIVEL).toUpperCase() !== 'PREGRADO') continue;
+    const nm = N(r.NRO_MATRICULA), b = N(r.VALOR_MATRICULA), ne = N(r.VALOR_NETO); if (nm == null || b == null || ne == null) continue;
+    const p = periodoNota(r.PERIODO_NOTA); if (!p || !p.startsWith(y)) continue;
+    const doc = S(r.DOCUMENTO), a = ult.get(doc);
+    if (!a || p > a.p || (p === a.p && nm > a.nm)) ult.set(doc, { p, nm, b, ne });
+  }
+  return new Set([...ult].filter(([, a]) => a.b > 0 && a.ne < 0.05 * a.b).map(([d]) => d));
+}
+
+function precios(historial, segDe, mixProg, anio, esic = new Set()) {
   const vistos = new Set(), acc = {};
   const y = anio.slice(0, 4);
   for (const r of historial) {
@@ -339,7 +357,7 @@ function precios(historial, segDe, mixProg, anio) {
     const nm = N(r.NRO_MATRICULA), b = N(r.VALOR_MATRICULA), ne = N(r.VALOR_NETO); if (nm == null || b == null || ne == null || vistos.has(nm)) continue;
     const p = periodoNota(r.PERIODO_NOTA); if (!p || !p.startsWith(y) || p === anio) continue;
     vistos.add(nm);
-    const doc = S(r.DOCUMENTO);
+    const doc = S(r.DOCUMENTO); if (esic.has(doc)) continue;
     let k = segDe(doc);
     if (!k) { const m = mixProg[N(r.PROGRAMA)] || {}; k = Object.keys(m).sort((a, c) => m[c] - m[a])[0]; }
     if (!k) continue;
