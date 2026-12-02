@@ -15,24 +15,29 @@ const caja = (titulo, formula, cuerpo) => `<div class="tarjeta"><h2>${titulo}</h
 export function vCalculo(c, r, d = {}) {
   const A = r.anioObjetivo, pa = r.parametrosAsignacion, K = r.costos, m = K.mentores, V = pa.vertice;
 
-  /* 1. Ingreso: matrículas del año por unidad y jornada */
+  /* 1. Ingreso: matrículas del año por unidad y jornada (suma de los periodos; valores promedio ponderados) */
   const ing = {};
   for (const f of r.ingreso.filas) {
-    const o = (ing[`${f.unidad}|${f.jornada}`] ||= { unidad: f.unidad, jornada: f.jornada, mat: 0, valorBase: f.valorBase, nBase: f.nBase, fuente: f.fuente, valor: f.valor, desc: f.descuento, bruto: 0, descuentos: 0, neto: 0 });
-    o.mat += f.matriculados; o.bruto += f.bruto; o.descuentos += f.descuentos; o.neto += f.neto;
+    const o = (ing[`${f.unidad}|${f.jornada}`] ||= { unidad: f.unidad, jornada: f.jornada, mat: 0, bruto: 0, descuentos: 0, notas: 0, neto: 0, fuentes: {} });
+    o.mat += f.matriculados; o.bruto += f.bruto; o.descuentos += f.descuentos; o.notas += f.notas || 0; o.neto += f.neto;
+    for (const [k, n] of Object.entries(f.fuentes || {})) o.fuentes[k] = (o.fuentes[k] || 0) + n;
   }
-  const filasIng = Object.values(ing).sort((a, b) => a.unidad.localeCompare(b.unidad) || JOR.indexOf(a.jornada) - JOR.indexOf(b.jornada));
-  const totIng = u => { const xs = filasIng.filter(x => x.unidad === u); return fila([`Total ${u}`, n0(sum(xs, x => x.mat)), '', '', '', M(sum(xs, x => x.bruto)), '', M(sum(xs, x => x.descuentos)), M(sum(xs, x => x.neto))], 'total'); };
-  const ingreso = caja(`1. Ingreso de matrículas ${A}`, 'Matrículas del año × valor por matrícula 2027 − descuento = ingreso neto',
+  const filasIng = Object.values(ing).map(o => ({ ...o, valor: o.mat ? o.bruto / o.mat : 0, valorBase: o.mat ? o.bruto / o.mat / (1 + r.price) : 0, desc: o.bruto ? o.descuentos / o.bruto : 0 }))
+    .sort((a, b) => a.unidad.localeCompare(b.unidad) || JOR.indexOf(a.jornada) - JOR.indexOf(b.jornada));
+  const base = o => { const fu = Object.entries(o.fuentes).sort((a, b) => b[1] - a[1]), t = fu.reduce((s, x) => s + x[1], 0);
+    return fu.map(([k, n]) => `${esc(k)}${fu.length > 1 && t ? ' ' + P(n / t) : ''}`).join(' · ') || '—'; };
+  const totIng = u => { const xs = filasIng.filter(x => x.unidad === u); return fila([`Total ${u}`, n0(sum(xs, x => x.mat)), '', '', '', M(sum(xs, x => x.bruto)), '', M(sum(xs, x => x.descuentos)), M(sum(xs, x => x.notas)), M(sum(xs, x => x.neto))], 'total'); };
+  const ingreso = caja(`1. Ingreso de matrículas ${A}`, 'Matrículas del año × valor por matrícula 2027 − descuento − notas crédito = ingreso neto',
     `<ol class="pasos">
-      <li><b>Matrículas:</b> estudiantes matriculados en cada periodo de ${A} (promedio de ${r.replicas} réplicas de la simulación), sumados en los 5 periodos. Cada matrícula es un núcleo de 8 semanas.</li>
-      <li><b>Valor por matrícula 2026:</b> promedio de lo facturado por matrícula en el historial (periodos de 2026 ya cerrados) para esa unidad y jornada; con menos de 30 matrículas se usa el promedio de la unidad.</li>
+      <li><b>Matrículas:</b> estudiantes matriculados en cada periodo de ${A} (promedio de ${r.replicas} réplicas de la simulación), sumados en los 5 periodos, sin ESIC. Cada matrícula es un núcleo de 8 semanas.</li>
+      <li><b>Valor por matrícula 2026:</b> el bruto facturado por matrícula en 2026 sin ESIC de cada programa y jornada (Supuestos › Valor de matrícula). Si un programa tiene menos de 30 matrículas se usa el programa en todas las jornadas, luego la unidad y jornada, y luego la unidad. La columna muestra el promedio ponderado de los programas de cada jornada.</li>
       <li><b>Valor 2027</b> = valor 2026 × (1 + ${P(r.price)} de incremento de precio).</li>
-      <li><b>Descuento</b> = 1 − neto ÷ bruto de esas mismas matrículas 2026 (becas, convenios, fundadores).</li></ol>
-    ${tabla(['Unidad · jornada', 'Matrículas ' + A, 'Valor 2026', 'Base del valor', 'Valor 2027', 'Ingreso bruto', 'Descuento', 'Descuentos', 'Ingreso neto'],
-      filasIng.map(x => fila([`${x.unidad} · ${x.jornada}`, n0(x.mat), pesos(x.valorBase), `${n0(x.nBase)} matrículas · ${x.fuente}`, pesos(x.valor), M(x.bruto), P(x.desc), M(x.descuentos), M(x.neto)])),
+      <li><b>Descuento:</b> el % facturado en 2026 por cada programa y jornada (becas, convenios, fundadores).</li>
+      <li><b>Notas crédito:</b> el % del neto de cada sede en 2026.</li></ol>
+    ${tabla(['Unidad · jornada', 'Matrículas ' + A, 'Valor 2026', 'Base del valor', 'Valor 2027', 'Ingreso bruto', 'Descuento', 'Descuentos', 'Notas crédito', 'Ingreso neto'],
+      filasIng.map(x => fila([`${x.unidad} · ${x.jornada}`, n0(x.mat), pesos(x.valorBase), base(x), pesos(x.valor), M(x.bruto), P(x.desc), M(x.descuentos), M(x.notas), M(x.neto)])),
       [...new Set(filasIng.map(x => x.unidad))].map(totIng).join(''))}
-    <p class="nota">Solo matrículas de núcleo de pregrado: no incluye derechos pecuniarios, ESIC ni otros ingresos. La unidad es la sede del estudiante: un estudiante de Barranquilla en virtual cuenta para Barranquilla.</p>`);
+    <p class="nota">Solo matrículas de núcleo de pregrado: no incluye derechos pecuniarios, ESIC ni otros ingresos. La unidad es la sede del estudiante: un estudiante de Barranquilla en virtual cuenta para Barranquilla. «Base del valor» dice de dónde sale el valor y qué parte de las matrículas usa cada nivel.</p>`);
 
   /* 2. Asignación de tiempos completos */
   const R = r.asignacion.resumen, fte = r.asignacion.fte;

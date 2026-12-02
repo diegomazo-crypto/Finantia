@@ -78,7 +78,7 @@ export function ingresoPregrado(proy, precios, { price, valorFacturado, preciosP
   }
   const filas = Object.values(agg).map(o => { const fu = Object.entries(o.fuentes).sort((a, b) => b[1] - a[1]);
     return { ...o, valor: o.matriculados ? o.bruto / o.matriculados : 0, descuento: o.bruto ? o.descuentos / o.bruto : 0, nc: nc[o.unidad] || 0,
-      fuente: fu.length > 1 ? `${fu[0][0]} y otras` : fu[0]?.[0] || '—', fuentes: undefined }; });
+      fuente: fu.length > 1 ? `${fu[0][0]} y otras` : fu[0]?.[0] || '—', fuentes: o.fuentes }; });
   return { filas, porUnidad, calibracion: fac, porPrograma: Object.values(porProg).sort((a, b) => a.unidad.localeCompare(b.unidad) || b.neto - a.neto),
     conTablaPrograma: !!tabla, notasCredito: nc, porIntake: ingresoPorIntake(items, proy.anioObjetivo) };
 }
