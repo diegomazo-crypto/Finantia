@@ -164,3 +164,64 @@ export function leerComparativo(celdas, datos) {
 
 /** ¿La hoja parece el informe comparativo? (para elegirla dentro del libro) */
 export const esHojaComparativo = nombre => nombre.includes('comparativ');
+
+/* ------------------------------------------------------------------ auxiliar de egresos */
+const COL_EGR = {
+  fecha: ['fecha', 'fecha_comprobante', 'fecha_documento', 'fecha_de_pago', 'fecha_pago', 'fecha_egreso', 'fecha_elaboracion'],
+  nit: ['nit', 'nit_tercero', 'identificacion', 'tercero', 'documento_tercero', 'cedula_nit', 'nit_beneficiario', 'id_tercero'],
+  nombre: ['nombre_tercero', 'nombre_del_tercero', 'razon_social', 'beneficiario', 'nombre_beneficiario', 'nombre_nit', 'proveedor', 'nombre'],
+  valor: ['valor', 'valor_pagado', 'valor_egreso', 'valor_pago', 'neto_pagado', 'valor_neto', 'total_pagado', 'total'],
+  deb: ['debitos', 'debito', 'debe', 'valor_debito'],
+  cre: ['creditos', 'credito', 'haber', 'valor_credito'],
+  cuenta: ['cuenta', 'codigo_cuenta', 'cuenta_contable', 'cod_cuenta', 'codigo'],
+  comp: ['comprobante', 'numero_comprobante', 'no_comprobante', 'documento', 'numero_documento', 'consecutivo', 'numero', 'egreso', 'no_egreso']
+};
+/** Fecha de una celda: número de serie de Excel, dd/mm/aaaa, aaaa-mm-dd o aaaa/mm/dd → { anio, mes } */
+export function fechaCelda(v) {
+  if (typeof v === 'number' && v > 20000 && v < 80000) { const d = new Date(Date.UTC(1899, 11, 30) + Math.round(v) * 864e5); return { anio: d.getUTCFullYear(), mes: d.getUTCMonth() + 1 }; }
+  const s = String(v ?? '').trim();
+  let m = /^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})/.exec(s); if (m) return { anio: +m[1], mes: +m[2] };
+  m = /^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})/.exec(s); if (m) return { anio: +m[3], mes: +m[2] };
+  m = /^(\d{1,2})[-/. ]([a-zA-Z]{3})[a-zA-Z]*[-/. ](\d{4})/.exec(s);
+  if (m) { const i = MESES_LARGOS.findIndex(x => x.startsWith(m[2].toLowerCase())); if (i >= 0) return { anio: +m[3], mes: i + 1 }; }
+  return null;
+}
+/* Cuentas que no son el pago al tercero: disponible (11) y retenciones por pagar (2365, 2367, 2368) */
+const noEsPago = c => /^(11|2365|2367|2368)/.test(c);
+
+/**
+ * Auxiliar de egresos (Contai u otro): una fila por pago o por línea contable del comprobante de egreso.
+ *  - Con columna Valor: cada fila es un pago por ese valor.
+ *  - Con Cuenta, Débito y Crédito (auxiliar contable de los comprobantes de egreso): lo pagado a cada tercero es lo
+ *    que se cancela en sus cuentas (débitos − créditos), sin las líneas de bancos y caja (11) ni las de retenciones
+ *    (2365, 2367, 2368), así el valor es el de la obligación cancelada, antes de retenciones.
+ * @returns {{ pagos: {anio, mes, nit, nombre, valor, comp}[], forma: string }}
+ */
+export function leerEgresos(celdas) {
+  const ok = c => c.fecha != null && c.nit != null && (c.valor != null || (c.deb != null && c.cre != null));
+  const h = celdas.slice(0, 40).findIndex(f => ok(columnas(f, COL_EGR)));
+  if (h < 0) {
+    const vistas = (celdas.find(f => f.some(x => String(x).trim())) || []).map(x => String(x).trim()).filter(Boolean).slice(0, 20).join(', ');
+    falla(DATOS_INVALIDOS, `No se reconoce el auxiliar de egresos. Columnas encontradas: ${vistas || '(ninguna)'}. Se espera Fecha, NIT del tercero (y su nombre) y Valor, o Cuenta, Débito y Crédito.`);
+  }
+  const col = columnas(celdas[h], COL_EGR);
+  if (col.nombre === col.nit) delete col.nombre;
+  const porValor = col.valor != null && !(col.deb != null && col.cre != null && col.cuenta != null);
+  const val = (f, k) => (col[k] == null ? '' : f[col[k]] ?? '');
+  const pagos = [];
+  for (let i = h + 1; i < celdas.length; i++) {
+    const f = celdas[i], r = i + 1;
+    const nit = texto(val(f, 'nit')).replace(/\.0+$/, '').replace(/[\s.]/g, '').replace(/-\d$/, '');
+    const fe = fechaCelda(val(f, 'fecha'));
+    if (!fe || !/^[0-9A-Za-z]{3,20}$/.test(nit)) continue; /* totales, subtítulos */
+    const n = k => { const x = numero(val(f, k)); if (!Number.isFinite(x)) falla(DATOS_INVALIDOS, `Fila ${r}: valor inválido ("${val(f, k)}")`); return x; };
+    let valor;
+    if (porValor) valor = Math.abs(n('valor'));
+    else { const cu = texto(val(f, 'cuenta')).replace(/\.0+$/, '').replace(/[\s.]/g, ''); if (col.cuenta != null && noEsPago(cu)) continue; valor = n('deb') - n('cre'); }
+    if (!valor) continue;
+    pagos.push({ anio: fe.anio, mes: fe.mes, nit, nombre: texto(val(f, 'nombre')).slice(0, 120), valor, comp: texto(val(f, 'comp')).slice(0, 40) });
+  }
+  if (!pagos.length) falla(DATOS_INVALIDOS, 'El auxiliar de egresos no trae pagos con fecha y NIT');
+  if (pagos.length > 300000) falla(DATOS_INVALIDOS, 'El auxiliar supera 300.000 filas');
+  return { pagos, forma: porValor ? 'valor' : 'débitos − créditos sin bancos ni retenciones' };
+}

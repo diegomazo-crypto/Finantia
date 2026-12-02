@@ -15,7 +15,7 @@ export const ACCIONES = {
   SUBIR_ARCHIVO: 'Subió un archivo', RETIRAR_ARCHIVO: 'Retiró un archivo', PREGUNTAR: 'Preguntó al asistente',
   SUBIR_NOMINA: 'Cargó la nómina por cargo', VER_NOMINA: 'Consultó la nómina por cargo', RETIRAR_NOMINA: 'Retiró la nómina por cargo', CARGAR_EVALUACION: 'Cargó la evaluación del equipo',
   GENERAR_CLAVE_PRUEBAS: 'Generó una clave del sitio de pruebas', QUITAR_CLAVE_PRUEBAS: 'Quitó una clave del sitio de pruebas',
-  SUBIR_BALANCE: 'Subió un balance de prueba', BORRAR_BALANCE: 'Quitó un balance de prueba', SUBIR_BASE_EJECUCION: 'Cargó la base de ejecución', BORRAR_BASE_EJECUCION: 'Quitó la base de ejecución', BORRAR_VERSION: 'Borró una versión',
+  SUBIR_BALANCE: 'Subió un balance de prueba', SUBIR_EGRESOS: 'Subió el auxiliar de egresos', BORRAR_EGRESOS: 'Quitó un mes del auxiliar de egresos', BORRAR_BALANCE: 'Quitó un balance de prueba', SUBIR_BASE_EJECUCION: 'Cargó la base de ejecución', BORRAR_BASE_EJECUCION: 'Quitó la base de ejecución', BORRAR_VERSION: 'Borró una versión',
   CARGAR_BASE_ACADEMICA: 'Cargó la base académica', CARGAR_PLANTA_ACADEMICA: 'Cargó la planta docente (planeación académica)', EDITAR_SUPUESTOS_ACADEMICOS: 'Editó supuestos de planeación académica'
 };
 

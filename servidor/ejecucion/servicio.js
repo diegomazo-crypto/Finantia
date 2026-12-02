@@ -23,7 +23,7 @@ import { cifrar, descifrar } from '../cifrado.js';
 import { falla, DATOS_INVALIDOS, NO_ENCONTRADO, NO_AUTORIZADO } from '../errores.js';
 import { leerXlsx, esZip } from '../presupuesto/xlsx.js';
 import { leerCsv } from '../presupuesto/nomina.js';
-import { leerBalance, leerComparativo, esHojaComparativo, MESES_LARGOS } from './lectura.js';
+import { leerBalance, leerComparativo, esHojaComparativo, leerEgresos, MESES_LARGOS } from './lectura.js';
 import { mapaDesdeBase, clasificarBalance, participacion, mensualizar, completarConSaldoAnterior } from '../../motor/ejecucion.js';
 
 const M = 'EJECUCION';
@@ -202,7 +202,9 @@ export async function proveedoresDelAnio(db, anio, { unidad = null, max = 60 } =
     if (resto.length) top.push({ nit: '', nombre: `Otros ${resto.length} terceros`, meses: Array.from({ length: 12 }, (_, m) => resto.reduce((a, o) => a + o.meses[m], 0)), antes: resto.reduce((a, o) => a + o.antes, 0), total: resto.reduce((a, o) => a + o.total, 0), n: resto.length });
     return { rubro, terceros: xs.length, proveedores: top, total: xs.reduce((a, o) => a + o.total, 0) };
   }).filter(r => Math.abs(r.total) >= 1);
-  return { anio, meses: porMes.map(Boolean), antesDe: sAntes ? mesAntes : null, rubros, nombres: datos.names || null };
+  const causadoPorNit = {};
+  for (const R of acc.values()) for (const o of R.values()) if (o.nit) causadoPorNit[o.nit] = (causadoPorNit[o.nit] || 0) + o.antes + o.meses.reduce((a, x) => a + x, 0);
+  return { anio, meses: porMes.map(Boolean), antesDe: sAntes ? mesAntes : null, rubros, nombres: datos.names || null, causadoPorNit };
 }
 
 /** Reparte `valor` entre los terceros de la cuenta según su peso; los más pequeños se agrupan. */
@@ -245,10 +247,85 @@ export async function proveedores(db, actor, anio, { unidad = '' } = {}) {
   const u = unidad === '' || unidad == null ? null : Number(unidad);
   if (u != null && !(Number.isInteger(u) && u >= 0 && u < 20)) falla(DATOS_INVALIDOS, 'Unidad inválida');
   const marca = (await db.query('SELECT count(*)::int AS n, max(cargado_en) AS en FROM ejecucion_mes WHERE anio = $1 AND terceros IS NOT NULL', [anio])).rows[0];
-  if (!marca?.n) return { anio, meses: Array(12).fill(false), antesDe: null, rubros: [] };
+  const egresos = await egresosDelAnio(db, anio);
+  if (!marca?.n) return { anio, meses: Array(12).fill(false), antesDe: null, rubros: [], egresos: resumenEgresos(egresos, {}) };
   const clave = `${anio}|${u}|${marca.n}|${new Date(marca.en).getTime()}`;
   if (!cacheProv.has(clave)) { if (cacheProv.size > 20) cacheProv.clear(); cacheProv.set(clave, await proveedoresDelAnio(db, anio, { unidad: u })); }
+  const r = cacheProv.get(clave), causado = u == null ? r.causadoPorNit : (await proveedoresTotal(db, anio, marca)).causadoPorNit;
+  const { causadoPorNit, ...resto } = r;
+  return { ...resto, egresos: resumenEgresos(egresos, causado) };
+}
+async function proveedoresTotal(db, anio, marca) {
+  const clave = `${anio}|null|${marca.n}|${new Date(marca.en).getTime()}`;
+  if (!cacheProv.has(clave)) cacheProv.set(clave, await proveedoresDelAnio(db, anio, { unidad: null }));
   return cacheProv.get(clave);
+}
+
+/* ------------------------------------------------------------------ auxiliar de egresos */
+const aadEgresos = (anio, mes) => `ejecucion_egreso_mes:${anio}-${mes}`;
+
+/** Pagos del año por tercero: { meses: bool[12], cargas: [{mes, nombre, cargadoEn}], porNit: Map nit → {nit, nombre, meses[12], comprobantes} } */
+export async function egresosDelAnio(db, anio) {
+  const filas = (await db.query('SELECT mes, nombre, cargado_en, cifrado, iv, etiqueta FROM ejecucion_egreso_mes WHERE anio = $1 ORDER BY mes', [anio])).rows;
+  const meses = Array(12).fill(false), porNit = new Map(), cargas = [];
+  for (const r of filas) {
+    const xs = descifrar({ cifrado: r.cifrado, iv: r.iv, etiqueta: r.etiqueta }, aadEgresos(anio, r.mes)); if (!xs) continue;
+    meses[r.mes - 1] = true; cargas.push({ mes: r.mes, nombre: r.nombre, cargadoEn: r.cargado_en });
+    for (const [nit, nombre, valor, comp] of xs) {
+      const o = porNit.get(nit) || { nit, nombre, meses: Array(12).fill(0), comprobantes: 0 }; if (!o.nombre && nombre) o.nombre = nombre;
+      o.meses[r.mes - 1] += valor; o.comprobantes += comp; porNit.set(nit, o);
+    }
+  }
+  return { meses, cargas, porNit };
+}
+/** Pagado por tercero en el año frente a lo causado (gasto sin nómina) en los balances por NIT. */
+const nitClave = x => String(x || '').replace(/[\s.]/g, '').replace(/-\d$/, '');
+export function resumenEgresos({ meses, cargas, porNit }, causado0 = {}, max = 80) {
+  const causado = {}; for (const [k, v] of Object.entries(causado0 || {})) causado[nitClave(k)] = (causado[nitClave(k)] || 0) + v;
+  const xs = [...porNit.values()].map(o => ({ ...o, pagado: o.meses.reduce((a, x) => a + x, 0), causado: causado[nitClave(o.nit)] ?? null })).sort((a, b) => b.pagado - a.pagado);
+  const top = xs.slice(0, max), resto = xs.slice(max);
+  if (resto.length) top.push({ nit: '', nombre: `Otros ${resto.length} terceros`, meses: Array.from({ length: 12 }, (_, m) => resto.reduce((a, o) => a + o.meses[m], 0)), comprobantes: resto.reduce((a, o) => a + o.comprobantes, 0), pagado: resto.reduce((a, o) => a + o.pagado, 0), causado: null, n: resto.length });
+  return { meses, cargas, terceros: xs.length, total: xs.reduce((a, o) => a + o.pagado, 0), lista: top };
+}
+
+/**
+ * Sube el auxiliar de egresos: reemplaza los meses del año que trae el archivo (las filas de otros años se ignoran).
+ * Guarda por mes y tercero lo pagado y el número de comprobantes, cifrado. Pide editar en Ejecución y la llave del servidor.
+ */
+export async function subirEgresos(db, actor, anio, { nombre, contenido }) {
+  exigir(actor, M, 'editar'); anioValido(anio);
+  if (!veDetalleSensible(actor, M)) falla(NO_AUTORIZADO, 'Los pagos por tercero requieren el detalle sensible del módulo Ejecución');
+  if (!contenido?.length) falla(DATOS_INVALIDOS, 'El archivo está vacío');
+  const n = nombreArchivo(nombre);
+  const { pagos, forma } = leerEgresos(await celdasDe(n, contenido, { hojas: ['Auxiliar', 'Egresos', 'Datos'], grande: true }));
+  const delAnio = pagos.filter(p => p.anio === anio);
+  if (!delAnio.length) falla(DATOS_INVALIDOS, `El archivo no trae pagos de ${anio} (trae de ${[...new Set(pagos.map(p => p.anio))].join(', ')})`);
+  const porMes = new Map();
+  for (const p of delAnio) {
+    let m = porMes.get(p.mes); if (!m) porMes.set(p.mes, (m = new Map()));
+    const o = m.get(p.nit) || { nit: p.nit, nombre: p.nombre, valor: 0, comps: new Set() }; if (!o.nombre && p.nombre) o.nombre = p.nombre;
+    o.valor += p.valor; o.comps.add(p.comp || `${p.mes}-${o.comps.size}`); m.set(p.nit, o);
+  }
+  const huella = createHash('sha256').update(contenido).digest('hex'), r2 = x => Math.round(x * 100) / 100;
+  const cifrados = [...porMes].map(([mes, m]) => { const xs = [...m.values()].filter(o => Math.abs(o.valor) >= 1).map(o => [o.nit, o.nombre, r2(o.valor), o.comps.size]);
+    const c = cifrar(xs, aadEgresos(anio, mes)); if (!c) falla(DATOS_INVALIDOS, 'El servidor no tiene la llave de cifrado (FINANTIA_LLAVE_NOMINA): sin ella no se guardan pagos por tercero');
+    return { mes, c, n: xs.length, total: xs.reduce((a, x) => a + x[2], 0) }; });
+  return db.tx(async t => {
+    for (const { mes, c, n: k, total } of cifrados)
+      await t.query(`INSERT INTO ejecucion_egreso_mes (anio, mes, nombre, huella, n_terceros, total, cifrado, iv, etiqueta, cargado_por) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+        ON CONFLICT (anio, mes) DO UPDATE SET nombre = EXCLUDED.nombre, huella = EXCLUDED.huella, n_terceros = EXCLUDED.n_terceros, total = EXCLUDED.total, cifrado = EXCLUDED.cifrado, iv = EXCLUDED.iv, etiqueta = EXCLUDED.etiqueta, cargado_por = EXCLUDED.cargado_por, cargado_en = now()`,
+        [anio, mes, n, huella, k, total, c.cifrado, c.iv, c.etiqueta, actor.id]);
+    const meses = cifrados.map(x => x.mes).sort((a, b) => a - b);
+    await registrar(t, { usuarioId: actor.id, modulo: M, accion: 'SUBIR_EGRESOS', entidad: 'ejecucion_egreso_mes', entidadId: `${anio}`, despues: { anio, nombre: n, huella, forma, meses, filas: delAnio.length } });
+    return { anio, meses, filas: delAnio.length, otrosAnios: pagos.length - delAnio.length, terceros: new Set(delAnio.map(p => p.nit)).size, forma };
+  });
+}
+
+export async function borrarEgresos(db, actor, anio, mes) {
+  exigir(actor, M, 'editar');
+  const r = (await db.query('DELETE FROM ejecucion_egreso_mes WHERE anio = $1 AND mes = $2 RETURNING nombre, huella', [anio, mes])).rows[0];
+  if (!r) falla(NO_ENCONTRADO, `No hay egresos cargados para ${mes}/${anio}`);
+  await registrar(db, { usuarioId: actor.id, modulo: M, accion: 'BORRAR_EGRESOS', entidad: 'ejecucion_egreso_mes', entidadId: `${anio}-${mes}`, antes: { anio, mes, ...r } });
 }
 
 /** Lo que quedó sin clasificar, acumulado a `hasta` (solo con el detalle sensible). */

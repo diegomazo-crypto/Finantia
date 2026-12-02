@@ -123,6 +123,8 @@ export function rutasApi(db, auth, asistente, nomina) {
       linea: entero(params.li), hasta: query.hasta ? entero(query.hasta) : 12, unidad: query.unidad != null && query.unidad !== '' ? entero(query.unidad) : null
     })),
     ruta('GET', '/api/ejecucion/:anio/proveedores', ({ actor, params, query }) => EJ.proveedores(db, actor, entero(params.anio), { unidad: query.unidad ?? '' })),
+    ruta('POST', '/api/ejecucion/:anio/egresos', ({ actor, params, body, headers }) => EJ.subirEgresos(db, actor, entero(params.anio), { nombre: nombreDe(headers), contenido: body }), { crudo: EJ.TAMANO_MAXIMO }),
+    ruta('DELETE', '/api/ejecucion/:anio/egresos/:mes', ({ actor, params }) => EJ.borrarEgresos(db, actor, entero(params.anio), entero(params.mes))),
     ruta('GET', '/api/ejecucion/:anio/sin-clasificar', ({ actor, params, query }) => EJ.sinClasificar(db, actor, entero(params.anio), { hasta: query.hasta ? entero(query.hasta) : 12 })),
     ruta('POST', '/api/ejecucion/:anio/base', ({ actor, params, body, headers }) => EJ.subirBase(db, actor, entero(params.anio), { nombre: nombreDe(headers), contenido: body }), { crudo: EJ.TAMANO_MAXIMO }),
     ruta('DELETE', '/api/ejecucion/:anio/base', ({ actor, params }) => EJ.borrarBase(db, actor, entero(params.anio))),

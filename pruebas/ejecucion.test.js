@@ -160,6 +160,28 @@ describe('Servicio de ejecución', () => {
       assert.ok(sum(u0.rubros, x => x.total) <= 120e6 + 1);
       await assert.rejects(EJ.proveedores(db, vis, 2026), e => e.codigo === 'NO_AUTORIZADO');
       await assert.rejects(EJ.proveedores(db, su, 2026, { unidad: 'x' }), e => e.codigo === 'DATOS_INVALIDOS');
+      /* Auxiliar de egresos: lo pagado por tercero frente a lo causado */
+      const EGR = [['Auxiliar de comprobantes de egreso'], ['Fecha', 'Comprobante', 'Cuenta', 'Nit', 'Nombre tercero', 'Débito', 'Crédito'],
+        ['15/10/2026', 'CE-1', '22050501', '900.000.001-1', 'PROVEEDOR EJEMPLO UNO', '50.000.000', '0'],
+        ['15/10/2026', 'CE-1', '23654001', '900.000.001-1', 'PROVEEDOR EJEMPLO UNO', '0', '2.000.000'],
+        ['15/10/2026', 'CE-1', '11100501', '900.000.001-1', 'PROVEEDOR EJEMPLO UNO', '0', '48.000.000'],
+        ['2026-11-03', 'CE-2', '22050501', '900000002', 'PROVEEDOR EJEMPLO DOS', '10.000.000', '0'],
+        ['2025-12-20', 'CE-0', '22050501', '900000002', 'PROVEEDOR EJEMPLO DOS', '5.000.000', '0'], ['', '', '', '', 'Total', '65.000.000', '50.000.000']];
+      await assert.rejects(EJ.subirEgresos(db, vis, 2026, { nombre: 'egr.csv', contenido: Buffer.from(csv(EGR)) }), e => e.codigo === 'NO_AUTORIZADO');
+      const ce = await EJ.subirEgresos(db, su, 2026, { nombre: 'egr.csv', contenido: Buffer.from(csv(EGR)) });
+      assert.deepEqual(ce.meses, [10, 11]); assert.equal(ce.otrosAnios, 1); assert.equal(ce.terceros, 2);
+      const raw = (await db.query('SELECT cifrado FROM ejecucion_egreso_mes WHERE anio = 2026 AND mes = 10')).rows[0];
+      assert.ok(!Buffer.from(raw.cifrado).toString('latin1').includes('EJEMPLO'), 'el tercero no queda en claro');
+      const e = (await EJ.proveedores(db, su, 2026)).egresos, uno = e.lista.find(x => x.nombre === 'PROVEEDOR EJEMPLO UNO');
+      assert.equal(e.terceros, 2); assert.ok(Math.abs(e.total - 60e6) < 1, 'sin bancos ni retenciones: 50 + 10');
+      assert.ok(Math.abs(uno.pagado - 50e6) < 1 && Math.abs(uno.meses[9] - 50e6) < 1 && uno.comprobantes === 1);
+      assert.ok(Math.abs(uno.causado - 80e6) < 1, 'lo causado al mismo NIT, aunque el balance lo escriba con puntos y dígito');
+      const otraForma = await EJ.subirEgresos(db, su, 2026, { nombre: 'egr2.csv', contenido: Buffer.from(csv([['Fecha', 'NIT', 'Beneficiario', 'Valor pagado'], ['2026-11-30', '900000002', 'PROVEEDOR EJEMPLO DOS', '7000000']])) });
+      assert.deepEqual(otraForma.meses, [11], 'reemplaza solo noviembre');
+      assert.ok(Math.abs((await EJ.proveedores(db, su, 2026)).egresos.total - 57e6) < 1);
+      await assert.rejects(EJ.subirEgresos(db, su, 2026, { nombre: 'x.csv', contenido: Buffer.from('a,b\n1,2') }), /auxiliar de egresos/);
+      await EJ.borrarEgresos(db, su, 2026, 11); await EJ.borrarEgresos(db, su, 2026, 10);
+      assert.equal((await EJ.proveedores(db, su, 2026)).egresos.terceros, 0);
     } finally { await EJ.borrarMes(db, su, 2026, 10); }
   });
   test('quitar un balance', async () => {
