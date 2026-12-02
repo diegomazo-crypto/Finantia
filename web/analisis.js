@@ -174,15 +174,18 @@ export async function vIngresos(c, v, escenario, ctx) {
   const metas = modelo.metas;
   const dN = Object.fromEntries(ESCS.map(e => [e, effNew(modelo.params[e], metas)]));
   const mae = maeIB(p, metas);
+  const IA = v.supuestos?.ingresoAcademico, conPA = !!IA;
 
   c.innerHTML = `${avisoCuadre(cuadra)}
+    ${tarjetaAcademica(v, IA, r, n, escenario, ed)}
     <div class="tarjeta"><h2>Puente del ingreso por unidad · ${escenario}</h2>
-      <p class="nota">Ingreso bruto ${v.ejercicio} = ingreso bruto 2026E × (1 + incremento de matrícula) × factor de volumen. El factor combina estudiantes nuevos y antiguos (deserción); en Maestrías sale de las cohortes. Millones de pesos.</p>
+      <p class="nota">Ingreso bruto ${v.ejercicio} = ingreso bruto 2026E × (1 + incremento de matrícula) × factor de volumen. El factor combina estudiantes nuevos y antiguos (deserción); en Maestrías sale de las cohortes. ${conPA ? 'En las unidades marcadas PA el bruto y el descuento salen de Planeación académica (el volumen mostrado es el implícito). ' : ''}Millones de pesos.</p>
       <div class="tabla-cont"><table><thead><tr><th>Unidad</th><th>Bruto 2026E</th><th>Matrícula</th><th>Volumen</th><th>Bruto ${v.ejercicio}</th><th>Descuento</th><th>Descuentos</th><th>Neto ${v.ejercicio}</th><th>Var. neto</th></tr></thead><tbody>
-      ${r.units.map((u, i) => { const n26 = H.IB[i] - H.DS[i]; return `<tr><td>${esc(n[i])}</td><td>${Mn(H.IB[i])}</td><td>${P(p.price)}</td><td>${nf1.format(u.vol * 100)}%</td><td>${Mn(u.IB)}</td><td>${P(u.desc)}</td><td>${Mn(u.DS)}</td><td>${Mn(u.NET)}</td><td class="${cls(u.NET - n26)}">${P(n26 ? u.NET / n26 - 1 : null)}</td></tr>`; }).join('')}
+      ${r.units.map((u, i) => { const n26 = H.IB[i] - H.DS[i]; return `<tr><td>${esc(n[i])}</td><td>${Mn(H.IB[i])}</td><td>${P(p.price)}</td><td>${nf1.format(H.IB[i] ? u.IB / H.IB[i] / (1 + p.price) * 100 : u.vol * 100)}%${u.academica ? ' <span class="nota" title="Bruto de Planeación académica">PA</span>' : ''}</td><td>${Mn(u.IB)}</td><td>${P(u.desc)}</td><td>${Mn(u.DS)}</td><td>${Mn(u.NET)}</td><td class="${cls(u.NET - n26)}">${P(n26 ? u.NET / n26 - 1 : null)}</td></tr>`; }).join('')}
       <tr class="total"><td>Total</td><td>${Mn(ib26)}</td><td></td><td>${nf1.format(r.tot.IB / ib26 / (1 + p.price) * 100)}%</td><td>${Mn(r.tot.IB)}</td><td>${P(r.tot.DS / r.tot.IB)}</td><td>${Mn(r.tot.DS)}</td><td>${Mn(r.tot.NET)}</td><td>${P(r.tot.NET / (ib26 - ds26) - 1)}</td></tr>
       </tbody></table></div></div>
 
+    ${conPA ? '<p class="nota">Las dos tarjetas siguientes muestran el cálculo anterior por intake y por cohortes. Para pregrado, especializaciones y maestrías de Sabaneta y el pregrado de Barranquilla ya no definen el ingreso: quedan como referencia.</p>' : ''}
     <div class="tarjeta" id="ing-intake"></div>
 
     <div class="tarjeta"><h2>De dónde sale el ingreso en cada escenario</h2>
@@ -223,7 +226,27 @@ export async function vIngresos(c, v, escenario, ctx) {
     </div>`;
 
   vIntakes($('#ing-intake'), motor.ingresosPorIntake(p, H, metas), { escenario, anio: v.ejercicio, precio: p.price });
+  c.querySelectorAll('[data-pa]').forEach(b => (b.onclick = async () => {
+    const conectar = b.dataset.pa === '1';
+    try { await accion(() => api('POST', `/api/presupuesto/versiones/${v.id}/ingreso-academico`, { conectar }), conectar ? 'Ingreso de Planeación académica llevado a la versión' : 'La versión volvió al cálculo anterior del ingreso'); ctx.recargar(); } catch { /* aviso ya mostrado */ }
+  }));
 
+}
+
+/* Ingreso de Planeación académica en la versión: qué reemplaza, cifras de la foto y botones para tomarla o quitarla. */
+const NOMBRE_PA = { 0: 'Matrícula de pregrado', 1: 'Especializaciones (Sabaneta)', 2: 'Maestrías y MBA (Sabaneta)', 6: 'Matrícula de pregrado (Barranquilla)' };
+function tarjetaAcademica(v, IA, r, n, escenario, ed) {
+  const botones = ed ? `<div class="acciones">${IA ? '<button class="btn primario" type="button" data-pa="1">Actualizar con Planeación académica</button> <button class="btn" type="button" data-pa="0">Volver al cálculo anterior</button>' : '<button class="btn primario" type="button" data-pa="1">Tomar el ingreso de Planeación académica</button>'}</div>` : '';
+  if (!IA) return `<div class="tarjeta"><h2>Ingreso de Planeación académica</h2>
+    <p class="nota">Esta versión calcula el ingreso con el método anterior (bruto 2026E × incremento × volumen). Al tomar el ingreso de Planeación académica se reemplazan la matrícula de pregrado de Sabaneta y Barranquilla, especializaciones y maestrías/MBA de Sabaneta; lo demás (derechos pecuniarios, Plus, técnicos, Escuela/Federación, posgrado de Barranquilla, ESIC) sigue igual.</p>${botones}</div>`;
+  const F = motor.FIXED, f = IA.fuente || {};
+  const filas = Object.entries(IA.unidades).map(([i, a]) => {
+    const u = r.units[i], s = F.parteAcademica[i], resto = u.IBmodelo * (1 - s), restoNet = resto * (1 - u.descModelo);
+    return `<tr><td>${esc(n[i])}</td><td class="izq">${NOMBRE_PA[i]}</td><td>${Mn(a.bruto - a.desc)}</td><td>${Mn(u.NET - restoNet)}</td><td>${Mn(restoNet)}</td><td>${Mn(u.NET)}</td></tr>`;
+  }).join('');
+  return `<div class="tarjeta"><h2>Ingreso de Planeación académica · ${escenario}</h2>
+    <p class="nota">El ingreso de estas líneas viene de Planeación académica (estudiantes por programa y periodo, precio y descuento facturados 2026 sin ESIC, notas crédito). Foto tomada el ${esc(fecha(f.tomadoEn))} con el escenario Moderado; Pesimista, Optimista y la sensibilidad la mueven en la misma proporción que el cálculo anterior (precio, volumen y puntos de descuento). Si cambian las metas o la base académica, actualícela. Maestrías y MBA aún no están verificadas con la facturación de posgrado 2026. Millones de pesos, neto.</p>
+    <div class="tabla-cont"><table><thead><tr><th>Unidad</th><th class="izq">Línea reemplazada</th><th>Planeación académica (Moderado)</th><th>En este escenario</th><th>Resto de la unidad (cálculo anterior)</th><th>Neto de la unidad</th></tr></thead><tbody>${filas}</tbody></table></div>${botones}</div>`;
 }
 
 /* Ingreso por intake, con drill down a modalidad: estudiantes, precio por periodo, bruto, descuento y neto. */

@@ -401,6 +401,37 @@ describe('Servicio de planeación académica', () => {
     const bit = (await db.query(`SELECT accion FROM bitacora WHERE modulo = 'ACADEMICA' ORDER BY id`)).rows.map(r => r.accion);
     assert.deepEqual(bit, ['CARGAR_BASE_ACADEMICA', 'CARGAR_BASE_ACADEMICA', 'CARGAR_PLANTA_ACADEMICA', 'EDITAR_SUPUESTOS_ACADEMICOS', 'EDITAR_SUPUESTOS_ACADEMICOS']);
   });
+  test('el presupuesto toma el ingreso de Planeación académica y puede volver al cálculo anterior', async () => {
+    const P = await import('../servidor/presupuesto/servicio.js');
+    const { readFileSync } = await import('node:fs');
+    const { crearModelo, FIXED } = await import('../motor/index.js');
+    const datos = JSON.parse(readFileSync(new URL('../datos/base2026.json', import.meta.url)));
+    const base = await P.cargarDatosBase(db, su, { anioBase: 2026, descripcion: 'demo', contenido: datos });
+    await P.crearEjercicio(db, su, 2027);
+    const id = await P.crearVersion(db, su, { ejercicio: 2027, nombre: 'v', datosBaseId: base });
+    await assert.rejects(P.ingresoAcademicoVersion(db, vis, id), e => e.codigo === 'NO_AUTORIZADO');
+    const foto = await P.ingresoAcademicoVersion(db, su, id);
+    assert.ok(foto.unidades[0] && foto.unidades[6], 'pregrado de las dos sedes');
+    const e = await AC.estado(db, su), U = e.resultado.ingreso.porUnidad;
+    assert.ok(Math.abs(foto.unidades[0].bruto - U.Sabaneta.bruto) < 1 && Math.abs(foto.unidades[0].desc - U.Sabaneta.descuentos - U.Sabaneta.notas) < 1);
+    const v = await P.obtenerVersion(db, su, id), m = crearModelo(datos, v.supuestos), sin = crearModelo(datos, {});
+    const r = m.run(m.params.Moderado).units, r0 = sin.run(sin.params.Moderado).units;
+    for (const i of [0, 6]) {
+      const s = FIXED.parteAcademica[i], a = foto.unidades[i];
+      assert.ok(Math.abs(r[i].IB - (r0[i].IB * (1 - s) + a.bruto)) < 1, 'Moderado: la parte reemplazada es exactamente la de Planeación académica');
+      assert.ok(Math.abs(r[i].NET - (r0[i].NET * (1 - s) + a.bruto - a.desc)) < 1);
+    }
+    for (const i of [3, 4, 5]) assert.equal(r[i].NET, r0[i].NET, 'las unidades que Planeación académica no calcula no cambian');
+    /* los choques de sensibilidad siguen moviendo el ingreso reemplazado */
+    const up = m.run(m.params.Moderado, { dVol: 0.1 }).units;
+    assert.ok(Math.abs(up[0].IB / r[0].IB - 1.1) < 1e-9, 'volumen +10% mueve 10% el bruto');
+    const dd = m.run(m.params.Moderado, { dDesc: 0.01 }).units;
+    assert.ok(Math.abs((dd[0].DS - r[0].DS) / r[0].IB - 0.01) < 1e-9, '+1 punto de descuento');
+    assert.ok(Math.abs(m.escenario('Moderado').pyg.units[0].IB - r[0].IB) < 1, 'el estado de resultados usa el bruto reemplazado');
+    assert.equal((await P.ingresoAcademicoVersion(db, su, id, { conectar: false })), null);
+    assert.ok(!('ingresoAcademico' in (await P.obtenerVersion(db, su, id)).supuestos), 'vuelve al cálculo anterior');
+    await assert.rejects(P.editarSupuestos(db, su, id, { ingresoAcademico: foto }), /clave desconocida/, 'no se escribe a mano');
+  });
 });
 
 describe('Metas comerciales e ingreso por intake', () => {

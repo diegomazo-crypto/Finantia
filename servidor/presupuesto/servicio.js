@@ -296,6 +296,54 @@ export async function fijarNominaVersion(db, actor, versionId, valor) {
   });
 }
 
+/**
+ * Lleva a la versión (o quita, con conectar = false) el ingreso de Planeación académica: matrícula de pregrado de
+ * Sabaneta y Barranquilla, especializaciones y maestrías/MBA de Sabaneta. Se guarda una foto por unidad (bruto y
+ * descuento con notas crédito) junto con el ingreso que daba el cálculo anterior en el escenario Moderado (refIB,
+ * refD), para que los otros escenarios y la sensibilidad se muevan igual que antes. Lo demás de cada unidad
+ * (derechos pecuniarios, Plus, técnicos, Escuela/Federación, posgrado de Barranquilla, ESIC) sigue en el presupuesto.
+ */
+export async function ingresoAcademicoVersion(db, actor, versionId, { conectar = true } = {}) {
+  exigir(actor, M, 'editar');
+  let foto = null;
+  if (conectar) {
+    const v0 = await leerVersion(db, versionId);
+    const { estado } = await import('../academica/servicio.js');
+    const d = await estado(db, actor);
+    const r = d.resultado;
+    if (!r) falla(ESTADO_INVALIDO, 'Planeación académica no tiene base cargada');
+    if (Number(r.anioObjetivo) !== Number(v0.ejercicio)) falla(ESTADO_INVALIDO, `Planeación académica proyecta ${r.anioObjetivo} y la versión es de ${v0.ejercicio}`);
+    const { ingresoAcademico: _x, ...sinPA } = v0.supuestos || {};
+    const { modelo } = await modeloDe(db, { ...v0, supuestos: sinPA });
+    const ref = modelo.run(modelo.params.Moderado).units;
+    const pos = (tipos) => {
+      const o = { bruto: 0, desc: 0 };
+      for (const f of r.posgrado?.filas || []) if (f.unidad === 'Sabaneta' && tipos.includes(f.tipo)) { o.bruto += f.bruto || 0; o.desc += f.descuentos || 0; }
+      return o;
+    };
+    const pre = u => { const x = r.ingreso?.porUnidad?.[u] || {}; return { bruto: x.bruto || 0, desc: (x.descuentos || 0) + (x.notas || 0) }; };
+    const comp = { 0: pre('Sabaneta'), 1: pos(['ESPECIALIZACION']), 2: pos(['MAESTRIA', 'MBA']), 6: pre('Barranquilla') };
+    const unidades = {};
+    for (const [i, x] of Object.entries(comp)) {
+      if (!(x.bruto > 0)) continue;
+      unidades[i] = { bruto: x.bruto, desc: x.desc, refIB: ref[i].IBmodelo, refD: ref[i].descModelo };
+    }
+    if (!Object.keys(unidades).length) falla(ESTADO_INVALIDO, 'Planeación académica no trae ingreso para llevar al presupuesto');
+    foto = { unidades, fuente: { baseAcademica: d.base?.id ?? null, anio: r.anioObjetivo, incremento: r.price, tomadoEn: new Date().toISOString(), tomadoPor: actor.id } };
+  }
+  return db.tx(async t => {
+    const v = await leerVersion(t, versionId, true);
+    if (v.estado !== 'BORRADOR') falla(ESTADO_INVALIDO, `La versión está ${v.estado}; solo se editan borradores`);
+    const { ingresoAcademico: antes, ...resto } = v.supuestos || {};
+    const nuevo = foto ? { ...resto, ingresoAcademico: foto } : resto;
+    await t.query('UPDATE version SET supuestos = $2 WHERE id = $1', [v.id, JSON.stringify(nuevo)]);
+    await recalcular(t, { ...v, supuestos: nuevo });
+    const neto = f => f ? Object.fromEntries(Object.entries(f.unidades).map(([i, x]) => [i, Math.round(x.bruto - x.desc)])) : null;
+    await registrar(t, { usuarioId: actor.id, modulo: M, accion: 'INGRESO_ACADEMICO', entidad: 'version', entidadId: v.id, antes: neto(antes), despues: neto(foto) });
+    return foto;
+  });
+}
+
 export async function enviarARevision(db, actor, versionId) {
   exigir(actor, M, 'editar');
   return db.tx(async t => {

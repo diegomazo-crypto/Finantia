@@ -120,8 +120,18 @@ export function compute(p, H, opts = {}) {
   const u = [];
   for (let i = 0; i < n; i++) {
     const d = Math.max(0, desc[i] + (desc[i] === 0 && baseDesc[i] === 0 ? 0 : dDesc));
-    const IB = H.IB[i] * (1 + price) * vol[i];
-    const DS = IB * d;
+    const IBm = H.IB[i] * (1 + price) * vol[i];
+    let IB = IBm, DS = IBm * d;
+    /* Ingreso de Planeación académica: reemplaza la parte de la unidad que calcula (FIXED.parteAcademica). La foto se tomó
+       con el escenario Moderado (refIB, refD); los demás escenarios y la sensibilidad la mueven en la misma proporción que
+       el cálculo anterior (precio y volumen) y con el mismo cambio de puntos de descuento. */
+    const A = opts.academica && opts.academica[i];
+    if (A && FIXED.parteAcademica[i] > 0) {
+      const s = FIXED.parteAcademica[i], k = A.refIB ? IBm / A.refIB : 1;
+      const dA = Math.max(0, (A.bruto ? A.desc / A.bruto : 0) + d - (A.refD != null ? A.refD : d));
+      IB = IBm * (1 - s) + A.bruto * k;
+      DS = IBm * (1 - s) * d + A.bruto * k * dA;
+    }
     const NET = IB - DS;
     const net26 = H.IB[i] - H.DS[i];
     const nf = net26 ? NET / net26 : 1;
@@ -143,7 +153,7 @@ export function compute(p, H, opts = {}) {
     const TC = N + C + Vv + VI + FX + F;
     const EBITDA = NET + OI - TC;
     const RN = EBITDA - DA;
-    u.push({ IB, DS, NET, OI, N, C, V: Vv, VI, FX, F, TC, EBITDA, DA, RN, desc: d, vol: vol[i], volN: volN[i], nf, cin27, Cprog, Cment, ahorroTC: ahorroTC[i] * adj, tcExtra: tcX[i] || 0 });
+    u.push({ IB, DS, NET, OI, N, C, V: Vv, VI, FX, F, TC, EBITDA, DA, RN, desc: IB ? DS / IB : d, descModelo: d, IBmodelo: IBm, academica: !!(A && FIXED.parteAcademica[i] > 0), vol: vol[i], volN: volN[i], nf, cin27, Cprog, Cment, ahorroTC: ahorroTC[i] * adj, tcExtra: tcX[i] || 0 });
   }
   const tot = {};
   ['IB', 'DS', 'NET', 'OI', 'N', 'C', 'V', 'VI', 'FX', 'F', 'TC', 'EBITDA', 'DA', 'RN'].forEach(k => (tot[k] = sum(u.map(x => x[k]))));
@@ -166,7 +176,7 @@ export function pyg(p, H, L, r, opts = {}) {
       if (!b && !lp && !(x && code === 'PI' && i === 0)) return;
       let y;
       if (!x) y = code === 'X' ? b : b;
-      else if (code === 'IB') y = b * (1 + price) * x.vol;
+      else if (code === 'IB') y = H.IB[i] ? b / H.IB[i] * x.IB : 0;
       else if (code === 'DS') y = H.DS[i] ? b / H.DS[i] * x.DS : 0;
       else if (code === 'N') { const NK = nomK(); y = lp != null ? lp : b * NK.arr * (1 + NK.k * (sh * sm + (1 - sh) * ipc)); }
       else if (code === 'PI') y = i === 0 ? esicV : 0;

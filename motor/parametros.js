@@ -16,6 +16,11 @@ export const FIXED = {
   volShare: [1, 1, 1, 1, 1, 1, 0.6817577359],
   /* Ajuste del descuento 2027 por mezcla de programas, facturación 2026 (Supuestos 2.6c del Excel v19) */
   dMix: [0.022, 0, 0, 0, 0, 0, 0.00824926860439],
+  /* Ingreso de Planeación académica (2026-12): parte del ingreso bruto de cada unidad que se reemplaza por el cálculo
+     de Planeación académica cuando la versión lo trae. Pregrado Sabaneta: todo menos derechos pecuniarios e inscripciones
+     (≈1,7% del neto 2027, auxiliar 2026); especializaciones y maestrías/MBA de Sabaneta: todo; Barranquilla: solo la
+     matrícula de pregrado (volShare menos derechos ≈2,84%). El resto de la unidad sigue con el cálculo del presupuesto. */
+  parteAcademica: [1 - 0.01697, 1, 1, 0, 0, 0, 0.6817577359 - 0.02839],
   /* Política de fundadores (Excel v20, Supuestos 5B): descuento de programas antiguos, de fundadores, peso de fundadores 2027 y entrada anual */
   fund: { S: { rA: 0.122, rN: 0.361, F: 0.353, e: 0.09 }, B: { rA: 0.268, rN: 0.458, F: 0.262, e: 0.074 } },
   fundDef: { fS: [0.30, 0.24, 0.18, 0.12], fB: [0.41, 0.36, 0.32, 0.27] },
