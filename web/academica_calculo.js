@@ -24,7 +24,7 @@ export function vCalculo(c, r, d = {}) {
   }
   const filasIng = Object.values(ing).map(o => ({ ...o, valor: o.mat ? o.bruto / o.mat : 0, valorBase: o.mat ? o.bruto / o.mat / (1 + r.price) : 0, desc: o.bruto ? o.descuentos / o.bruto : 0 }))
     .sort((a, b) => a.unidad.localeCompare(b.unidad) || JOR.indexOf(a.jornada) - JOR.indexOf(b.jornada));
-  const base = o => { const fu = Object.entries(o.fuentes).sort((a, b) => b[1] - a[1]), t = fu.reduce((s, x) => s + x[1], 0);
+  const base = o => { const t0 = Object.values(o.fuentes).reduce((s, x) => s + x, 0), fu = Object.entries(o.fuentes).filter(x => !t0 || x[1] / t0 >= 0.001).sort((a, b) => b[1] - a[1]), t = t0;
     return fu.map(([k, n]) => `${esc(k)}${fu.length > 1 && t ? ' ' + P(n / t) : ''}`).join(' · ') || '—'; };
   const totIng = u => { const xs = filasIng.filter(x => x.unidad === u); return fila([`Total ${u}`, n0(sum(xs, x => x.mat)), '', '', '', M(sum(xs, x => x.bruto)), '', M(sum(xs, x => x.descuentos)), M(sum(xs, x => x.notas)), M(sum(xs, x => x.neto))], 'total'); };
   const ingreso = caja(`1. Ingreso de matrículas ${A}`, 'Matrículas del año × valor por matrícula 2027 − descuento − notas crédito = ingreso neto',
