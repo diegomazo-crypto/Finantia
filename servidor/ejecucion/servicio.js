@@ -234,6 +234,23 @@ export async function detalleLinea(db, actor, anio, { linea, hasta = 12, unidad 
     .sort((x, y) => Math.abs(y.valor) - Math.abs(x.valor));
 }
 
+/**
+ * Lo causado a proveedores (terceros) en el año, por rubro, mes y total, de los balances por NIT cargados.
+ * Solo con el detalle sensible de Ejecución. `unidad` = índice de la unidad, o vacío para todas.
+ */
+const cacheProv = new Map();
+export async function proveedores(db, actor, anio, { unidad = '' } = {}) {
+  exigir(actor, M, 'ver'); anioValido(anio);
+  if (!veDetalleSensible(actor, M)) falla(NO_AUTORIZADO, 'El detalle por proveedor requiere el detalle sensible del módulo Ejecución');
+  const u = unidad === '' || unidad == null ? null : Number(unidad);
+  if (u != null && !(Number.isInteger(u) && u >= 0 && u < 20)) falla(DATOS_INVALIDOS, 'Unidad inválida');
+  const marca = (await db.query('SELECT count(*)::int AS n, max(cargado_en) AS en FROM ejecucion_mes WHERE anio = $1 AND terceros IS NOT NULL', [anio])).rows[0];
+  if (!marca?.n) return { anio, meses: Array(12).fill(false), antesDe: null, rubros: [] };
+  const clave = `${anio}|${u}|${marca.n}|${new Date(marca.en).getTime()}`;
+  if (!cacheProv.has(clave)) { if (cacheProv.size > 20) cacheProv.clear(); cacheProv.set(clave, await proveedoresDelAnio(db, anio, { unidad: u })); }
+  return cacheProv.get(clave);
+}
+
 /** Lo que quedó sin clasificar, acumulado a `hasta` (solo con el detalle sensible). */
 export async function sinClasificar(db, actor, anio, { hasta = 12 } = {}) {
   exigir(actor, M, 'ver');

@@ -139,7 +139,7 @@ describe('Servicio de ejecución', () => {
       assert.equal(r2.terceros, 0); assert.equal(r2.tercerosSinLlave, true);
     } finally { process.env.FINANTIA_LLAVE_NOMINA = llave; }
   });
-  test('proveedores del año anterior: lo causado a cada tercero por rubro y mes, con el saldo anterior aparte', async () => {
+  test('proveedores del año (Ejecución): lo causado a cada tercero por rubro y mes, con el saldo anterior aparte', async () => {
     const BAL10 = [
       ['INSTITUCION DE EJEMPLO'], ['Balance de Prueba por NIT (Normal)  Oct-31-2026'], ENC,
       ['51011901', '', 'GASTO DE EJEMPLO', '', '', 90, 30, 0, 120],
@@ -148,7 +148,7 @@ describe('Servicio de ejecución', () => {
     ].map(f => f.map(x => (typeof x === 'number' ? x * 1e6 : x)));
     await EJ.subirMes(db, su, 2026, 10, { nombre: 'bal10.csv', contenido: Buffer.from(csv(BAL10)) });
     try {
-      const r = await P.proveedores(db, su, 2027);
+      const r = await EJ.proveedores(db, su, 2026);
       assert.equal(r.anio, 2026); assert.equal(r.antesDe, 10); assert.equal(r.meses[9], true);
       const todos = r.rubros.flatMap(x => x.proveedores), de = n => todos.filter(p => p.nombre === n);
       const sum = (xs, f) => xs.reduce((a, p) => a + f(p), 0);
@@ -156,10 +156,10 @@ describe('Servicio de ejecución', () => {
       assert.ok(Math.abs(sum(de('PROVEEDOR EJEMPLO UNO'), p => p.meses[9]) - 20e6) < 1, 'octubre: 20 al proveedor uno');
       assert.ok(Math.abs(sum(de('PROVEEDOR EJEMPLO UNO'), p => p.antes) - 60e6) < 1, 'enero a septiembre: 60 (saldo anterior)');
       assert.ok(Math.abs(sum(todos, p => p.total) - 120e6) < 1, 'el total es el nuevo saldo de la cuenta');
-      const u0 = await P.proveedores(db, su, 2027, { unidad: '0' });
+      const u0 = await EJ.proveedores(db, su, 2026, { unidad: '0' });
       assert.ok(sum(u0.rubros, x => x.total) <= 120e6 + 1);
-      await assert.rejects(P.proveedores(db, vis, 2027), e => e.codigo === 'NO_AUTORIZADO');
-      await assert.rejects(P.proveedores(db, su, 2027, { unidad: 'x' }), e => e.codigo === 'DATOS_INVALIDOS');
+      await assert.rejects(EJ.proveedores(db, vis, 2026), e => e.codigo === 'NO_AUTORIZADO');
+      await assert.rejects(EJ.proveedores(db, su, 2026, { unidad: 'x' }), e => e.codigo === 'DATOS_INVALIDOS');
     } finally { await EJ.borrarMes(db, su, 2026, 10); }
   });
   test('quitar un balance', async () => {

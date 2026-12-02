@@ -8,6 +8,7 @@
  */
 import { $, M, Mn, P, accion, api, app, aviso, esc, fecha, modulo, nf0 } from './comun.js';
 import { vPreguntasModulo } from './preguntas.js';
+import { vProveedores } from './proveedores.js';
 import { analizar, interpretar, RUBROS, UMBRAL } from '/motor/ejecucion.js';
 
 const MESES_L = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
@@ -27,11 +28,13 @@ export async function pantallaEjecucion(anio) {
   if (est.anio !== anio) Object.assign(est, { anio, hasta: null, unidad: null, abiertos: new Set() });
   const t = await api('GET', `/api/ejecucion/${anio}`);
   const mod = modulo('EJECUCION'), lista = [...new Set([anio, ...anios])].sort((a, b) => a - b);
+  const vistas = [['tablero', 'Tablero'], ...(t.sensible ? [['proveedores', 'Proveedores']] : []), ...(mod.preguntas ? [['preguntas', 'Preguntas']] : [])];
+  if (!vistas.some(([k]) => k === est.vista)) est.vista = 'tablero';
   app.innerHTML = `
     <div class="cabeza"><div><div class="miga">Ejecución presupuestal</div><h1>Seguimiento a la ejecución ${anio}</h1>
       <p class="nota">${t.base ? 'Base de comparación: ' + esc(t.base.descripcion) : 'Todavía no hay base de comparación para este año.'}</p></div></div>
     ${lista.length > 1 ? `<nav class="pestanas" aria-label="Años">${lista.map(a => `<a href="#/ejecucion/${a}" ${a === anio ? 'aria-current="page"' : ''}>${a}</a>`).join('')}</nav>` : ''}
-    ${mod.preguntas ? `<div class="botonera" role="group" aria-label="Vista">${[['tablero', 'Tablero'], ['preguntas', 'Preguntas']].map(([k, tt]) => `<button type="button" class="btn chico ${k === est.vista ? 'primario' : ''}" data-vista="${k}" aria-pressed="${k === est.vista}">${tt}</button>`).join('')}</div>` : ''}
+    ${vistas.length > 1 ? `<div class="botonera" role="group" aria-label="Vista">${vistas.map(([k, tt]) => `<button type="button" class="btn chico ${k === est.vista ? 'primario' : ''}" data-vista="${k}" aria-pressed="${k === est.vista}">${tt}</button>`).join('')}</div>` : ''}
     <section id="ej-cuerpo"></section>
     <section id="ej-archivos"></section>`;
   app.querySelectorAll('[data-vista]').forEach(b => b.onclick = () => { est.vista = b.dataset.vista; pantallaEjecucion(anio); });
@@ -42,6 +45,7 @@ export async function pantallaEjecucion(anio) {
     sugerencias: ['¿Qué rubros se están pasando del presupuesto y por cuánto?', '¿Qué unidad va peor frente al presupuesto y por qué?', '¿Cómo vamos en ingresos netos a la fecha?', '¿Cuál fue el peor mes y qué lo explica?']
   });
   vArchivos($('#ej-archivos'), t, mod);
+  if (est.vista === 'proveedores') return vProveedores($('#ej-cuerpo'), anio, t.lineas?.names || []);
   vTablero($('#ej-cuerpo'), t, mod);
 }
 

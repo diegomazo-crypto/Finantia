@@ -235,7 +235,7 @@ async function pantallaEjercicios(anio) {
 /* =========================================================
    PRESUPUESTO · una versión
    ========================================================= */
-const PESTANAS = [['resumen', 'Estado de resultados'], ['ingresos', 'Ingresos'], ['unidades', 'Por unidad'], ['costos', 'Costos y gastos'], ['proveedores', 'Proveedores año anterior', 'sensible'], ['costo', 'Costo de prestación'], ['nomina', 'Nómina por cargo', 'sensible'], ['sensibilidad', 'Sensibilidad'], ['evaluacion', 'Evaluación del equipo', 'sensible', 2027], ['preguntas', 'Preguntas'], ['aprobacion', 'Aprobación']];
+const PESTANAS = [['resumen', 'Estado de resultados'], ['ingresos', 'Ingresos'], ['unidades', 'Por unidad'], ['costos', 'Costos y gastos'], ['costo', 'Costo de prestación'], ['nomina', 'Nómina por cargo', 'sensible'], ['sensibilidad', 'Sensibilidad'], ['evaluacion', 'Evaluación del equipo', 'sensible', 2027], ['preguntas', 'Preguntas'], ['aprobacion', 'Aprobación']];
 /* Nómina por cargo y evaluación: solo con el detalle sensible; la evaluación del equipo existe solo para 2027. */
 const pestanasDe = v => PESTANAS.filter(([k, , sens, anio]) => (!sens || modulo('PRESUPUESTO')?.detalleSensible) && (!anio || anio === v.ejercicio) && (k !== 'preguntas' || modulo('PRESUPUESTO')?.preguntas));
 let cacheVersion = null;
@@ -254,7 +254,7 @@ async function pantallaVersion(id, pestana) {
       <div class="miga"><a href="#/presupuesto/${v.ejercicio}">Presupuesto ${v.ejercicio}</a></div>
       <h1>V${v.numero} · ${esc(v.nombre)}</h1>
       <p class="nota"><span class="estado ${v.estado}">${ESTADOS[v.estado]}</span> Ronda ${v.ronda} · calculada ${fecha(r?.calculadoEn)}${v.escenario_oficial ? ' · escenario oficial: ' + v.escenario_oficial : ''}</p></div>
-      ${['resumen', 'supuestos', 'proveedores'].includes(pestana) ? '' : `<div class="acciones" role="group" aria-label="Escenario">${ESCS.map(e => `<button type="button" class="btn ${e === escenario ? 'primario' : ''}" data-esc="${e}" aria-pressed="${e === escenario}">${e}</button>`).join('')}</div>`}
+      ${['resumen', 'supuestos'].includes(pestana) ? '' : `<div class="acciones" role="group" aria-label="Escenario">${ESCS.map(e => `<button type="button" class="btn ${e === escenario ? 'primario' : ''}" data-esc="${e}" aria-pressed="${e === escenario}">${e}</button>`).join('')}</div>`}
     </div>
     <div class="kpis">
       ${kpi('Ingreso neto', r.tot.NET)} ${kpi('EBITDA', r.tot.EBITDA, P(r.tot.EBITDA / r.tot.NET) + ' del neto')}
@@ -267,7 +267,7 @@ async function pantallaVersion(id, pestana) {
   app.querySelector('.pestanas [aria-current]')?.scrollIntoView({ inline: 'center', block: 'nearest' });
   const cuerpo = $('#cuerpo');
   const fn = {
-    resumen: vResumen, ingresos: vIngresos, unidades: vUnidades, costos: vCostos, proveedores: vProveedores, costo: vCosto,
+    resumen: vResumen, ingresos: vIngresos, unidades: vUnidades, costos: vCostos, costo: vCosto,
     sensibilidad: vSensibilidad, supuestos: vSupuestos, preguntas: vPreguntas, aprobacion: vAprobacion, nomina: vNomina, evaluacion: vEvaluacion
   }[pestana] || vResumen;
   if (['ingresos', 'costo', 'sensibilidad'].includes(pestana)) cuerpo.innerHTML = '<p class="nota">Calculando…</p>';
@@ -570,45 +570,6 @@ async function vCostos(c, v, escenario) {
   anchos(c);
 }
 
-/* ---------- Proveedores del año anterior: lo causado a cada tercero por rubro, mes y total (balances por NIT de Ejecución) ---------- */
-async function vProveedores(c, v) {
-  const n = v.base.names, previo = v.ejercicio - 1;
-  const u0 = Number(almacen.leer('finantia.provUnidad') ?? -1), ui = Number.isInteger(u0) && u0 >= 0 && u0 < n.length ? u0 : -1;
-  const r0 = almacen.leer('finantia.provRubro');
-  c.innerHTML = '<p class="nota">Calculando…</p>';
-  let r; try { r = await api('GET', `/api/presupuesto/ejercicios/${v.ejercicio}/proveedores?unidad=${ui < 0 ? '' : ui}`); }
-  catch (e) { c.innerHTML = `<div class="tarjeta"><h2>Proveedores ${previo}</h2><p class="nota">${esc(e.message)}</p></div>`; return; }
-  const nombreR = k => EERR.find(x => x[0] === k)?.[1] || k;
-  const orden = k => { const i = EERR.findIndex(x => x[0] === k); return i < 0 ? 99 : i; };
-  const R = r.rubros.sort((a, b) => orden(a.rubro) - orden(b.rubro)), rk = R.some(x => x.rubro === r0) ? r0 : '';
-  const ver = R.filter(x => !rk || x.rubro === rk);
-  const mesesV = r.meses.map((m, i) => m ? i : -1).filter(i => i >= 0), conAntes = r.antesDe != null;
-  const cab = `<th>Rubro · proveedor</th>${conAntes ? `<th>${MESES[0]}–${MESES[r.antesDe - 2]}</th>` : ''}${mesesV.map(i => `<th>${MESES[i]}</th>`).join('')}<th>Total</th><th class="pct">%</th>`;
-  const T = ver.reduce((a, x) => a + x.total, 0);
-  const sumaR = (x, f) => x.proveedores.reduce((a, p) => a + f(p), 0);
-  const celdas = (antes, meses, tot) => `${conAntes ? `<td>${Mn(antes)}</td>` : ''}${mesesV.map(i => `<td class="${cls(meses[i])}">${Mn(meses[i])}</td>`).join('')}<td><b>${Mn(tot)}</b></td><td class="pct">${T ? P(tot / T) : '—'}</td>`;
-  const filas = ver.map(x => {
-    const id = `pr-${x.rubro}`, ms = Array.from({ length: 12 }, (_, i) => sumaR(x, p => p.meses[i]));
-    return `<tr class="det"><td>${botonAbrir(id, `${nombreR(x.rubro)} <small>(${x.terceros} terceros)</small>`)}</td>${celdas(sumaR(x, p => p.antes), ms, x.total)}</tr>`
-      + x.proveedores.map(p => `<tr class="hijo n1" data-de="${id}" hidden><td>${esc(p.nombre || 'Sin nombre')}${p.nit ? ` <i>${esc(p.nit)}</i>` : ''}</td>${celdas(p.antes, p.meses, p.total)}</tr>`).join('');
-  }).join('');
-  const TM = Array.from({ length: 12 }, (_, i) => ver.reduce((a, x) => a + sumaR(x, p => p.meses[i]), 0)), TA = ver.reduce((a, x) => a + sumaR(x, p => p.antes), 0);
-  const cargados = mesesV.map(i => MESES[i]).join(', ');
-  c.innerHTML = `<div class="tarjeta"><h2>Proveedores ${previo} por rubro · ${ui < 0 ? 'Total CEIPA' : esc(n[ui])}</h2>
-    <p class="nota">Millones de pesos. Lo causado (gasto contable) a cada tercero en ${previo}, por mes y en total, según los balances de prueba por NIT cargados en Ejecución${cargados ? ` (meses con detalle por NIT: ${cargados})` : ''}${conAntes ? `; la columna ${MESES[0]}–${MESES[r.antesDe - 2]} es el saldo acumulado que trae el balance de ${MESES[r.antesDe - 1]}` : ''}. Sin nómina ni cátedra. Cada movimiento se clasifica en su rubro y unidad como en Ejecución y se reparte entre los terceros de la cuenta según su movimiento del mes; el balance por NIT no trae centro de costos, así que la unidad es aproximada. Es lo causado, no lo pagado: los pagos (egresos) no están en el balance.</p>
-    <div class="fila-drill">
-      <label>Ver <select id="pv-unidad">${['Total CEIPA', ...n].map((t, i) => `<option value="${i - 1}" ${i - 1 === ui ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select></label>
-      <label>Rubro <select id="pv-rubro"><option value="">Todos los rubros</option>${R.map(x => `<option value="${x.rubro}" ${x.rubro === rk ? 'selected' : ''}>${nombreR(x.rubro)}</option>`).join('')}</select></label>
-      <button type="button" class="btn" id="pv-cerrar">Cerrar todo</button>
-    </div>
-    ${R.length ? `<div class="tabla-cont"><table id="t-prov"><thead><tr>${cab}</tr></thead><tbody>${filas}
-      <tr class="total"><td>Total</td>${celdas(TA, TM, T)}</tr></tbody></table></div>`
-      : `<p class="nota">No hay balances por NIT de ${previo} cargados en Ejecución. Cárguelos en Ejecución › ${previo} (el balance de prueba por NIT de Contai de cada mes) y esta pestaña se llena sola.</p>`}
-    <p class="nota">Por rubro se muestran hasta 60 terceros; el resto se agrupa en «Otros».</p></div>`;
-  if (R.length) $('#pv-cerrar').onclick = arbol($('#t-prov'));
-  $('#pv-unidad').onchange = e => { almacen.poner('finantia.provUnidad', e.target.value); vProveedores(c, v); };
-  $('#pv-rubro').onchange = e => { almacen.poner('finantia.provRubro', e.target.value); vProveedores(c, v); };
-}
 
 /* ---------- supuestos ---------- */
 const SUP_ESC = [

@@ -112,7 +112,6 @@ export function rutasApi(db, auth, asistente, nomina) {
     ruta('DELETE', '/api/presupuesto/nomina/:id', ({ actor, params }) => nomina.retirar(db, actor, entero(params.id))),
 
     /* Evaluación del presupuesto del equipo (solo 2027; requiere el detalle sensible) */
-    ruta('GET', '/api/presupuesto/ejercicios/:anio/proveedores', ({ actor, params, query }) => P.proveedores(db, actor, entero(params.anio), { unidad: query.unidad ?? '' })),
     ruta('GET', '/api/presupuesto/ejercicios/:anio/terceros', ({ actor, params, query }) => P.tercerosCuenta(db, actor, entero(params.anio), { cuenta: query.cuenta, cc: query.cc || '' })),
     ruta('GET', '/api/presupuesto/ejercicios/:anio/evaluacion', async ({ actor, params }) => ({ evaluacion: await EV.obtenerEvaluacion(db, actor, entero(params.anio)) })),
     ruta('PUT', '/api/presupuesto/ejercicios/:anio/evaluacion', ({ actor, params, body }) => EV.cargarEvaluacion(db, actor, entero(params.anio), body)),
@@ -123,6 +122,7 @@ export function rutasApi(db, auth, asistente, nomina) {
     ruta('GET', '/api/ejecucion/:anio/lineas/:li', ({ actor, params, query }) => EJ.detalleLinea(db, actor, entero(params.anio), {
       linea: entero(params.li), hasta: query.hasta ? entero(query.hasta) : 12, unidad: query.unidad != null && query.unidad !== '' ? entero(query.unidad) : null
     })),
+    ruta('GET', '/api/ejecucion/:anio/proveedores', ({ actor, params, query }) => EJ.proveedores(db, actor, entero(params.anio), { unidad: query.unidad ?? '' })),
     ruta('GET', '/api/ejecucion/:anio/sin-clasificar', ({ actor, params, query }) => EJ.sinClasificar(db, actor, entero(params.anio), { hasta: query.hasta ? entero(query.hasta) : 12 })),
     ruta('POST', '/api/ejecucion/:anio/base', ({ actor, params, body, headers }) => EJ.subirBase(db, actor, entero(params.anio), { nombre: nombreDe(headers), contenido: body }), { crudo: EJ.TAMANO_MAXIMO }),
     ruta('DELETE', '/api/ejecucion/:anio/base', ({ actor, params }) => EJ.borrarBase(db, actor, entero(params.anio))),
