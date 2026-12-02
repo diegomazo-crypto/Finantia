@@ -321,6 +321,26 @@ function puenteExcedente(v) {
     </tbody></table></div></div>`;
 }
 
+/* Selector de nómina en el estado de resultados: qué cargos del plan por persona se costean (como en la pestaña de nómina).
+   Cambiarlo recalcula la versión; solo en borrador y con permiso de edición y detalle sensible. */
+const MODOS_NOMINA = [['plan', 'Solo cargos nuevos (plan del equipo)'], ['cont', 'Sin vacantes ni cargos nuevos'], ['vac', 'Solo vacantes'], ['ambos', 'Vacantes y cargos nuevos']];
+function selectorNomina(v) {
+  const mod = modulo('PRESUPUESTO'), np = v.supuestos?.nominaPlan, actual = np?.modo || '';
+  const puede = mod?.editar && mod?.detalleSensible && v.estado === 'BORRADOR';
+  const ops = [...(np ? [] : [['', 'Nómina de los datos base']]), ...MODOS_NOMINA];
+  return `<label>Nómina: cargos a costear <select id="eerr-nomina" ${puede ? '' : 'disabled'} title="${puede ? 'Recalcula la versión con el plan de nómina por persona' : v.estado !== 'BORRADOR' ? 'Solo se cambia en una versión en borrador' : 'Requiere permiso de edición y detalle sensible'}">${ops.map(([k, t]) => `<option value="${k}" ${k === actual ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select></label>${np ? ` <span class="nota">${Mn(np.total)} M</span>` : ''}`;
+}
+function activarSelectorNomina(v) {
+  const s = $('#eerr-nomina'); if (!s || s.disabled) return;
+  s.onchange = async () => {
+    const np = v.supuestos?.nominaPlan; s.disabled = true;
+    try {
+      await accion(() => api('POST', `/api/presupuesto/versiones/${v.id}/nomina`, s.value ? { modo: s.value, personas: np?.personas || {}, ajustes: np?.ajustes || {} } : { modo: null }), 'Nómina aplicada y versión recalculada');
+      cacheVersion = null; await pantallaVersion(v.id, 'resumen');
+    } catch { s.value = np?.modo || ''; s.disabled = false; }
+  };
+}
+
 async function vResumen(c, v) {
   const b0 = v.base.eerr2026, R = v.resultados, BU = v.base.eerr2026Unidades, n = v.base.names;
   const D = await detalleSeguro(v), aux = !!D?.DD;
@@ -388,6 +408,7 @@ async function vResumen(c, v) {
     <div class="fila-drill">
       <label>Ver <select id="ver-unidad">${['Total CEIPA', ...n].map((t, i) => `<option value="${i - 1}" ${i - 1 === ui ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select></label>
       <button type="button" class="btn" id="cerrar-todo">Cerrar todo</button>
+      ${selectorNomina(v)}
     </div>
     <div class="tabla-cont"><table id="t-eerr"><thead><tr><th>Rubro${ui < 0 ? '' : ' · ' + esc(n[ui])}</th><th>2026E</th><th class="pct">%</th>${ESCS.map(e => `<th>${e}</th><th class="pct">%</th>`).join('')}<th>Var. Mod.</th></tr></thead><tbody>
     ${EERR.map(([k, t, tipo]) => {
@@ -403,6 +424,7 @@ async function vResumen(c, v) {
   $('#cerrar-todo').onclick = arbol($('#t-eerr'));
   $('#t-eerr').addEventListener('click', e => { const b = e.target.closest('[data-terc]'); if (b) abrirTerceros(b); });
   $('#ver-unidad').onchange = e => { almacen.poner('finantia.eerrUnidad', e.target.value); vResumen(c, v); };
+  activarSelectorNomina(v);
 }
 
 async function vUnidades(c, v, escenario) {
