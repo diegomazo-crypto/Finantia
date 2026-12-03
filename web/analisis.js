@@ -339,7 +339,7 @@ export async function vIngresos(c, v, escenario, ctx) {
         <tr class="sub"><td>Ingreso bruto</td><td>${Mn(ib26)}</td>${puente.map(x => `<td>${Mn(x.IB)}</td>`).join('')}</tr>
         <tr class="det"><td>− Descuentos y becas</td><td>${Mn(ds26)}</td>${puente.map(x => `<td>${Mn(x.DS)}</td>`).join('')}</tr>
         <tr class="sub"><td>Ingreso neto</td><td>${Mn(ib26 - ds26)}</td>${puente.map(x => `<td>${Mn(x.NET)}</td>`).join('')}</tr>
-        <tr class="det"><td>+ Otros ingresos (con ESIC)</td><td>${Mn(sum(H.OI))}</td>${puente.map(x => `<td>${Mn(x.OI)}</td>`).join('')}</tr>
+        <tr class="det"><td>+ Otros ingresos (con ESIC${IA && IA.oiFx ? '; sin la diferencia en cambio de 2026E, que no se repite' : ''})</td><td>${Mn(sum(H.OI))}</td>${puente.map(x => `<td>${Mn(x.OI)}</td>`).join('')}</tr>
         <tr class="total"><td>Ingreso total</td><td>${Mn(ib26 - ds26 + sum(H.OI))}</td>${puente.map(x => `<td>${Mn(x.NET + x.OI)}</td>`).join('')}</tr>
       </tbody></table></div></div>
 

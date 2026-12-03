@@ -12,7 +12,7 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { crearModelo, DEFAULTS, ESCS, FIXED, lineasMensuales } from '../../motor/index.js';
-import { resumenVigente, COMPONENTES_INGRESO, FAMILIA_AJUSTE, parteEspecializacion, parteCuentas, esMaestria, descuentoMaestria26, otrosNoAcademicos, otrosFoto } from '../../motor/presupuesto.js';
+import { resumenVigente, COMPONENTES_INGRESO, FAMILIA_AJUSTE, parteEspecializacion, parteCuentas, esMaestria, descuentoMaestria26, otrosNoAcademicos, otrosFoto, difCambioOI } from '../../motor/presupuesto.js';
 import { tercerosDelAnio, repartirTerceros } from '../ejecucion/servicio.js';
 import { exigir, veDetalleSensible } from '../admin/permisos.js';
 import { registrar } from '../admin/bitacora.js';
@@ -440,12 +440,15 @@ async function fotoAcademica(db, v0, { r, baseId }, actorId) {
     const t = de('Tradicional'), vv = de('Vértice');
     if (t.c + t.m > 0 && vv.c + vv.m > 0) catedra[i] = { t, v: vv, ref: [refV[0][i].docRegla, refV[1][i].docRegla] };
   }
-  return { foto: { unidades, ...(Object.keys(catedra).length ? { catedra } : {}), fuente: { baseAcademica: baseId, anio: r.anioObjetivo, incremento: r.price, tomadoEn: new Date().toISOString(), tomadoPor: actorId } } };
+  /* diferencia en cambio de los otros ingresos 2026E por unidad, que no se proyecta (auditoría M2); va en la foto porque
+     sale del auxiliar contable, que no llega a quien no tiene el detalle sensible */
+  const fx = difCambioOI(datos);
+  return { foto: { unidades, ...(Object.keys(catedra).length ? { catedra } : {}), ...(fx ? { oiFx: fx } : {}), fuente: { baseAcademica: baseId, anio: r.anioObjetivo, incremento: r.price, tomadoEn: new Date().toISOString(), tomadoPor: actorId } } };
 }
 
 /* Misma foto si coinciden las cifras al peso (la fecha no cuenta) */
 const huellaFoto = f => (f ? JSON.stringify([Object.entries(f.unidades).map(([i, x]) => [i, Math.round(x.bruto), Math.round(x.desc), Math.round(x.refIB), Math.round(x.refD * 1e6), x.parte ?? null, Math.round(x.neto26 || 0)]),
-  Object.entries(f.catedra || {}).map(([i, x]) => [i, Math.round(x.t.c), Math.round(x.t.m), Math.round(x.v.c), Math.round(x.v.m), x.ref.map(Math.round)])]) : null);
+  Object.entries(f.catedra || {}).map(([i, x]) => [i, Math.round(x.t.c), Math.round(x.t.m), Math.round(x.v.c), Math.round(x.v.m), x.ref.map(Math.round)]), (f.oiFx || []).map(Math.round)]) : null);
 const netoFoto = f => (f ? Object.fromEntries(Object.entries(f.unidades).map(([i, x]) => [i, Math.round(x.bruto - x.desc)])) : null);
 
 async function guardarFoto(db, usuarioId, versionId, foto, detalle) {
