@@ -173,7 +173,7 @@ async function pantallaSupuestos(pestana) {
   app.innerHTML = `
     <div class="cabeza"><div><div class="miga">Supuestos</div><h1>Supuestos${v ? ' ' + v.ejercicio : ''}</h1>
       <p class="nota">Cada variable se define una sola vez, aquí. ${P_ ? 'Los del presupuesto pertenecen a una versión: solo un borrador se edita; una versión enviada o aprobada se ve en solo lectura (para cambiarla, cree una copia en Presupuesto).' : ''} ${A_ && P_ ? 'Planeación académica toma el incremento de matrícula, el IPC, las metas y los topes del escenario Moderado de la versión vigente del año (la aprobada; si no hay, la de número más alto).' : ''}</p></div>
-      <div class="acciones">${P_ && v ? `<label class="campo">Versión del presupuesto <select id="sup-version">${delAnio.map(x => `<option value="${x.id}" ${x.id === v.id ? 'selected' : ''}>V${x.numero} · ${esc(x.nombre)} (${ESTADOS[x.estado]})</option>`).join('')}</select></label>` : ''}
+      <div class="acciones" style="align-items:flex-end">${P_ && v ? `<label class="campo">Versión del presupuesto <select id="sup-version">${delAnio.map(x => `<option value="${x.id}" ${x.id === v.id ? 'selected' : ''}>V${x.numero} · ${esc(x.nombre)} (${ESTADOS[x.estado]})</option>`).join('')}</select></label>` : ''}
         ${(P_ && v) || A_ ? `<button class="btn" type="button" id="sx-bajar" title="Todos los supuestos en un libro de Excel para editarlos">⬇ Exportar a Excel</button>` : ''}
         ${(P_ && v && modulo('PRESUPUESTO').editar) || (A_ && modulo('ACADEMICA').editar) ? `<label class="btn" title="Sube el libro editado: primero se muestran los cambios">⬆ Subir Excel editado<input type="file" id="sx-subir" accept=".xlsx" hidden></label>` : ''}</div></div>
     <section id="sx-revision"></section>
