@@ -450,6 +450,7 @@ describe('Servicio de planeación académica', () => {
     /* otros ingresos (lo que Planeación académica no calcula) cargados en Supuestos */
     assert.throws(() => P.validarSupuestos({ ingresosOtros: { 1: { bruto: 1e6, desc: 0 } } }), /no tiene otros ingresos/);
     assert.throws(() => P.validarSupuestos({ ingresosOtros: { 3: { bruto: 1e6, desc: 1.2 } } }), /descuento/);
+    assert.throws(() => P.validarSupuestos({ ingresosOtros: { 5: { bruto: 1e6, desc: 0 } } }), /meta de ventas/, 'URE tiene un solo dueño');
     const sinOt = await P.obtenerVersion(db, su, w), mS = crearModelo(datos, sinOt.supuestos), rS = mS.run(mS.params.Moderado).units;
     assert.ok(Math.abs(rS[3].IBot - rS[3].IBmodelo) < 1 && rS[3].otrosCargados === false, 'sin cargar, Plus es el cálculo');
     await P.editarSupuestos(db, su, w, { ingresosOtros: { 3: { bruto: 900e6, desc: 0.1 }, 6: { bruto: 300e6, desc: 0.2 } } });

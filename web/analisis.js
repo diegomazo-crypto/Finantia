@@ -173,8 +173,8 @@ export async function vSupuestosOperativos(c, v, ctx) {
 }
 
 /* Ingresos que Planeación académica no calcula: se cargan aquí (valor del escenario Moderado); vacío = cálculo. */
-const NOMBRE_OTROS = { 0: 'Derechos pecuniarios y otros (pregrado Sabaneta)', 3: 'Plus', 4: 'Extensión', 5: 'URE', 6: 'Barranquilla: posgrado, derechos pecuniarios y otros' };
-const UNIDADES_OTROS = [0, 3, 4, 5, 6];
+const NOMBRE_OTROS = { 0: 'Derechos pecuniarios y otros (pregrado Sabaneta)', 3: 'Plus', 4: 'Extensión', 5: 'URE (meta de ventas)', 6: 'Barranquilla: posgrado, derechos pecuniarios y otros' };
+const UNIDADES_OTROS = [0, 3, 4, 6]; /* URE no: su dueño es la meta de ventas */
 function tarjetaOtros(v, modelo, H, ed) {
   const F = motor.FIXED, r = modelo.run(modelo.params.Moderado), O = v.supuestos?.ingresosOtros || {};
   const m1 = x => +(x / 1e6).toFixed(1);
@@ -189,7 +189,7 @@ function tarjetaOtros(v, modelo, H, ed) {
     return `<tr><td class="izq">${esc(NOMBRE_OTROS[i])}</td><td>${Mn(H.IB[i] * s)}</td><td>${Mn(calcB)}</td><td>${P(calcD)}</td>${celdas}<td>${Mn(net)}</td><td class="izq">${u.otrosCargados ? '✓ Cargado' : 'Cálculo'}</td></tr>`;
   }).join('');
   return `<div class="tarjeta"><h2>Otros ingresos (lo que Planeación académica no calcula)</h2>
-    <p class="nota">La matrícula la calcula Planeación académica. Estas líneas no: si se deja en blanco, cada una sale del bruto 2026E × (1 + incremento de matrícula) × volumen (columna «Cálculo»); si se carga un valor, ese es el bruto del escenario Moderado y Pesimista, Optimista y la sensibilidad lo mueven con el precio, el volumen y los puntos de descuento del escenario. Borrar el bruto vuelve al cálculo. El desglose está en Presupuesto › Ingresos. Millones de pesos.</p>
+    <p class="nota">La matrícula la calcula Planeación académica; estas líneas no. URE no está aquí porque se presupuesta con su meta de ventas (arriba). Si se deja en blanco, cada una sale del bruto 2026E × (1 + incremento de matrícula) × volumen (columna «Cálculo»); si se carga un valor, ese es el bruto del escenario Moderado y Pesimista, Optimista y la sensibilidad lo mueven con el precio, el volumen y los puntos de descuento del escenario. Borrar el bruto vuelve al cálculo. El desglose está en Presupuesto › Ingresos. Millones de pesos.</p>
     <div class="tabla-cont"><table><thead><tr><th class="izq">Línea</th><th>Bruto 2026E</th><th>Cálculo: bruto Moderado</th><th>Cálculo: descuento</th><th>Cargado: bruto Moderado</th><th>Cargado: descuento %</th><th>Neto Moderado</th><th class="izq">Fuente</th></tr></thead><tbody>${filas}
       <tr class="total"><td class="izq">Total</td><td>${Mn(t26)}</td><td></td><td></td><td>${Mn(tb)}</td><td></td><td>${Mn(tn)}</td><td></td></tr></tbody></table></div>
     ${ed ? '<div class="acciones"><button class="btn" type="button" id="guardar-otros" disabled>Guardar otros ingresos</button></div>' : ''}</div>`;
@@ -202,7 +202,7 @@ function tarjetaDesglose(r, n, escenario) {
   const filas = r.units.map((u, i) => {
     const s = F.parteAcademica[i];
     const pa = s > 0 ? linea(NOMBRE_PA[i] || 'Matrícula', u.academica ? 'Planeación académica' : 'Cálculo (sin Planeación académica)', u.IBpa, u.DSpa) : '';
-    const ot = s < 1 ? linea(NOMBRE_OTROS[i] || 'Otros', u.otrosCargados ? '✓ Supuestos (cargado)' : 'Cálculo: 2026E × incremento × volumen', u.IBot, u.DSot) : '';
+    const ot = s < 1 ? linea(NOMBRE_OTROS[i] || 'Otros', i === 5 ? 'Meta de ventas en Supuestos' : u.otrosCargados ? '✓ Supuestos (cargado)' : 'Cálculo: 2026E × incremento × volumen', u.IBot, u.DSot) : '';
     return `<tr class="sub"><td class="izq" colspan="2">${esc(n[i])}</td><td>${Mn(u.IB)}</td><td>${P(u.IB ? u.DS / u.IB : null)}</td><td>${Mn(u.DS)}</td><td>${Mn(u.NET)}</td></tr>${pa}${ot}`;
   }).join('');
   return `<div class="tarjeta"><h2>Desglose del ingreso · ${esc(escenario)}</h2>

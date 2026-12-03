@@ -147,6 +147,7 @@ export function validarSupuestos(s) {
       for (const [u, x] of Object.entries(O)) {
         if (!(Number(u) in FIXED.parteAcademica) || FIXED.parteAcademica[Number(u)] >= 1) err(`ingresosOtros: unidad ${u} no tiene otros ingresos`);
         if (x === null) continue;
+        if (Number(u) === 5) err('ingresosOtros: URE se presupuesta con su meta de ventas, no aquí');
         if (!x || typeof x !== 'object' || !NUM(x.bruto) || x.bruto < 0 || x.bruto > 1e12 || !NUM(x.desc) || x.desc < 0 || x.desc > 0.95) err(`ingresosOtros.${u}: bruto en pesos y descuento entre 0 y 95%`);
         if (Object.keys(x).some(k2 => !['bruto', 'desc', 'refIB', 'refD'].includes(k2))) err(`ingresosOtros.${u}: clave desconocida`);
       }
@@ -276,7 +277,7 @@ export async function editarSupuestos(db, actor, versionId, cambios) {
     if (cambios.ingresosOtros) {
       /* null = volver al cálculo; lo cargado guarda con qué bruto y descuento del Moderado se escribió, para mover los escenarios */
       const O = { ...(nuevo.ingresosOtros || {}) };
-      for (const [u, x] of Object.entries(O)) if (x === null) delete O[u];
+      for (const [u, x] of Object.entries(O)) if (x === null || u === '5') delete O[u];
       const { modelo } = await modeloDe(t, { ...v, supuestos: { ...nuevo, ingresosOtros: undefined } });
       const ref = modelo.run(modelo.params.Moderado).units;
       for (const u of Object.keys(cambios.ingresosOtros)) if (O[u]) O[u] = { bruto: O[u].bruto, desc: O[u].desc, refIB: ref[u].IBmodelo, refD: ref[u].descModelo };

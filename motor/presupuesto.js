@@ -134,7 +134,8 @@ export function compute(p, H, opts = {}) {
       IBpa = A.bruto * k; DSpa = IBpa * dA;
     }
     /* Otros ingresos cargados en Supuestos (valor del escenario Moderado), movidos igual entre escenarios */
-    const O = opts.otros && opts.otros[i];
+    /* URE no: su dueño es la meta de ventas (Supuestos › Ingresos y metas comerciales) */
+    const O = i !== 5 && opts.otros && opts.otros[i];
     let IBot = IBm * (1 - s), DSot = IBm * (1 - s) * d;
     if (O && s < 1) {
       const k = O.refIB ? IBm / O.refIB : 1;
