@@ -31,3 +31,11 @@ test('validación de los ajustes por rubro', () => {
   assert.throws(() => validarSupuestos({ ajustesRubro: { '12.9': { modo: 'pct', valor: 0.1, nota: 'abc' } } }), /línea.unidad/);
   assert.throws(() => validarSupuestos({ ajustesRubro: { '12.0': { modo: 'pct', valor: 9, nota: 'abc' } } }), /variación/);
 });
+
+test('la foto de Planeación académica puede reemplazar una parte mayor de la unidad (Barranquilla con especializaciones)', () => {
+  const sin = crearModelo(datos, {}), r0 = sin.run(sin.params.Moderado).units[6];
+  const foto = { unidades: { 6: { bruto: 5e9, desc: 1e9, refIB: r0.IBmodelo, refD: r0.descModelo, parte: 0.8 } } };
+  const m = crearModelo(datos, { ingresoAcademico: foto }), u = m.run(m.params.Moderado).units[6];
+  assert.ok(Math.abs(u.IBot - r0.IBmodelo * 0.2) < 1 && Math.abs(u.IBpa - 5e9) < 1 && u.parte === 0.8);
+  assert.ok(Math.abs(m.escenario('Moderado').pyg.units[6].IB - u.IB) < 1, 'el estado de resultados usa el mismo bruto');
+});

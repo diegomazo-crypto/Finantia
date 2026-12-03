@@ -12,7 +12,7 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { crearModelo, DEFAULTS, ESCS, FIXED, lineasMensuales } from '../../motor/index.js';
-import { resumenVigente, FAMILIA_AJUSTE } from '../../motor/presupuesto.js';
+import { resumenVigente, FAMILIA_AJUSTE, parteEspecializacion } from '../../motor/presupuesto.js';
 import { tercerosDelAnio, repartirTerceros } from '../ejecucion/servicio.js';
 import { exigir, veDetalleSensible } from '../admin/permisos.js';
 import { registrar } from '../admin/bitacora.js';
@@ -370,11 +370,11 @@ async function fotoAcademica(db, v0, { r, baseId }, actorId) {
   if (!r) return { motivo: 'Planeación académica no tiene base cargada' };
   if (Number(r.anioObjetivo) !== Number(v0.ejercicio)) return { motivo: `Planeación académica proyecta ${r.anioObjetivo} y la versión es de ${v0.ejercicio}` };
   const { ingresoAcademico: _x, ...sinPA } = v0.supuestos || {};
-  const { modelo } = await modeloDe(db, { ...v0, supuestos: sinPA });
+  const { modelo, datos } = await modeloDe(db, { ...v0, supuestos: sinPA });
   const ref = modelo.run(modelo.params.Moderado).units;
-  const pos = (tipos) => {
+  const pos = (tipos, sede = 'Sabaneta') => {
     const o = { bruto: 0, desc: 0 };
-    for (const f of r.posgrado?.filas || []) if (f.unidad === 'Sabaneta' && tipos.includes(f.tipo)) { o.bruto += f.bruto || 0; o.desc += f.descuentos || 0; }
+    for (const f of r.posgrado?.filas || []) if (f.unidad === sede && tipos.includes(f.tipo)) { o.bruto += f.bruto || 0; o.desc += f.descuentos || 0; }
     return o;
   };
   const pre = u => { const x = r.ingreso?.porUnidad?.[u] || {}; return { bruto: x.bruto || 0, desc: (x.descuentos || 0) + (x.notas || 0) }; };
@@ -383,6 +383,12 @@ async function fotoAcademica(db, v0, { r, baseId }, actorId) {
   for (const [i, x] of Object.entries(comp)) {
     if (!(x.bruto > 0)) continue;
     unidades[i] = { bruto: x.bruto, desc: x.desc, refIB: ref[i].IBmodelo, refD: ref[i].descModelo };
+  }
+  /* Barranquilla: las especializaciones también salen de Planeación académica (por cohortes); reemplazan la parte de
+     2026E que está en cuentas de matrícula de especializaciones. Maestrías de Barranquilla siguen en otros ingresos. */
+  const espB = pos(['ESPECIALIZACION'], 'Barranquilla'), pE = parteEspecializacion(datos, 6);
+  if (unidades[6] && espB.bruto > 0 && pE > 0) {
+    unidades[6] = { ...unidades[6], bruto: unidades[6].bruto + espB.bruto, desc: unidades[6].desc + espB.desc, parte: FIXED.parteAcademica[6] + pE, especializaciones: { bruto: espB.bruto, desc: espB.desc } };
   }
   if (!Object.keys(unidades).length) return { motivo: 'Planeación académica no trae ingreso para llevar al presupuesto' };
   /* cátedra programada y mentores por sede y modelo; ref = la regla del presupuesto en el Moderado con ese modelo */
@@ -398,7 +404,7 @@ async function fotoAcademica(db, v0, { r, baseId }, actorId) {
 }
 
 /* Misma foto si coinciden las cifras al peso (la fecha no cuenta) */
-const huellaFoto = f => (f ? JSON.stringify([Object.entries(f.unidades).map(([i, x]) => [i, Math.round(x.bruto), Math.round(x.desc), Math.round(x.refIB), Math.round(x.refD * 1e6)]),
+const huellaFoto = f => (f ? JSON.stringify([Object.entries(f.unidades).map(([i, x]) => [i, Math.round(x.bruto), Math.round(x.desc), Math.round(x.refIB), Math.round(x.refD * 1e6), x.parte ?? null]),
   Object.entries(f.catedra || {}).map(([i, x]) => [i, Math.round(x.t.c), Math.round(x.t.m), Math.round(x.v.c), Math.round(x.v.m), x.ref.map(Math.round)])]) : null);
 const netoFoto = f => (f ? Object.fromEntries(Object.entries(f.unidades).map(([i, x]) => [i, Math.round(x.bruto - x.desc)])) : null);
 

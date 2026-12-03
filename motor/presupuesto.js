@@ -7,6 +7,14 @@
  */
 import { FIXED, DEFAULTS, SEGS, GMAX, PERIODOS_ACAD } from './parametros.js';
 
+/** ¿La cuenta contable es matrícula de especializaciones? (no derechos pecuniarios ni maestrías; por su nombre) */
+export const esEspecializacion = nombre => /posgrado|especiali/i.test(nombre) && !/derechos|maestr|mba/i.test(nombre);
+/** Parte del bruto 2026E de la unidad i en cuentas de matrícula de especializaciones (datos.DD de la línea de ingreso bruto). */
+export function parteEspecializacion(datos, i) {
+  const li = datos.L.findIndex(l => l[1] === 'IB'), DD = datos.DD && datos.DD[li];
+  if (!DD || !datos.CTN) return 0;
+  return DD.filter(e => e[0] === i && esEspecializacion((datos.CTN[e[2]] || []).join(' '))).reduce((a, e) => a + e[3], 0);
+}
 export const sum = a => a.reduce((x, y) => x + y, 0);
 export function nomK() { const m = FIXED.nomInc.mes; return { k: (13 - m) / 12, arr: 12 / ((m - 1) / (1 + FIXED.nomInc.inc26) + 13 - m) }; }
 export function dOldOf(p) { return p.des.map((d, i) => (1 - d) / (1 - FIXED.des26[i]) - 1); }
@@ -134,10 +142,11 @@ export function compute(p, H, opts = {}) {
     const IBm = H.IB[i] * (1 + price) * vol[i];
     /* Dos partes por unidad: la que calcula Planeación académica (FIXED.parteAcademica) y la que no (derechos pecuniarios,
        Plus, extensión, URE, posgrado de Barranquilla). Sin datos cargados, cada parte sale de 2026E × (1 + incremento) × volumen. */
-    const s = FIXED.parteAcademica[i];
     /* Ingreso de Planeación académica: la foto se tomó con el escenario Moderado (refIB, refD); los demás escenarios y la
-       sensibilidad la mueven en la misma proporción (precio y volumen) y con el mismo cambio de puntos de descuento. */
+       sensibilidad la mueven en la misma proporción (precio y volumen) y con el mismo cambio de puntos de descuento.
+       A.parte: parte de 2026E que reemplaza cuando la foto trae más que la parte fija (Barranquilla con especializaciones). */
     const A = opts.academica && opts.academica[i];
+    const s = A && A.parte != null ? A.parte : FIXED.parteAcademica[i];
     let IBpa = IBm * s, DSpa = IBm * s * d;
     if (A && s > 0) {
       const k = A.refIB ? IBm / A.refIB : 1;
@@ -175,7 +184,7 @@ export function compute(p, H, opts = {}) {
     const TC = N + C + Vv + VI + FX + F;
     const EBITDA = NET + OI - TC;
     const RN = EBITDA - DA;
-    u.push({ IB, DS, NET, OI, N, C, V: Vv, VI, FX, F, TC, EBITDA, DA, RN, desc: IB ? DS / IB : d, descModelo: d, IBmodelo: IBm, academica: !!(A && FIXED.parteAcademica[i] > 0), IBpa, DSpa, IBot, DSot, otrosCargados: !!(O && s < 1), vol: vol[i], volN: volN[i], nf, cin27, Cprog, Cment, ahorroTC: ahorroTC[i] * adj, tcExtra: tcX[i] || 0, catedraPA: !!cpa[i], docRegla: i === 0 ? catSab + mentors : i === 6 ? catBaq : 0 });
+    u.push({ IB, DS, NET, OI, N, C, V: Vv, VI, FX, F, TC, EBITDA, DA, RN, desc: IB ? DS / IB : d, descModelo: d, IBmodelo: IBm, academica: !!(A && s > 0), parte: s, IBpa, DSpa, IBot, DSot, otrosCargados: !!(O && s < 1), vol: vol[i], volN: volN[i], nf, cin27, Cprog, Cment, ahorroTC: ahorroTC[i] * adj, tcExtra: tcX[i] || 0, catedraPA: !!cpa[i], docRegla: i === 0 ? catSab + mentors : i === 6 ? catBaq : 0 });
   }
   const tot = {};
   ['IB', 'DS', 'NET', 'OI', 'N', 'C', 'V', 'VI', 'FX', 'F', 'TC', 'EBITDA', 'DA', 'RN'].forEach(k => (tot[k] = sum(u.map(x => x[k]))));
