@@ -313,15 +313,19 @@ export async function vIngresos(c, v, escenario, ctx) {
   const dN = Object.fromEntries(ESCS.map(e => [e, effNew(modelo.params[e], metas)]));
   const mae = maeIB(p, metas);
   const IA = v.supuestos?.ingresoAcademico, conPA = !!IA;
+  // Volumen de cada unidad: el mismo del motor. En las unidades de Planeación académica es el implícito sobre el neto
+  // (u.vol); en las demás, el bruto sobre 2026E × (1 + matrícula). El total pondera por el bruto 2026E.
+  const volPuente = (u, i) => u.academica || !H.IB[i] ? u.vol : u.IB / H.IB[i] / (1 + p.price);
+  const volTot = ib26 ? r.units.reduce((a, u, i) => a + H.IB[i] * volPuente(u, i), 0) / ib26 : 0;
 
   c.innerHTML = `${avisoCuadre(cuadra)}
     ${tarjetaAcademica(v, IA, r, n, escenario, ed)}
     ${tarjetaDesglose(r, n, escenario, datos, IA)}
     <div class="tarjeta"><h2>Puente del ingreso por unidad · ${escenario}</h2>
-      <p class="nota">${conPA ? 'La matrícula de pregrado (Sabaneta y Barranquilla), especializaciones y maestrías de Sabaneta es la que calcula Planeación académica con la programación académica (marcadas PA; el volumen es el implícito). Lo que Planeación académica no calcula (derechos pecuniarios, Plus, extensión, URE, posgrado de Barranquilla) es lo cargado en Supuestos › Ingresos o, si no se cargó, el bruto 2026E × (1 + incremento de matrícula) × volumen.' : `Ingreso bruto ${v.ejercicio} = ingreso bruto 2026E × (1 + incremento de matrícula) × factor de volumen. Esta versión no tiene el ingreso de Planeación académica.`} Millones de pesos.</p>
+      <p class="nota">${conPA ? 'La matrícula de pregrado (Sabaneta y Barranquilla), especializaciones y maestrías de Sabaneta es la que calcula Planeación académica con la programación académica (marcadas PA; el volumen es el implícito, medido sobre el ingreso neto como en el cálculo de costos). Lo que Planeación académica no calcula (derechos pecuniarios, Plus, extensión, URE, posgrado de Barranquilla) es lo cargado en Supuestos › Ingresos o, si no se cargó, el bruto 2026E × (1 + incremento de matrícula) × volumen.' : `Ingreso bruto ${v.ejercicio} = ingreso bruto 2026E × (1 + incremento de matrícula) × factor de volumen. Esta versión no tiene el ingreso de Planeación académica.`} Millones de pesos.</p>
       <div class="tabla-cont"><table><thead><tr><th>Unidad</th><th>Bruto 2026E</th><th>Matrícula</th><th>Volumen</th><th>Bruto ${v.ejercicio}</th><th>Descuento</th><th>Descuentos</th><th>Neto ${v.ejercicio}</th><th>Var. neto</th></tr></thead><tbody>
-      ${r.units.map((u, i) => { const n26 = H.IB[i] - H.DS[i]; return `<tr><td>${esc(n[i])}</td><td>${Mn(H.IB[i])}</td><td>${P(p.price)}</td><td>${nf1.format(H.IB[i] ? u.IB / H.IB[i] / (1 + p.price) * 100 : u.vol * 100)}%${u.academica ? ' <span class="nota" title="Bruto de Planeación académica">PA</span>' : ''}</td><td>${Mn(u.IB)}</td><td>${P(u.desc)}</td><td>${Mn(u.DS)}</td><td>${Mn(u.NET)}</td><td class="${cls(u.NET - n26)}">${P(n26 ? u.NET / n26 - 1 : null)}</td></tr>`; }).join('')}
-      <tr class="total"><td>Total</td><td>${Mn(ib26)}</td><td></td><td>${nf1.format(r.tot.IB / ib26 / (1 + p.price) * 100)}%</td><td>${Mn(r.tot.IB)}</td><td>${P(r.tot.DS / r.tot.IB)}</td><td>${Mn(r.tot.DS)}</td><td>${Mn(r.tot.NET)}</td><td>${P(r.tot.NET / (ib26 - ds26) - 1)}</td></tr>
+      ${r.units.map((u, i) => { const n26 = H.IB[i] - H.DS[i]; return `<tr><td>${esc(n[i])}</td><td>${Mn(H.IB[i])}</td><td>${P(p.price)}</td><td>${nf1.format(volPuente(u, i) * 100)}%${u.academica ? ' <span class="nota" title="Volumen implícito de Planeación académica, medido sobre el ingreso neto (el mismo que usa el cálculo de costos)">PA</span>' : ''}</td><td>${Mn(u.IB)}</td><td>${P(u.desc)}</td><td>${Mn(u.DS)}</td><td>${Mn(u.NET)}</td><td class="${cls(u.NET - n26)}">${P(n26 ? u.NET / n26 - 1 : null)}</td></tr>`; }).join('')}
+      <tr class="total"><td>Total</td><td>${Mn(ib26)}</td><td></td><td>${nf1.format(volTot * 100)}%</td><td>${Mn(r.tot.IB)}</td><td>${P(r.tot.DS / r.tot.IB)}</td><td>${Mn(r.tot.DS)}</td><td>${Mn(r.tot.NET)}</td><td>${P(r.tot.NET / (ib26 - ds26) - 1)}</td></tr>
       </tbody></table></div></div>
 
     ${conPA ? '' : '<div class="tarjeta" id="ing-intake"></div>'}
