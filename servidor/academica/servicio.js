@@ -259,6 +259,7 @@ function validarSupuestos(s) {
   if (s.sinGrupo != null && !(Array.isArray(s.sinGrupo) && s.sinGrupo.length <= 50 && s.sinGrupo.every(x => typeof x === 'string' && x.length <= 150))) falla(DATOS_INVALIDOS, 'Núcleos sin grupo inválidos');
   if (s.gruposCompartidos != null && !(Array.isArray(s.gruposCompartidos) && s.gruposCompartidos.length <= 30 && s.gruposCompartidos.every(g => g && typeof g.nombre === 'string' && g.nombre.trim() && g.nombre.length <= 150 && Array.isArray(g.nucleos) && g.nucleos.length >= 2 && g.nucleos.length <= 20 && g.nucleos.every(x => typeof x === 'string' && x.length <= 150)))) falla(DATOS_INVALIDOS, 'Grupos compartidos inválidos');
   if (s.nocturnaBarranquillaPropia != null && typeof s.nocturnaBarranquillaPropia !== 'boolean') falla(DATOS_INVALIDOS, 'Valor inválido en nocturna de Barranquilla');
+  if (s.hibridasJuntas != null && typeof s.hibridasJuntas !== 'boolean') falla(DATOS_INVALIDOS, 'Valor inválido en híbridas juntas');
   if (s.mellizos != null && ![true, false, 'abiertos'].includes(s.mellizos)) falla(DATOS_INVALIDOS, 'Valor inválido en mellizos');
   if (s.metasPrograma != null) {
     const M = s.metasPrograma;

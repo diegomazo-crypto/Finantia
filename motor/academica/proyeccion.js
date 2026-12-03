@@ -44,6 +44,7 @@ export const SUPUESTOS_ACADEMICOS = {
     { nombre: 'INTRODUCCION A LAS INGENIERIAS', nucleos: ['INTRODUCCION A LA INGENIERIA DE SISTEMAS', 'INTRODUCCION A LA INGENIERIA INDUSTRIAL',
       'INTRODUCCION A LA INGENIERIA ROBOTICA', 'INTRODUCCION A LA INGENIERIA FINANCIERA Y DE RIESGOS', 'INTRODUCCION A LA INGENIERIA AMBIENTAL'] }
   ],  /* núcleos que el estudiante cursa sin grupo programado (como lo hace el equipo) */
+  hibridasJuntas: true,                 /* híbrida virtual (HV) y nocturna (HN) en los mismos grupos (Diego, 2026-12-03) */
   nocturnaBarranquillaPropia: true,     /* el híbrido nocturno de Barranquilla va en grupos propios (BN), no con Sabaneta; la virtual sí se junta */
   mellizos: 'abiertos',                 /* núcleos de 4 créditos se cursan de a dos en el periodo: true = siempre; 'abiertos' = el segundo solo si su grupo abre; false = no */
   /* metas comerciales: nuevos por programa e intake (Así Vamos 2027 en el intake 1; Barranquilla enviada aparte por Diego; los intakes 2 a 5
@@ -169,7 +170,9 @@ export function proyectar(base, sup = {}) {
   const bnPropia = (u, seg) => !!S.nocturnaBarranquillaPropia && u === 'Barranquilla' && seg === 'HN';
   const segDe = (u, seg) => (bnPropia(u, seg) ? 'BN' : seg);
   /* jornada en la que el estudiante toma el núcleo: el nocturno de Barranquilla ve los comunes en BN y los específicos con Sabaneta (HN) */
-  const jor = (s, o) => (s.bq && !comunes.has(o) ? 'HN' : s.seg);
+  /* con hibridasJuntas, la híbrida virtual (HV) toma sus núcleos en los grupos de la híbrida nocturna (HN) */
+  const hvJunta = s => !!S.hibridasJuntas && s.seg === 'HV';
+  const jor = (s, o) => ((s.bq && !comunes.has(o)) || hvJunta(s) ? 'HN' : s.seg);
   /* Pensum más reciente por programa (el que toman los nuevos) */
   const ultimoPlan = {};
   for (const k of Object.keys(base.planes)) { const [pr, pe] = k.split('|').map(Number); if (!(pr in ultimoPlan) || pe > ultimoPlan[pr]) ultimoPlan[pr] = pe; }
@@ -265,7 +268,7 @@ export function proyectar(base, sup = {}) {
           const o2 = m >= 0 ? nombre(s.pend[m]) : null, sg2 = o2 && (abiertos.has(`${seg}|${o2}`) ? seg : jor(s, o2));
           if (o2 && (S.mellizos !== 'abiertos' || abiertos.has(`${sg2}|${o2}`))) { abiertos.add(`${sg2}|${o2}`); s.cur.push(m); sumar(asign, `${sg2}|${o2}`); sumar(dem, `${t}|${s.u}|${sg2}|${o2}`); }
         }
-        if (seg !== s.seg) sumar(alt, `${t}|${s.seg}|${seg}`);
+        if (seg !== s.seg && !(hvJunta(s) && seg === 'HN')) sumar(alt, `${t}|${s.seg}|${seg}`);
       }
       for (const [k, n] of Object.entries(asign)) if (!sinGrupo.has(k.split('|')[1])) sumar(grp, `${t}|${k}`, Math.ceil(n / S.tope[k.split('|')[0]]));
       /* resultado del periodo */

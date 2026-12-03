@@ -469,8 +469,9 @@ function vSupuestos(c, d, mod, solo, recargar = pantallaAcademica) {
           + `<div class="formfila"><label class="campo">Posgrado: regreso de la reserva %${inp('pg-rec', pct(G.recuperacion))}</label><label class="campo">Posgrado: tope de grupo${inp('pg-tope', G.tope, '1')}</label><label class="campo">Posgrado: mínimo para abrir${inp('pg-min', G.minimo, '1')}</label></div>`; })()}
     </div></div><div data-panel="reglas" ${spAc() === 'reglas' ? '' : 'hidden'}>
     <div class="tarjeta"><h2>Reglas de programación</h2>
-      ${(() => { const D = d.porDefecto.supuestos, Q = S.equivalencias || D.equivalencias, SG = S.sinGrupo || D.sinGrupo, GCo = S.gruposCompartidos || D.gruposCompartidos || [], BQ = S.nocturnaBarranquillaPropia ?? D.nocturnaBarranquillaPropia;
+      ${(() => { const D = d.porDefecto.supuestos, Q = S.equivalencias || D.equivalencias, SG = S.sinGrupo || D.sinGrupo, GCo = S.gruposCompartidos || D.gruposCompartidos || [], BQ = S.nocturnaBarranquillaPropia ?? D.nocturnaBarranquillaPropia, HJ = S.hibridasJuntas ?? D.hibridasJuntas;
         return `<div class="formfila"><label class="campo"><input type="checkbox" id="ac-bnprop" ${BQ ? 'checked' : ''} ${edita ? '' : 'disabled'}> El nocturno de Barranquilla toma los núcleos comunes en grupos propios (BN) y los específicos con Sabaneta (HN); la virtual se junta con Sabaneta</label></div>`
+          + `<div class="formfila"><label class="campo"><input type="checkbox" id="ac-hibr" ${HJ ? 'checked' : ''} ${edita ? '' : 'disabled'}> La híbrida virtual (HV) y la híbrida nocturna (HN) se programan en los mismos grupos, con el tope de HN</label></div>`
           + `<label class="campo">Mismo núcleo en el plan anterior y en el nuevo (uno por línea: nombre anterior = nombre nuevo); se programan juntos<textarea id="ac-equiv" rows="5" style="width:100%" ${edita ? '' : 'disabled'}>${esc(Object.entries(Q).map(([a, b]) => `${a} = ${b}`).join('\n'))}</textarea></label>`
           + `<div class="formfila"><label class="campo">Mellizos (núcleos de 4 créditos que se cursan de a dos en el periodo)<select id="ac-mell" ${edita ? '' : 'disabled'}>${[['abiertos', 'El segundo solo si su grupo abre'], ['true', 'Siempre los dos'], ['false', 'Uno por periodo']].map(([v, t]) => `<option value="${v}" ${String(S.mellizos ?? D.mellizos) === v ? 'selected' : ''}>${t}</option>`).join('')}</select></label></div>`
           + `<label class="campo">Núcleos que se cursan sin grupo programado (uno por línea)<textarea id="ac-singrupo" rows="2" style="width:100%" ${edita ? '' : 'disabled'}>${esc(SG.join('\n'))}</textarea></label>`
@@ -531,6 +532,7 @@ function vSupuestos(c, d, mod, solo, recargar = pantallaAcademica) {
     minimo: Object.fromEntries(JOR.map(j => [j, num(`min-${j}`)])),
     pausa: num('ac-pausa') / 100, recuperacion: num('ac-recup') / 100, ventana: num('ac-ventana'), replicas: num('ac-replicas'),
     nocturnaBarranquillaPropia: $('#ac-bnprop').checked,
+    hibridasJuntas: $('#ac-hibr').checked,
     mellizos: ({ true: true, false: false, abiertos: 'abiertos' })[$('#ac-mell').value],
     equivalencias: Object.fromEntries($('#ac-equiv').value.split('\n').map(l => l.split('=').map(x => x.trim())).filter(x => x.length === 2 && x[0] && x[1])),
     gruposCompartidos: $('#ac-gcomp').value.split('\n').map(l => l.split('=')).filter(x => x.length === 2 && x[0].trim()).map(([n, l]) => ({ nombre: n.trim(), nucleos: l.split(';').map(x => x.trim()).filter(Boolean) })).filter(g => g.nucleos.length >= 2),

@@ -148,6 +148,9 @@ describe('Proyección, asignación e ingreso', () => {
     const R3 = proyectar(B, { ...SUP, nocturnaBarranquillaPropia: false }), R4 = proyectar(B, { ...SUP, nocturnaBarranquillaPropia: true });
     const bq = r => r.programacion.filter(x => x.jornada === 'HN').reduce((a, x) => a + x.Barranquilla, 0);
     assert.ok(bq(R4) <= bq(R3));
+    const R6 = proyectar(B, { ...SUP, hibridasJuntas: true }), R7 = proyectar(B, { ...SUP, hibridasJuntas: false });
+    assert.ok(!R6.programacion.some(x => x.jornada === 'HV'), 'HV toma sus núcleos en los grupos de HN');
+    assert.ok(tot(R6) <= tot(R7) + 2);
     const R5 = proyectar(B, { ...SUP, gruposCompartidos: [{ nombre: 'GRUPO COMUN', nucleos: [a, b] }] });
     assert.ok(R5.programacion.some(x => x.nucleo === 'GRUPO COMUN') && !R5.programacion.some(x => x.nucleo === a || x.nucleo === b), 'los dos núcleos van en un grupo');
     assert.ok(tot(R5) <= tot(P) + 2);
