@@ -378,6 +378,8 @@ describe('Preguntas al asistente', () => {
       assert.match(texto, /Escenario por defecto: Pesimista/);
       assert.match(texto, /estadoResultados/);
       assert.doesNotMatch(texto, /LP|planUnits/, 'no envía la nómina plan por línea');
+      assert.match(texto, /otrosModulos/, 'conoce los demás módulos');
+      assert.doesNotMatch(texto, /"personas"|"s26"|"s27"|"nit"/, 'sin datos de personas ni terceros');
       await preg({ pregunta: '¿Y el resultado?' });
       assert.equal(llamadas[1].messages.length, 3, 'incluye la pregunta anterior');
       const h = await (await fetch(`${b2}/api/presupuesto/versiones/1/preguntas`, { headers: { 'X-Finantia': '1', 'X-Finantia-Correo': U.adm } })).json();
@@ -389,7 +391,7 @@ describe('Preguntas al asistente', () => {
       const rp = await pm('PLANEACION', { pregunta: '¿Qué mueve el VPN?', escenario: 'Moderado' });
       assert.equal(rp.status, 200, await rp.clone().text());
       const reqP = llamadas[llamadas.length - 1], tP = JSON.stringify(reqP.messages);
-      assert.match(reqP.system, /módulo Planeación financiera/); assert.match(reqP.system, /otro módulo/);
+      assert.match(reqP.system, /módulo Planeación financiera/); assert.match(reqP.system, /otrosModulos/); assert.match(reqP.system, /Guía de Finantia/);
       assert.match(tP, /sensibilidadVPN/); assert.match(tP, /flujoCajaLibre/);
       assert.doesNotMatch(tP, /CINTANA|"FX"/i); assert.match(tP, /cajaRealBancos/);
       assert.equal(reqP.messages.length, 1, 'el historial de Planeación es aparte del de Presupuesto');

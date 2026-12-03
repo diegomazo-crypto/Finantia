@@ -7,7 +7,7 @@
  * persona ni por cargo: esos datos no están en la versión.
  */
 import Anthropic from '@anthropic-ai/sdk';
-import { exigir, puedePreguntar } from '../admin/permisos.js';
+import { exigir, puede, puedePreguntar } from '../admin/permisos.js';
 import { contextoEjecucion, contextoPlaneacion, contextoAcademica } from './contextos.js';
 import { registrar } from '../admin/bitacora.js';
 import { falla, DATOS_INVALIDOS, NO_DISPONIBLE, NO_AUTORIZADO, NO_ENCONTRADO } from '../errores.js';
@@ -27,10 +27,22 @@ Respondes preguntas del equipo directivo usando solo los datos que vienen en el 
 - Distingue los escenarios (Pesimista, Moderado, Optimista) y di cuál usas. Por defecto, el que indica el mensaje.
 - Es información confidencial de CEIPA: no la relaciones con otras instituciones ni sugieras compartirla.`;
 
-/* Cada módulo responde solo sobre lo suyo */
-const FUERA = 'Si la pregunta es de otro módulo de Finantia o de un tema ajeno a este módulo, dilo en una frase y sugiere hacerla con el asistente desde ese módulo; no la respondas.';
+/* El asistente conoce toda Finantia: los datos del módulo donde se pregunta, un resumen de los demás módulos que el usuario
+   puede ver y la guía de cómo se calcula cada cosa. Nunca recibe datos sensibles (personas, terceros, movimientos). */
+const FUERA = 'Además de los datos de este módulo recibes «otrosModulos» (los demás módulos de Finantia que quien pregunta puede ver) y la guía de cálculo: responde también sobre ellos y sobre cómo funciona la aplicación, citando el módulo de donde sale cada cifra. Si la pregunta pide un dato que no recibes (nómina por persona o por cargo, datos de profesores o estudiantes, terceros, cuentas o movimientos bancarios), di que el asistente no recibe datos sensibles y en qué pantalla de Finantia se consulta. Si la pregunta es ajena a Finantia y a CEIPA, dilo en una frase.';
+
+/** Cómo funciona Finantia y cómo se calcula cada cifra (sin datos). */
+export const GUIA = `Guía de Finantia (cómo se calcula cada cosa):
+- Módulos: Presupuesto (versiones por año: borrador → enviada → aprobada; tres escenarios Pesimista, Moderado y Optimista), Ejecución presupuestal (real del año frente a la versión aprobada, por rubro, mes y unidad, desde el balance de prueba), Planeación financiera (proforma a 5 años, flujo de caja libre, VPN al 12%, TIR, payback, caja real de bancos con destinación), Planeación académica (estudiantes por periodo, programación de grupos, cátedra y mentores, ingreso de matrícula), Supuestos (cada variable tiene un solo dueño y se edita en un solo lugar) y Administración (usuarios, roles, bitácora).
+- Unidades: Pregrado (Sabaneta), Especializaciones, Maestrías y MBA, Plus, Extensión, URE / Isolution y Barranquilla. Base de comparación: 2026E (ejecutado más proyección del cierre de 2026).
+- Ingreso: la matrícula de pregrado (Sabaneta y Barranquilla), especializaciones y maestrías de Sabaneta es la que calcula Planeación académica (estudiantes por programa y periodo × valor y descuento facturados 2026 sin ESIC − notas crédito), con las metas, el incremento de matrícula y los topes del escenario Moderado de la versión; Pesimista, Optimista y la sensibilidad la mueven con precio, volumen y puntos de descuento. Lo que Planeación académica no calcula (derechos pecuniarios, Plus, Extensión, posgrado y otros de Barranquilla) se carga en Supuestos › Otros ingresos o, si no se carga, sale de 2026E × (1 + incremento) × volumen. URE se presupuesta con su meta de ventas. ESIC queda por fuera del ingreso, los costos y la programación.
+- Nómina: plan por persona del equipo financiero (salario 2026 hasta marzo y 2027 desde abril × factor prestacional; piso del SMMLV desde enero; salario integral mínimo 13 SMMLV; bolsas por su valor). Base: sin vacantes ni cargos nuevos.
+- Costo de prestación: planta (nómina de docentes), cátedra programada y mentores de Vértice de Sabaneta y Barranquilla tomados de Planeación académica (modelo Vértice o tradicional según el escenario), cátedra no programada (posgrado y demás) = 2026E × (1 + IPC) × volumen, y costos de Isolution y Extensión proporcionales al ingreso de su unidad.
+- Demás costos y gastos, por tipo de línea: fijos = 2026E × (1 + IPC); variables = 2026E × (1 + IPC) × volumen (o × nuevos); proporcionales al ingreso neto de la unidad; CINTANA = USD × TRM; depreciación igual a 2026. En Supuestos › Ajustes por rubro se fija una línea de una unidad con un valor definitivo (igual en los tres escenarios) o una variación % sobre la regla, con nota obligatoria; esas líneas se marcan ✎ en el estado de resultados.
+- Evaluación del equipo: compara el presupuesto que propone el equipo financiero (su Excel) con Finantia por rubro, unidad y partida; no alimenta ninguna cifra.
+- Las versiones enviadas, aprobadas o reemplazadas conservan sus cifras; los borradores se ponen al día solos con Planeación académica.`;
 const MODULOS = {
-  PRESUPUESTO: { nombre: 'Presupuesto', sistema: `Estás en el módulo Presupuesto: respondes sobre la versión del presupuesto que viene en los datos (supuestos, estado de resultados, unidades, mensual y caja). El ingreso de matrícula es el que calcula Planeación académica con la programación académica (supuestos.ingresoAcademico); no hables de un «ingreso del modelo». La comparación con el presupuesto del equipo financiero está en Evaluación del equipo. La proyección a varios años y el valor (VPN, TIR, payback) son del módulo Planeación financiera: si preguntan por eso, indícales que lo consulten allá. ${FUERA}` },
+  PRESUPUESTO: { nombre: 'Presupuesto', sistema: `Estás en el módulo Presupuesto: respondes sobre la versión del presupuesto que viene en los datos (supuestos, estado de resultados, unidades, mensual y caja). El ingreso de matrícula es el que calcula Planeación académica con la programación académica (supuestos.ingresoAcademico); no hables de un «ingreso del modelo». La comparación con el presupuesto del equipo financiero está en Evaluación del equipo. La proyección a varios años y el valor (VPN, TIR, payback) vienen de Planeación financiera (en otrosModulos, si quien pregunta lo puede ver). ${FUERA}` },
   EJECUCION: { nombre: 'Ejecución presupuestal', contexto: (...a) => contextoEjecucion(...a),
     sistema: `Estás en el módulo Ejecución presupuestal: respondes sobre la ejecución del año frente al presupuesto (real contra presupuesto a la fecha, por rubro, por mes y por unidad, con sus semáforos). El reparto por unidad puede ser aproximado cuando el balance no trae centro de costos; dilo cuando importe. ${FUERA}` },
   ACADEMICA: { nombre: 'Planeación académica', contexto: (db, actor) => contextoAcademica(db, actor),
@@ -60,6 +72,35 @@ export function contextoVersion(v, base) {
     base2026E: { estadoResultados: millObj(base.eerr2026), porUnidad: Object.fromEntries(base.eerr2026Unidades.map((u, i) => [n[i], millObj(u)])) },
     escenarios: esc
   };
+}
+
+/**
+ * Resumen de los demás módulos que el usuario puede ver (sin datos sensibles), para que el asistente conozca toda Finantia.
+ * Presupuesto: la versión vigente del ejercicio (la aprobada; si no hay, la de número más alto), en el escenario Moderado
+ * con los totales de los tres escenarios.
+ */
+export async function contextoGlobal(db, actor, { anio, excluir }) {
+  const out = {}, prueba = async (k, f) => { if (k === excluir || !puede(actor, k, 'ver')) return; try { out[k] = await f(); } catch (e) { out[k] = { aviso: 'No se pudo leer este módulo: ' + e.message }; } };
+  const ejercicios = (await db.query('SELECT DISTINCT ejercicio FROM version ORDER BY ejercicio')).rows.map(r => Number(r.ejercicio));
+  const anioP = ejercicios.includes(anio) ? anio : ejercicios[ejercicios.length - 1];
+  await prueba('PRESUPUESTO', async () => {
+    if (anioP == null) return { aviso: 'No hay versiones del presupuesto.' };
+    const id = (await db.query(`SELECT id FROM version WHERE ejercicio = $1 ORDER BY (estado = 'APROBADA') DESC, numero DESC LIMIT 1`, [anioP])).rows[0].id;
+    const v = await obtenerVersion(db, actor, Number(id)), base = await contextoBase(db, actor, v.datos_base_id), n = base.names, R = v.resultados;
+    const S = v.supuestos || {}, IA = S.ingresoAcademico;
+    return {
+      version: { ejercicio: v.ejercicio, numero: v.numero, nombre: v.nombre, estado: v.estado },
+      estadoResultadosPorEscenario: Object.fromEntries(ESCS.map(e => [e, millObj(R[e].eerr)])),
+      porUnidadModerado: Object.fromEntries(R.Moderado.eerrUnidades.map((u, i) => [n[i], millObj(u)])),
+      base2026E: millObj(base.eerr2026),
+      supuestos: { params: S.params || {}, metas: S.metas || null, otrosIngresosCargados: S.ingresosOtros || null, ajustesPorRubro: S.ajustesRubro || null,
+        planeacionAcademica: IA ? { ingresoNetoPorUnidad: Object.fromEntries(Object.entries(IA.unidades).map(([i, x]) => [n[i], mill(x.bruto - x.desc)])), catedraYMentores: Object.fromEntries(Object.entries(IA.catedra || {}).map(([i, x]) => [n[i], { tradicional: mill(x.t.c + x.t.m), vertice: mill(x.v.c + x.v.m) }])) } : null }
+    };
+  });
+  await prueba('EJECUCION', () => contextoEjecucion(db, actor, new Date().getFullYear()));
+  await prueba('PLANEACION', () => contextoPlaneacion(db, actor, anioP ?? anio, {}));
+  await prueba('ACADEMICA', () => contextoAcademica(db, actor));
+  return out;
 }
 
 /* ---------- «Actualizar lectura» de la evaluación del equipo ---------- */
@@ -138,7 +179,7 @@ export function crearAsistente({ cliente = null, modelo = null, env = process.en
 
   /** Llama a Claude con los datos del módulo y guarda la pregunta. `previas` filtra el historial propio. */
   async function consultar(db, actor, { modulo, anio, versionId = null, escenario = null, q, datos, previas, pagina = null }) {
-    const etiqueta = `Datos del módulo ${MODULOS[modulo].nombre} (JSON, millones de COP):\n${datos}`;
+    const etiqueta = `Datos del módulo ${MODULOS[modulo].nombre} y, en «otrosModulos», de los demás módulos que puede ver quien pregunta (JSON, millones de COP):\n${datos}`;
     const messages = [];
     previas.forEach((p, i) => {
       messages.push({ role: 'user', content: i === 0 ? [{ type: 'text', text: etiqueta, cache_control: { type: 'ephemeral' } }, { type: 'text', text: p.pregunta }] : p.pregunta });
@@ -149,7 +190,7 @@ export function crearAsistente({ cliente = null, modelo = null, env = process.en
     let r;
     try {
       r = await sdk().beta.messages.create({
-        model: mod, max_tokens: 8000, system: `${SISTEMA}\n${MODULOS[modulo].sistema}`, messages,
+        model: mod, max_tokens: 8000, system: `${SISTEMA}\n${MODULOS[modulo].sistema}\n\n${GUIA}`, messages,
         output_config: { effort: 'medium' },
         betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default'
       });
@@ -174,7 +215,7 @@ export function crearAsistente({ cliente = null, modelo = null, env = process.en
     const base = await contextoBase(db, actor, v.datos_base_id);
     const previas = (await db.query("SELECT pregunta, respuesta FROM pregunta WHERE modulo = 'PRESUPUESTO' AND version_id = $1 AND usuario_id = $2 AND respuesta IS NOT NULL ORDER BY id DESC LIMIT $3",
       [versionId, actor.id, HISTORIAL])).rows.reverse();
-    return consultar(db, actor, { modulo: M, anio: v.ejercicio, versionId, escenario, q, datos: JSON.stringify(contextoVersion(v, base)), previas, pagina: limpiarPagina(pagina) });
+    return consultar(db, actor, { modulo: M, anio: v.ejercicio, versionId, escenario, q, datos: JSON.stringify({ ...contextoVersion(v, base), otrosModulos: await contextoGlobal(db, actor, { anio: v.ejercicio, excluir: M }) }), previas, pagina: limpiarPagina(pagina) });
   }
 
   async function historial(db, actor, versionId) {
@@ -188,7 +229,7 @@ export function crearAsistente({ cliente = null, modelo = null, env = process.en
   async function preguntarModulo(db, actor, modulo, anio, { pregunta, escenario = null, versionId = null, pagina = null }) {
     if (modulo === M) { if (!versionId) falla(DATOS_INVALIDOS, 'Falta la versión'); return preguntar(db, actor, versionId, { pregunta, escenario: escenario || 'Moderado', pagina }); }
     const q = validar(actor, modulo, pregunta, escenario);
-    const datos = JSON.stringify(await MODULOS[modulo].contexto(db, actor, anio, { escenario, versionId }));
+    const datos = JSON.stringify({ ...(await MODULOS[modulo].contexto(db, actor, anio, { escenario, versionId })), otrosModulos: await contextoGlobal(db, actor, { anio, excluir: modulo }) });
     const previas = (await db.query('SELECT pregunta, respuesta FROM pregunta WHERE modulo = $1 AND anio = $2 AND usuario_id = $3 AND respuesta IS NOT NULL ORDER BY id DESC LIMIT $4',
       [modulo, anio, actor.id, HISTORIAL])).rows.reverse();
     return consultar(db, actor, { modulo, anio, escenario, q, datos, previas, pagina: limpiarPagina(pagina) });
