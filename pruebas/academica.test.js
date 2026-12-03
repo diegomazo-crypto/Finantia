@@ -404,7 +404,7 @@ describe('Servicio de planeación académica', () => {
   test('el presupuesto adopta el ingreso de Planeación académica y los borradores lo mantienen al día', async () => {
     const P = await import('../servidor/presupuesto/servicio.js');
     const { readFileSync } = await import('node:fs');
-    const { crearModelo, FIXED } = await import('../motor/index.js');
+    const { crearModelo, FIXED, otros2026 } = await import('../motor/index.js');
     const datos = JSON.parse(readFileSync(new URL('../datos/base2026.json', import.meta.url)));
     const base = await P.cargarDatosBase(db, su, { anioBase: 2026, descripcion: 'demo', contenido: datos });
     await P.crearEjercicio(db, su, 2027);
@@ -420,7 +420,9 @@ describe('Servicio de planeación académica', () => {
     for (const i of [0, 6]) {
       const s = FIXED.parteAcademica[i], a = foto.unidades[i];
       assert.ok(Math.abs(r[i].IB - (r0[i].IB * (1 - s) + a.bruto)) < 1, 'Moderado: la parte reemplazada es exactamente la de Planeación académica');
-      assert.ok(Math.abs(r[i].NET - (r0[i].NET * (1 - s) + a.bruto - a.desc)) < 1);
+      assert.ok(Math.abs(r[i].NET - (r[i].IBot - r[i].DSot + a.bruto - a.desc)) < 1 && Math.abs(r[i].IBot - r0[i].IB * (1 - s)) < 1);
+      const o26 = otros2026(datos, i);
+      if (o26) assert.ok(Math.abs(r[i].DSot / r[i].IBot - Math.max(0, o26.desc + r[i].descModelo - datos.H.DS[i] / datos.H.IB[i])) < 1e-9, 'los otros ingresos llevan el descuento real de sus cuentas en 2026E');
     }
     for (const i of [3, 4, 5]) assert.ok(Math.abs(r[i].NET - r0[i].NET) < 1e-6, 'las unidades que Planeación académica no calcula no cambian');
     /* la cátedra programada y los mentores son los de Planeación académica (modelo del escenario) */

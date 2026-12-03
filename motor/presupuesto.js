@@ -23,6 +23,37 @@ export function descuentoMaestria26(datos, i) {
   const b = parteCuentas(datos, i, esMaestria) * datos.H.IB[i], d = parteCuentas(datos, i, esMaestria, 'DS') * datos.H.DS[i];
   return b > 0 ? d / b : null;
 }
+/* Componente del ingreso según el nombre de la cuenta contable de 2026E */
+export const COMPONENTES_INGRESO = [[/derechos pecuniarios/i, 'Derechos pecuniarios'], [/posgrado|maestr|mba|especiali/i, 'Posgrado (especializaciones y maestrías)'], [/plus|extensiva/i, 'Plus'],
+  [/escuela/i, 'Escuela'], [/tecnic/i, 'Técnicos laborales'], [/pregrado/i, 'Matrícula de pregrado no calculada por Planeación académica']];
+export const componenteIngreso = nombre => (COMPONENTES_INGRESO.find(([re]) => re.test(nombre)) || [null, 'Otros'])[1];
+/**
+ * Otros ingresos 2026E de la unidad i (lo que Planeación académica no calcula) por componente, con su bruto y sus
+ * descuentos según las cuentas contables. Quita la parte fija de pregrado (FIXED.parteAcademica) y, si la foto las trae,
+ * las cuentas de especializaciones (esp) y de maestrías (mae). null si la base no trae el detalle por cuenta.
+ */
+export function otros2026(datos, i, { esp = false, mae = false } = {}) {
+  const DD = datos.DD, CTN = datos.CTN, H = datos.H, L = datos.L;
+  const liB = L.findIndex(l => l[1] === 'IB'), liD = L.findIndex(l => l[1] === 'DS');
+  if (!DD || !CTN || !DD[liB] || !DD[liD] || !(H.IB[i] > 0)) return null;
+  const nom = e => (CTN[e[2]] || []).join(' ');
+  const sumar = (li, tot) => { const o = {}; for (const e of DD[li].filter(e => e[0] === i)) { const k = componenteIngreso(nom(e)); o[k] = (o[k] || 0) + e[3] * tot; } return o; };
+  const ib = sumar(liB, H.IB[i]), ds = sumar(liD, H.DS[i]), PRE = COMPONENTES_INGRESO[5][1];
+  if (esp || mae) {
+    const ib0 = { ...ib };
+    for (const e of DD[liB].filter(e => e[0] === i)) if ((esp && esEspecializacion(nom(e))) || (mae && esMaestria(nom(e)))) ib[componenteIngreso(nom(e))] -= e[3] * H.IB[i];
+    for (const k of Object.keys(ib0)) if (ib0[k] && ds[k]) ds[k] *= Math.max(0, ib[k]) / ib0[k];
+  }
+  const s = FIXED.parteAcademica[i];
+  if (s > 0) {
+    if (ib[PRE] == null) return null;
+    const preg = ib[PRE], resto = Math.max(0, preg - s * H.IB[i]);
+    ds[PRE] = (ds[PRE] || 0) * (preg ? resto / preg : 0); ib[PRE] = resto;
+  }
+  const comp = Object.keys(ib).filter(k => ib[k] > 0.5e6).map(k => ({ k, ib: ib[k], ds: Math.max(0, ds[k] || 0) })).sort((a, b) => b.ib - a.ib);
+  const tIB = comp.reduce((a, c) => a + c.ib, 0), tDS = comp.reduce((a, c) => a + c.ds, 0);
+  return tIB > 0 ? { comp, ib: tIB, ds: tDS, desc: tDS / tIB } : null;
+}
 export const sum = a => a.reduce((x, y) => x + y, 0);
 export function nomK() { const m = FIXED.nomInc.mes; return { k: (13 - m) / 12, arr: 12 / ((m - 1) / (1 + FIXED.nomInc.inc26) + 13 - m) }; }
 export function dOldOf(p) { return p.des.map((d, i) => (1 - d) / (1 - FIXED.des26[i]) - 1); }
@@ -164,7 +195,9 @@ export function compute(p, H, opts = {}) {
     /* Otros ingresos cargados en Supuestos (valor del escenario Moderado), movidos igual entre escenarios */
     /* URE no: su dueño es la meta de ventas (Supuestos › Ingresos y metas comerciales) */
     const O = i !== 5 && opts.otros && opts.otros[i];
-    let IBot = IBm * (1 - s), DSot = IBm * (1 - s) * d;
+    /* descuento de los otros ingresos: el real de sus cuentas en 2026E (opts.descOtros) más el cambio de puntos del escenario */
+    const dOt = opts.descOtros && opts.descOtros[i] != null ? Math.max(0, opts.descOtros[i] + d - baseDesc[i]) : d;
+    let IBot = IBm * (1 - s), DSot = IBm * (1 - s) * dOt;
     if (O && s < 1) {
       const k = O.refIB ? IBm / O.refIB : 1;
       const dO = Math.max(0, (O.desc || 0) + d - (O.refD != null ? O.refD : d));
@@ -192,7 +225,7 @@ export function compute(p, H, opts = {}) {
     const TC = N + C + Vv + VI + FX + F;
     const EBITDA = NET + OI - TC;
     const RN = EBITDA - DA;
-    u.push({ IB, DS, NET, OI, N, C, V: Vv, VI, FX, F, TC, EBITDA, DA, RN, desc: IB ? DS / IB : d, descModelo: d, IBmodelo: IBm, academica: !!(A && s > 0), parte: s, IBpa, DSpa, IBot, DSot, otrosCargados: !!(O && s < 1), vol: vol[i], volN: volN[i], nf, cin27, Cprog, Cment, ahorroTC: ahorroTC[i] * adj, tcExtra: tcX[i] || 0, catedraPA: !!cpa[i], docRegla: i === 0 ? catSab + mentors : i === 6 ? catBaq : 0 });
+    u.push({ IB, DS, NET, OI, N, C, V: Vv, VI, FX, F, TC, EBITDA, DA, RN, desc: IB ? DS / IB : d, descModelo: d, IBmodelo: IBm, academica: !!(A && s > 0), parte: s, IBpa, DSpa, IBot, DSot, descOtros: dOt, otrosCargados: !!(O && s < 1), vol: vol[i], volN: volN[i], nf, cin27, Cprog, Cment, ahorroTC: ahorroTC[i] * adj, tcExtra: tcX[i] || 0, catedraPA: !!cpa[i], docRegla: i === 0 ? catSab + mentors : i === 6 ? catBaq : 0 });
   }
   const tot = {};
   ['IB', 'DS', 'NET', 'OI', 'N', 'C', 'V', 'VI', 'FX', 'F', 'TC', 'EBITDA', 'DA', 'RN'].forEach(k => (tot[k] = sum(u.map(x => x[k]))));

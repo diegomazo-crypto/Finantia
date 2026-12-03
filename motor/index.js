@@ -8,7 +8,7 @@
  * Excel CEIPA_Modelo_Presupuesto2027_v21_202611 (ver pruebas/).
  */
 import { ESCS, FIXED, DEFAULTS } from './parametros.js';
-import { compute, pyg, base2026, sum, aplicarAjustes } from './presupuesto.js';
+import { compute, pyg, base2026, sum, aplicarAjustes, otros2026 } from './presupuesto.js';
 import { project, metricas } from './proyeccion.js';
 import { mensual, mensualPyG, flujoCaja } from './mensual.js';
 
@@ -60,7 +60,15 @@ export function crearModelo(datos, entradas = {}) {
   const ajustes = entradas.ajustesRubro || null;
   /* cátedra programada de Planeación académica (foto por sede y modelo) */
   const catedraPA = (entradas.ingresoAcademico && entradas.ingresoAcademico.catedra) || null;
-  const run = (p, o) => aplicarAjustes(compute(p, H, Object.assign({ metas, planUnits, esic, tcExtra, academica, otros, catedraPA }, o || {})), p, H, L, LP, ajustes, o || {});
+  /* descuento real 2026E de lo que Planeación académica no calcula, por unidad (sin URE: su meta de ventas) */
+  const descOtros = [0, 1, 2, 3, 4, 5, 6].map(i => {
+    /* solo en unidades con la foto de Planeación académica (las versiones sin ella conservan su cálculo y cuadran con el Excel v21) */
+    const a = academica && academica[i];
+    if (!a || i === 5 || FIXED.parteAcademica[i] >= 1) return null;
+    const o = otros2026(datos, i, { esp: !!(a && a.especializaciones), mae: !!(a && a.maestrias) });
+    return o ? o.desc : null;
+  });
+  const run = (p, o) => aplicarAjustes(compute(p, H, Object.assign({ metas, planUnits, esic, tcExtra, academica, otros, catedraPA, descOtros }, o || {})), p, H, L, LP, ajustes, o || {});
   const b26 = base2026(H);
 
   /** Calcula un escenario completo. */

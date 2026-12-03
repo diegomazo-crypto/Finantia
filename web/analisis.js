@@ -181,7 +181,7 @@ function tarjetaOtros(v, modelo, H, ed) {
   const m1 = x => +(x / 1e6).toFixed(1);
   let tb = 0, tn = 0, t26 = 0;
   const filas = UNIDADES_OTROS.map(i => {
-    const u = r.units[i], s = 1 - u.parte, o = O[i], calcB = u.IBmodelo * s, calcD = u.descModelo, net = u.IBot - u.DSot;
+    const u = r.units[i], s = 1 - u.parte, o = O[i], calcB = u.IBmodelo * s, calcD = u.descOtros ?? u.descModelo, net = u.IBot - u.DSot;
     tb += u.IBot; tn += net; t26 += H.IB[i] * s;
     const celdas = ed
       ? `<td><input class="inp-num" type="number" min="0" step="0.1" inputmode="decimal" data-ot="${i}.b" placeholder="${m1(calcB)}" value="${o ? m1(o.bruto) : ''}" aria-label="Bruto ${esc(NOMBRE_OTROS[i])} en millones"></td>
@@ -197,37 +197,13 @@ function tarjetaOtros(v, modelo, H, ed) {
 }
 
 /* Desglose del ingreso de cada unidad: matrícula (Planeación académica) y otros ingresos (cargados o calculados). */
-/* Componente del ingreso según la cuenta contable de 2026E (por nombre de la cuenta) */
-const COMPONENTE = [[/derechos pecuniarios/i, 'Derechos pecuniarios'], [/posgrado|maestr|mba|especiali/i, 'Posgrado (especializaciones y maestrías)'], [/plus|extensiva/i, 'Plus'],
-  [/escuela/i, 'Escuela'], [/tecnic/i, 'Técnicos laborales'], [/pregrado/i, 'Matrícula de pregrado no calculada por Planeación académica']];
-const componente = nombre => (COMPONENTE.find(([re]) => re.test(nombre)) || [null, 'Otros'])[1];
-/**
- * Abre «otros ingresos» de una unidad en sus componentes con la mezcla de 2026E por cuenta contable: el bruto 2027 de cada
- * componente es el de «otros» repartido con su peso de 2026E; los descuentos, con los descuentos 2026E de cada componente.
- * La parte de pregrado que calcula Planeación académica se descuenta de la cuenta de pregrado. null si no hay detalle.
- */
+/* Otros ingresos de la unidad abiertos por componente (cuentas contables de 2026E): bruto con el peso de 2026E y
+   descuento con el de cada componente más el cambio de puntos del escenario (suman exactamente los de la unidad). */
 function componentesOtros(datos, i, u, fotoU) {
-  const DD = datos.DD, CTN = datos.CTN, H = datos.H, s = u.parte;
-  if (!DD || !CTN || !DD[0] || !DD[1]) return null;
-  const sumar = (li, tot) => { const o = {}; for (const e of DD[li].filter(e => e[0] === i)) { const k = componente((CTN[e[2]] || []).join(' ')); o[k] = (o[k] || 0) + e[3] * tot; } return o; };
-  const ib = sumar(0, H.IB[i]), ds = sumar(1, H.DS[i]), PRE = COMPONENTE[5][1];
-  /* la parte que calcula Planeación académica sale de pregrado y, si la foto la trae, de especializaciones */
-  const espPA = u.parte - motor.FIXED.parteAcademica[i] > 1e-9;
-  if (espPA) {
-    const ib0 = { ...ib };
-    const mae = !!(fotoU && fotoU.maestrias);
-    for (const e of DD[0].filter(e => e[0] === i)) { const nom = (CTN[e[2]] || []).join(' '); if (motor.esEspecializacion(nom) || (mae && motor.esMaestria(nom))) { const k = componente(nom); ib[k] -= e[3] * H.IB[i]; } }
-    /* los descuentos de ese componente salen en la misma proporción que su bruto */
-    for (const k of Object.keys(ib0)) if (ib0[k] && ds[k]) ds[k] *= Math.max(0, ib[k]) / ib0[k];
-  }
-  let paPre = s * H.IB[i];
-  if (espPA) paPre = motor.FIXED.parteAcademica[i] * H.IB[i];
-  if (ib[PRE] != null) { const preg = ib[PRE], resto = Math.max(0, preg - paPre); ds[PRE] = (ds[PRE] || 0) * (preg ? resto / preg : 0); ib[PRE] = resto; }
-  else if (s > 0) return null;
-  const tIB = Object.values(ib).reduce((a, b) => a + b, 0), tDS = Object.values(ds).reduce((a, b) => a + b, 0);
-  const ks = Object.keys(ib).filter(k => ib[k] > 0.5e6);
-  if (!tIB || ks.length < 2) return null;
-  return ks.sort((a, b) => ib[b] - ib[a]).map(k => { const b = u.IBot * ib[k] / tIB; return { k, b26: ib[k], b, d: tDS ? u.DSot * (ds[k] || 0) / tDS : u.DSot * ib[k] / tIB }; });
+  const o = motor.otros2026(datos, i, { esp: !!fotoU?.especializaciones, mae: !!fotoU?.maestrias });
+  if (!o || o.comp.length < 2) return null;
+  const shift = u.IBot ? u.DSot / u.IBot - o.desc : 0;
+  return o.comp.map(c => { const b = u.IBot * c.ib / o.ib; return { k: c.k, b26: c.ib, b, d: b * (c.ds / c.ib + shift) }; });
 }
 
 function tarjetaDesglose(r, n, escenario, datos, IA) {
