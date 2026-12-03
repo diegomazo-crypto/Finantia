@@ -26,6 +26,8 @@ export function descuentoMaestria26(datos, i) {
 /* Componente del ingreso según el nombre de la cuenta contable de 2026E */
 export const COMPONENTES_INGRESO = [[/derechos pecuniarios/i, 'Derechos pecuniarios'], [/inscrip/i, 'Inscripciones'], [/posgrado|maestr|mba|especiali/i, 'Posgrado (especializaciones y maestrías)'], [/plus|extensiva/i, 'Plus'],
   [/escuela/i, 'Escuela'], [/tecnic/i, 'Técnicos laborales'], [/pregrado/i, 'Matrícula de pregrado no calculada por Planeación académica']];
+/** Componentes que no siguen precio ni estudiantes: quedan en su valor de 2026E (Sabaneta: Escuela e investigación) */
+export const componenteFijo = (i, k) => i === 0 && (k === 'Escuela' || k === 'Otros');
 export const COMPONENTE_PREGRADO = 'Matrícula de pregrado no calculada por Planeación académica';
 export const componenteIngreso = nombre => (COMPONENTES_INGRESO.find(([re]) => re.test(nombre)) || [null, 'Otros'])[1];
 /**
@@ -267,7 +269,9 @@ export function compute(p, H, opts = {}) {
     const CO = nueva ? A.otros : opts.compOtros && opts.compOtros[i], shift = d - baseDesc[i] - (p.descU ? 0 : FIXED.dMix[i]);
     /* cálculo de un componente: foto nueva = su bruto 2026E × (1 + incremento) × volumen de Planeación académica (Barranquilla:
        solo los derechos pecuniarios siguen a los estudiantes; Escuela, Plus, técnicos y otros, sin volumen, como antes); anterior = parte fija */
-    const calcComp = c => nueva ? c.b26 * (1 + price) * (i === 6 && c.k !== 'Derechos pecuniarios' ? 1 + dVol : volC) : IBm * (1 - s) * c.w;
+    /* Sabaneta, Escuela (Federación Colombiana de Fútbol, proyectos de la Escuela como CPAE, bienestar) y Otros (educación formal
+       investigación): el mismo valor de 2026E, sin incremento ni volumen, editable en Supuestos (decisión de Diego 2026-12-03) */
+    const calcComp = c => nueva ? (componenteFijo(i, c.k) ? c.b26 * (1 + dVol) : c.b26 * (1 + price) * (i === 6 && c.k !== 'Derechos pecuniarios' ? 1 + dVol : volC)) : IBm * (1 - s) * c.w;
     let IBot = IBm * (1 - s), DSot = IBm * (1 - s) * d, comps = null;
     if (CO && CO.length && s < 1 && !(O && O.bruto != null)) {
       comps = CO.map(c => {
