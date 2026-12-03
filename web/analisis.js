@@ -206,7 +206,7 @@ const componente = nombre => (COMPONENTE.find(([re]) => re.test(nombre)) || [nul
  * componente es el de «otros» repartido con su peso de 2026E; los descuentos, con los descuentos 2026E de cada componente.
  * La parte de pregrado que calcula Planeación académica se descuenta de la cuenta de pregrado. null si no hay detalle.
  */
-function componentesOtros(datos, i, u) {
+function componentesOtros(datos, i, u, fotoU) {
   const DD = datos.DD, CTN = datos.CTN, H = datos.H, s = u.parte;
   if (!DD || !CTN || !DD[0] || !DD[1]) return null;
   const sumar = (li, tot) => { const o = {}; for (const e of DD[li].filter(e => e[0] === i)) { const k = componente((CTN[e[2]] || []).join(' ')); o[k] = (o[k] || 0) + e[3] * tot; } return o; };
@@ -215,7 +215,8 @@ function componentesOtros(datos, i, u) {
   const espPA = u.parte - motor.FIXED.parteAcademica[i] > 1e-9;
   if (espPA) {
     const ib0 = { ...ib };
-    for (const e of DD[0].filter(e => e[0] === i)) { const nom = (CTN[e[2]] || []).join(' '); if (motor.esEspecializacion(nom)) { const k = componente(nom); ib[k] -= e[3] * H.IB[i]; } }
+    const mae = !!(fotoU && fotoU.maestrias);
+    for (const e of DD[0].filter(e => e[0] === i)) { const nom = (CTN[e[2]] || []).join(' '); if (motor.esEspecializacion(nom) || (mae && motor.esMaestria(nom))) { const k = componente(nom); ib[k] -= e[3] * H.IB[i]; } }
     /* los descuentos de ese componente salen en la misma proporción que su bruto */
     for (const k of Object.keys(ib0)) if (ib0[k] && ds[k]) ds[k] *= Math.max(0, ib[k]) / ib0[k];
   }
@@ -229,20 +230,20 @@ function componentesOtros(datos, i, u) {
   return ks.sort((a, b) => ib[b] - ib[a]).map(k => { const b = u.IBot * ib[k] / tIB; return { k, b26: ib[k], b, d: tDS ? u.DSot * (ds[k] || 0) / tDS : u.DSot * ib[k] / tIB }; });
 }
 
-function tarjetaDesglose(r, n, escenario, datos) {
+function tarjetaDesglose(r, n, escenario, datos, IA) {
   const F = motor.FIXED;
   const linea = (t, fuente, b, d, cl = 'det') => `<tr class="${cl}"><td class="izq">${t}</td><td class="izq">${fuente}</td><td>${Mn(b)}</td><td>${P(b ? d / b : null)}</td><td>${Mn(d)}</td><td>${Mn(b - d)}</td></tr>`;
   const filas = r.units.map((u, i) => {
     const s = F.parteAcademica[i];
-    const pa = s > 0 ? linea(nombrePA(i, u) || 'Matrícula', u.academica ? 'Planeación académica' : 'Cálculo (sin Planeación académica)', u.IBpa, u.DSpa) : '';
-    const comp = s < 1 && i !== 5 ? componentesOtros(datos, i, u) : null;
-    const nomOt = i === 6 && u.parte - F.parteAcademica[6] > 1e-9 ? 'Barranquilla: maestrías, Escuela, Plus, técnicos, derechos pecuniarios y otros' : NOMBRE_OTROS[i];
+    const pa = s > 0 ? linea(nombrePA(i, IA?.unidades?.[i]) || 'Matrícula', u.academica ? 'Planeación académica' : 'Cálculo (sin Planeación académica)', u.IBpa, u.DSpa) : '';
+    const comp = s < 1 && i !== 5 ? componentesOtros(datos, i, u, IA?.unidades?.[i]) : null;
+    const nomOt = i === 6 && IA?.unidades?.[6]?.maestrias ? 'Barranquilla: Escuela, Plus, técnicos, derechos pecuniarios y otros' : NOMBRE_OTROS[i];
     const ot = s < 1 ? linea(nomOt || 'Otros', i === 5 ? 'Meta de ventas en Supuestos' : u.otrosCargados ? '✓ Supuestos (cargado)' : 'Cálculo: 2026E × incremento × volumen', u.IBot, u.DSot)
       + (comp ? comp.map(c => linea(`<span class="sangria">↳ ${esc(c.k)}</span>`, `mezcla 2026E por cuenta (bruto 2026E ${Mn(c.b26)})`, c.b, c.d, 'det n2')).join('') : '') : '';
     return `<tr class="sub"><td class="izq" colspan="2">${esc(n[i])}</td><td>${Mn(u.IB)}</td><td>${P(u.IB ? u.DS / u.IB : null)}</td><td>${Mn(u.DS)}</td><td>${Mn(u.NET)}</td></tr>${pa}${ot}`;
   }).join('');
   return `<div class="tarjeta"><h2>Desglose del ingreso · ${esc(escenario)}</h2>
-    <p class="nota">Cada unidad en dos partes: la matrícula que calcula Planeación académica y lo que no calcula (derechos pecuniarios, Plus, extensión, URE, posgrado de Barranquilla), que se carga en Supuestos › Ingresos o, si no se carga, se calcula. Los renglones ↳ abren esos otros ingresos en sus componentes con la mezcla de 2026E por cuenta contable (Barranquilla: maestrías, Escuela, Plus, técnicos laborales, derechos pecuniarios…). Las especializaciones de Barranquilla ya salen de Planeación académica, por cohortes. Millones de pesos.</p>
+    <p class="nota">Cada unidad en dos partes: la matrícula que calcula Planeación académica y lo que no calcula (derechos pecuniarios, Plus, extensión, URE, posgrado de Barranquilla), que se carga en Supuestos › Ingresos o, si no se carga, se calcula. Los renglones ↳ abren esos otros ingresos en sus componentes con la mezcla de 2026E por cuenta contable (Barranquilla: Escuela, Plus, técnicos laborales, derechos pecuniarios…). Las especializaciones y maestrías de Barranquilla salen de Planeación académica, por cohortes; las maestrías, con el descuento real de 2026. Millones de pesos.</p>
     <div class="tabla-cont"><table><thead><tr><th class="izq">Línea</th><th class="izq">Fuente</th><th>Bruto</th><th>% desc.</th><th>Descuentos</th><th>Neto</th></tr></thead><tbody>${filas}
       <tr class="total"><td class="izq" colspan="2">Total CEIPA</td><td>${Mn(r.tot.IB)}</td><td>${P(r.tot.DS / r.tot.IB)}</td><td>${Mn(r.tot.DS)}</td><td>${Mn(r.tot.NET)}</td></tr></tbody></table></div></div>`;
 }
@@ -321,7 +322,7 @@ export async function vIngresos(c, v, escenario, ctx) {
 
   c.innerHTML = `${avisoCuadre(cuadra)}
     ${tarjetaAcademica(v, IA, r, n, escenario, ed)}
-    ${tarjetaDesglose(r, n, escenario, datos)}
+    ${tarjetaDesglose(r, n, escenario, datos, IA)}
     <div class="tarjeta"><h2>Puente del ingreso por unidad · ${escenario}</h2>
       <p class="nota">${conPA ? 'La matrícula de pregrado (Sabaneta y Barranquilla), especializaciones y maestrías de Sabaneta es la que calcula Planeación académica con la programación académica (marcadas PA; el volumen es el implícito). Lo que Planeación académica no calcula (derechos pecuniarios, Plus, extensión, URE, posgrado de Barranquilla) es lo cargado en Supuestos › Ingresos o, si no se cargó, el bruto 2026E × (1 + incremento de matrícula) × volumen.' : `Ingreso bruto ${v.ejercicio} = ingreso bruto 2026E × (1 + incremento de matrícula) × factor de volumen. Esta versión no tiene el ingreso de Planeación académica.`} Millones de pesos.</p>
       <div class="tabla-cont"><table><thead><tr><th>Unidad</th><th>Bruto 2026E</th><th>Matrícula</th><th>Volumen</th><th>Bruto ${v.ejercicio}</th><th>Descuento</th><th>Descuentos</th><th>Neto ${v.ejercicio}</th><th>Var. neto</th></tr></thead><tbody>
@@ -378,7 +379,7 @@ export async function vIngresos(c, v, escenario, ctx) {
 
 /* Ingreso de Planeación académica en la versión: es el ingreso del presupuesto (los borradores se ponen al día solos). */
 const NOMBRE_PA = { 0: 'Matrícula de pregrado', 1: 'Especializaciones (Sabaneta)', 2: 'Maestrías y MBA (Sabaneta)', 6: 'Matrícula de pregrado (Barranquilla)' };
-const nombrePA = (i, u) => (i === 6 && u.parte - motor.FIXED.parteAcademica[6] > 1e-9 ? 'Matrícula de pregrado y especializaciones (Barranquilla)' : NOMBRE_PA[i]);
+const nombrePA = (i, f) => (i === 6 && f?.maestrias ? 'Matrícula de pregrado, especializaciones y maestrías (Barranquilla)' : i === 6 && f?.especializaciones ? 'Matrícula de pregrado y especializaciones (Barranquilla)' : NOMBRE_PA[i]);
 function tarjetaAcademica(v, IA, r, n, escenario, ed) {
   if (!IA) return `<div class="tarjeta aviso-pa"><h2>⚠ Ingreso de Planeación académica: no está en esta versión</h2>
     <p class="nota">El ingreso del presupuesto es el que calcula Planeación académica. ${ed ? 'Esta versión todavía no lo tiene (por ejemplo, porque Planeación académica no tenía base cargada del año cuando se creó).' : `Esta versión está ${esc(String(v.estado).toLowerCase().replace('_', ' '))} y se calculó antes de adoptarlo; conserva su ingreso.`} Para la diferencia con el ingreso del equipo financiero vea Evaluación del equipo.</p>
@@ -386,7 +387,7 @@ function tarjetaAcademica(v, IA, r, n, escenario, ed) {
   const F = motor.FIXED, f = IA.fuente || {};
   const filas = Object.entries(IA.unidades).map(([i, a]) => {
     const u = r.units[i], restoNet = u.IBot - u.DSot;
-    return `<tr><td>${esc(n[i])}</td><td class="izq">${nombrePA(Number(i), u)}</td><td>${Mn(a.bruto - a.desc)}</td><td>${Mn(u.NET - restoNet)}</td><td>${Mn(restoNet)}</td><td>${Mn(u.NET)}</td></tr>`;
+    return `<tr><td>${esc(n[i])}</td><td class="izq">${nombrePA(Number(i), a)}</td><td>${Mn(a.bruto - a.desc)}</td><td>${Mn(u.NET - restoNet)}</td><td>${Mn(restoNet)}</td><td>${Mn(u.NET)}</td></tr>`;
   }).join('');
   const aldia = ed ? 'Mientras la versión esté en borrador se pone al día sola cuando cambian las metas, el incremento de matrícula, el IPC, los topes o la base y los supuestos de Planeación académica.' : 'La versión ya no es borrador: conserva el ingreso con el que se envió.';
   return `<div class="tarjeta"><h2>Ingreso de Planeación académica · ${escenario}</h2>

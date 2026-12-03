@@ -12,7 +12,7 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { crearModelo, DEFAULTS, ESCS, FIXED, lineasMensuales } from '../../motor/index.js';
-import { resumenVigente, FAMILIA_AJUSTE, parteEspecializacion } from '../../motor/presupuesto.js';
+import { resumenVigente, FAMILIA_AJUSTE, parteEspecializacion, parteCuentas, esMaestria, descuentoMaestria26 } from '../../motor/presupuesto.js';
 import { tercerosDelAnio, repartirTerceros } from '../ejecucion/servicio.js';
 import { exigir, veDetalleSensible } from '../admin/permisos.js';
 import { registrar } from '../admin/bitacora.js';
@@ -384,11 +384,17 @@ async function fotoAcademica(db, v0, { r, baseId }, actorId) {
     if (!(x.bruto > 0)) continue;
     unidades[i] = { bruto: x.bruto, desc: x.desc, refIB: ref[i].IBmodelo, refD: ref[i].descModelo };
   }
-  /* Barranquilla: las especializaciones también salen de Planeación académica (por cohortes); reemplazan la parte de
-     2026E que está en cuentas de matrícula de especializaciones. Maestrías de Barranquilla siguen en otros ingresos. */
+  /* Barranquilla: especializaciones, maestrías y MBA también salen de Planeación académica (por cohortes) y reemplazan la
+     parte de 2026E en sus cuentas de matrícula. Maestrías con el descuento real de 2026E de la sede (decisión de Diego
+     del 2026-12-03), no con el de Planeación académica. */
   const espB = pos(['ESPECIALIZACION'], 'Barranquilla'), pE = parteEspecializacion(datos, 6);
   if (unidades[6] && espB.bruto > 0 && pE > 0) {
     unidades[6] = { ...unidades[6], bruto: unidades[6].bruto + espB.bruto, desc: unidades[6].desc + espB.desc, parte: FIXED.parteAcademica[6] + pE, especializaciones: { bruto: espB.bruto, desc: espB.desc } };
+  }
+  const maeB = pos(['MAESTRIA', 'MBA'], 'Barranquilla'), pM = parteCuentas(datos, 6, esMaestria), dM = descuentoMaestria26(datos, 6);
+  if (unidades[6] && maeB.bruto > 0 && pM > 0 && dM != null) {
+    const dsc = maeB.bruto * dM, u6 = unidades[6];
+    unidades[6] = { ...u6, bruto: u6.bruto + maeB.bruto, desc: u6.desc + dsc, parte: (u6.parte ?? FIXED.parteAcademica[6]) + pM, maestrias: { bruto: maeB.bruto, desc: dsc, descuento26: dM } };
   }
   if (!Object.keys(unidades).length) return { motivo: 'Planeación académica no trae ingreso para llevar al presupuesto' };
   /* cátedra programada y mentores por sede y modelo; ref = la regla del presupuesto en el Moderado con ese modelo */

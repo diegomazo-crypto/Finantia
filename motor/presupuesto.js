@@ -9,11 +9,19 @@ import { FIXED, DEFAULTS, SEGS, GMAX, PERIODOS_ACAD } from './parametros.js';
 
 /** ¿La cuenta contable es matrícula de especializaciones? (no derechos pecuniarios ni maestrías; por su nombre) */
 export const esEspecializacion = nombre => /posgrado|especiali/i.test(nombre) && !/derechos|maestr|mba/i.test(nombre);
-/** Parte del bruto 2026E de la unidad i en cuentas de matrícula de especializaciones (datos.DD de la línea de ingreso bruto). */
-export function parteEspecializacion(datos, i) {
-  const li = datos.L.findIndex(l => l[1] === 'IB'), DD = datos.DD && datos.DD[li];
+/** ¿La cuenta contable es matrícula (o descuento) de maestrías o MBA? (no derechos pecuniarios) */
+export const esMaestria = nombre => /maestr|mba/i.test(nombre) && !/derechos/i.test(nombre);
+/** Parte (0–1) del valor 2026E de la unidad i en las cuentas que cumplen f, en la línea con código cod (IB o DS). */
+export function parteCuentas(datos, i, f, cod = 'IB') {
+  const li = datos.L.findIndex(l => l[1] === cod), DD = datos.DD && datos.DD[li];
   if (!DD || !datos.CTN) return 0;
-  return DD.filter(e => e[0] === i && esEspecializacion((datos.CTN[e[2]] || []).join(' '))).reduce((a, e) => a + e[3], 0);
+  return DD.filter(e => e[0] === i && f((datos.CTN[e[2]] || []).join(' '))).reduce((a, e) => a + e[3], 0);
+}
+export const parteEspecializacion = (datos, i) => parteCuentas(datos, i, esEspecializacion);
+/** Descuento real 2026E de maestrías de la unidad i: descuentos en cuentas de maestría ÷ bruto en cuentas de maestría. */
+export function descuentoMaestria26(datos, i) {
+  const b = parteCuentas(datos, i, esMaestria) * datos.H.IB[i], d = parteCuentas(datos, i, esMaestria, 'DS') * datos.H.DS[i];
+  return b > 0 ? d / b : null;
 }
 export const sum = a => a.reduce((x, y) => x + y, 0);
 export function nomK() { const m = FIXED.nomInc.mes; return { k: (13 - m) / 12, arr: 12 / ((m - 1) / (1 + FIXED.nomInc.inc26) + 13 - m) }; }
