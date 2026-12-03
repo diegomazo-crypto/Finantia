@@ -121,17 +121,27 @@ export function compute(p, H, opts = {}) {
   for (let i = 0; i < n; i++) {
     const d = Math.max(0, desc[i] + (desc[i] === 0 && baseDesc[i] === 0 ? 0 : dDesc));
     const IBm = H.IB[i] * (1 + price) * vol[i];
-    let IB = IBm, DS = IBm * d;
-    /* Ingreso de Planeación académica: reemplaza la parte de la unidad que calcula (FIXED.parteAcademica). La foto se tomó
-       con el escenario Moderado (refIB, refD); los demás escenarios y la sensibilidad la mueven en la misma proporción que
-       el cálculo anterior (precio y volumen) y con el mismo cambio de puntos de descuento. */
+    /* Dos partes por unidad: la que calcula Planeación académica (FIXED.parteAcademica) y la que no (derechos pecuniarios,
+       Plus, extensión, URE, posgrado de Barranquilla). Sin datos cargados, cada parte sale de 2026E × (1 + incremento) × volumen. */
+    const s = FIXED.parteAcademica[i];
+    /* Ingreso de Planeación académica: la foto se tomó con el escenario Moderado (refIB, refD); los demás escenarios y la
+       sensibilidad la mueven en la misma proporción (precio y volumen) y con el mismo cambio de puntos de descuento. */
     const A = opts.academica && opts.academica[i];
-    if (A && FIXED.parteAcademica[i] > 0) {
-      const s = FIXED.parteAcademica[i], k = A.refIB ? IBm / A.refIB : 1;
+    let IBpa = IBm * s, DSpa = IBm * s * d;
+    if (A && s > 0) {
+      const k = A.refIB ? IBm / A.refIB : 1;
       const dA = Math.max(0, (A.bruto ? A.desc / A.bruto : 0) + d - (A.refD != null ? A.refD : d));
-      IB = IBm * (1 - s) + A.bruto * k;
-      DS = IBm * (1 - s) * d + A.bruto * k * dA;
+      IBpa = A.bruto * k; DSpa = IBpa * dA;
     }
+    /* Otros ingresos cargados en Supuestos (valor del escenario Moderado), movidos igual entre escenarios */
+    const O = opts.otros && opts.otros[i];
+    let IBot = IBm * (1 - s), DSot = IBm * (1 - s) * d;
+    if (O && s < 1) {
+      const k = O.refIB ? IBm / O.refIB : 1;
+      const dO = Math.max(0, (O.desc || 0) + d - (O.refD != null ? O.refD : d));
+      IBot = O.bruto * k; DSot = IBot * dO;
+    }
+    const IB = IBpa + IBot, DS = DSpa + DSot;
     const NET = IB - DS;
     const net26 = H.IB[i] - H.DS[i];
     const nf = net26 ? NET / net26 : 1;
@@ -153,7 +163,7 @@ export function compute(p, H, opts = {}) {
     const TC = N + C + Vv + VI + FX + F;
     const EBITDA = NET + OI - TC;
     const RN = EBITDA - DA;
-    u.push({ IB, DS, NET, OI, N, C, V: Vv, VI, FX, F, TC, EBITDA, DA, RN, desc: IB ? DS / IB : d, descModelo: d, IBmodelo: IBm, academica: !!(A && FIXED.parteAcademica[i] > 0), vol: vol[i], volN: volN[i], nf, cin27, Cprog, Cment, ahorroTC: ahorroTC[i] * adj, tcExtra: tcX[i] || 0 });
+    u.push({ IB, DS, NET, OI, N, C, V: Vv, VI, FX, F, TC, EBITDA, DA, RN, desc: IB ? DS / IB : d, descModelo: d, IBmodelo: IBm, academica: !!(A && FIXED.parteAcademica[i] > 0), IBpa, DSpa, IBot, DSot, otrosCargados: !!(O && s < 1), vol: vol[i], volN: volN[i], nf, cin27, Cprog, Cment, ahorroTC: ahorroTC[i] * adj, tcExtra: tcX[i] || 0 });
   }
   const tot = {};
   ['IB', 'DS', 'NET', 'OI', 'N', 'C', 'V', 'VI', 'FX', 'F', 'TC', 'EBITDA', 'DA', 'RN'].forEach(k => (tot[k] = sum(u.map(x => x[k]))));

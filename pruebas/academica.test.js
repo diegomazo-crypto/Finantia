@@ -447,6 +447,24 @@ describe('Servicio de planeación académica', () => {
     await P.editarSupuestos(db, su, w, { params: { Moderado: { price: 0.05 } } });
     assert.ok(neto0((await P.obtenerVersion(db, su, w)).supuestos.ingresoAcademico) < neto0(a1), 'cada borrador toma el ingreso con su propio precio y sus metas');
     assert.equal(neto0((await P.obtenerVersion(db, su, id)).supuestos.ingresoAcademico), neto0(a1), 'la enviada no cambia');
+    /* otros ingresos (lo que Planeación académica no calcula) cargados en Supuestos */
+    assert.throws(() => P.validarSupuestos({ ingresosOtros: { 1: { bruto: 1e6, desc: 0 } } }), /no tiene otros ingresos/);
+    assert.throws(() => P.validarSupuestos({ ingresosOtros: { 3: { bruto: 1e6, desc: 1.2 } } }), /descuento/);
+    const sinOt = await P.obtenerVersion(db, su, w), mS = crearModelo(datos, sinOt.supuestos), rS = mS.run(mS.params.Moderado).units;
+    assert.ok(Math.abs(rS[3].IBot - rS[3].IBmodelo) < 1 && rS[3].otrosCargados === false, 'sin cargar, Plus es el cálculo');
+    await P.editarSupuestos(db, su, w, { ingresosOtros: { 3: { bruto: 900e6, desc: 0.1 }, 6: { bruto: 300e6, desc: 0.2 } } });
+    const vw = await P.obtenerVersion(db, su, w), mw = crearModelo(datos, vw.supuestos), rw = mw.run(mw.params.Moderado).units;
+    assert.ok(vw.supuestos.ingresosOtros[3].refIB > 0, 'guarda la referencia del Moderado');
+    assert.ok(Math.abs(rw[3].IB - 900e6) < 1 && Math.abs(rw[3].DS - 90e6) < 1 && rw[3].otrosCargados, 'Moderado: Plus es lo cargado');
+    assert.ok(Math.abs(rw[6].IBot - 300e6) < 1 && Math.abs(rw[6].IBpa - rS[6].IBpa) < 1, 'Barranquilla: solo cambia la parte que no es de Planeación académica');
+    assert.ok(Math.abs(rw[0].NET - rS[0].NET) < 1, 'las demás unidades no cambian');
+    const upw = mw.run(mw.params.Moderado, { dVol: 0.1 }).units;
+    assert.ok(Math.abs(upw[3].IB / rw[3].IB - 1.1) < 1e-9, 'la sensibilidad mueve lo cargado');
+    await P.editarSupuestos(db, su, w, { ingresosOtros: { 3: null } });
+    const vw2 = await P.obtenerVersion(db, su, w);
+    assert.ok(!(3 in vw2.supuestos.ingresosOtros) && vw2.supuestos.ingresosOtros[6], 'null vuelve al cálculo solo esa línea');
+    await P.editarSupuestos(db, su, w, { ingresosOtros: { 6: null } });
+    assert.ok(!('ingresosOtros' in (await P.obtenerVersion(db, su, w)).supuestos));
   });
 });
 

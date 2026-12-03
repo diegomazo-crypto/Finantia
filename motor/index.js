@@ -54,7 +54,9 @@ export function crearModelo(datos, entradas = {}) {
   /** Presupuesto 2027 de los parámetros p con las entradas fijadas; o = choques u overrides de compute(). */
   /* ingreso de Planeación académica llevado a la versión (foto por unidad); sin él, el cálculo anterior */
   const academica = (entradas.ingresoAcademico && entradas.ingresoAcademico.unidades) || null;
-  const run = (p, o) => compute(p, H, Object.assign({ metas, planUnits, esic, tcExtra, academica }, o || {}));
+  /* otros ingresos (lo que Planeación académica no calcula) cargados en Supuestos, por unidad */
+  const otros = entradas.ingresosOtros || null;
+  const run = (p, o) => compute(p, H, Object.assign({ metas, planUnits, esic, tcExtra, academica, otros }, o || {}));
   const b26 = base2026(H);
 
   /** Calcula un escenario completo. */
