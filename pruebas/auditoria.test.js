@@ -94,3 +94,9 @@ test('Escuela e investigación de Sabaneta quedan en su valor de 2026E, sin incr
   const m2 = crearModelo(datos, { ingresoAcademico: { unidades: { 0: foto(0) } }, ingresosOtros: otros });
   assert.ok(Math.abs(m2.run(m2.params.Moderado).units[0].compOtros.find(c => c.k === 'Escuela').ib - 900e6) < 1);
 });
+
+test('Escuela de Barranquilla queda en su valor de 2026E', () => {
+  const m = crearModelo(datos, { ingresoAcademico: { unidades: { 6: foto(6) } } });
+  const c = m.run(m.params.Moderado).units[6].compOtros.find(x => x.k === 'Escuela'), f = foto(6).otros.find(x => x.k === 'Escuela');
+  assert.ok(Math.abs(c.ib - f.b26) < 1);
+});

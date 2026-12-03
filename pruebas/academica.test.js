@@ -437,7 +437,7 @@ describe('Servicio de planeación académica', () => {
       assert.ok(Math.abs(r[i].vol - vol) < 1e-12, 'el volumen de costos es el de Planeación académica');
       for (const c of r[i].compOtros) {
         /* Sabaneta: Escuela e investigación en su valor de 2026E (Diego, 2026-12-03) */
-        if (i === 0 && (c.k === 'Escuela' || c.k === 'Otros')) { assert.ok(Math.abs(c.ib - c.b26) < 1, `${c.k}: valor de 2026E`); continue; }
+        if ((i === 0 && (c.k === 'Escuela' || c.k === 'Otros')) || (i === 6 && c.k === 'Escuela')) { assert.ok(Math.abs(c.ib - c.b26) < 1, `${c.k}: valor de 2026E`); continue; }
         const vO = i === 6 && c.k !== 'Derechos pecuniarios' ? 1 : vol;
         assert.ok(Math.abs(c.ib - c.b26 * (1 + pM.price) * vO) < 1, `${c.k}: 2026E × incremento × volumen`);
       }
