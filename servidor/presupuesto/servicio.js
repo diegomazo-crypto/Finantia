@@ -233,7 +233,7 @@ export async function crearVersion(db, actor, { ejercicio, nombre, datosBaseId =
   exigir(actor, M, 'editar');
   validarSupuestos(supuestos);
   supuestos = metasDesdeTabla(supuestos);
-  return db.tx(async t => {
+  const id = await db.tx(async t => {
     const ej = (await t.query('SELECT estado FROM ejercicio WHERE anio = $1', [ejercicio])).rows[0];
     if (!ej) falla(NO_ENCONTRADO, `No existe el ejercicio ${ejercicio}`);
     if (ej.estado !== 'ABIERTO') falla(ESTADO_INVALIDO, `El ejercicio ${ejercicio} está cerrado`);
@@ -250,6 +250,8 @@ export async function crearVersion(db, actor, { ejercicio, nombre, datosBaseId =
     await registrar(t, { usuarioId: actor.id, modulo: M, accion: 'CREAR_VERSION', entidad: 'version', entidadId: v.id, despues: { ejercicio, numero, nombre, datosBaseId: base, copiaDe } });
     return v.id;
   });
+  await sincronizarIngresoAcademico(db, actor.id, ejercicio, { versionId: id });
+  return id;
 }
 
 /** Cambia supuestos de una versión en borrador; guarda el valor anterior en la bitácora y recalcula. */
@@ -257,7 +259,7 @@ export async function editarSupuestos(db, actor, versionId, cambios) {
   exigir(actor, M, 'editar');
   validarSupuestos(cambios);
   cambios = metasDesdeTabla(cambios);
-  return db.tx(async t => {
+  const anio = await db.tx(async t => {
     const v = await leerVersion(t, versionId, true);
     if (v.estado !== 'BORRADOR') falla(ESTADO_INVALIDO, `La versión está ${v.estado}; solo se editan borradores`);
     const nuevo = mezclar(v.supuestos, cambios);
@@ -267,7 +269,10 @@ export async function editarSupuestos(db, actor, versionId, cambios) {
     tomar(v.supuestos, cambios, antes);
     await recalcular(t, { ...v, supuestos: nuevo });
     await registrar(t, { usuarioId: actor.id, modulo: M, accion: 'EDITAR_SUPUESTOS', entidad: 'version', entidadId: v.id, antes, despues: cambios });
+    return v.ejercicio;
   });
+  /* metas, precio, IPC y topes alimentan Planeación académica: su ingreso se pone al día en los borradores */
+  await sincronizarIngresoAcademico(db, actor.id, anio);
 }
 
 /** Versión y sus datos base (para quien calcula algo sobre ella). */
@@ -297,51 +302,99 @@ export async function fijarNominaVersion(db, actor, versionId, valor) {
 }
 
 /**
- * Lleva a la versión (o quita, con conectar = false) el ingreso de Planeación académica: matrícula de pregrado de
- * Sabaneta y Barranquilla, especializaciones y maestrías/MBA de Sabaneta. Se guarda una foto por unidad (bruto y
- * descuento con notas crédito) junto con el ingreso que daba el cálculo anterior en el escenario Moderado (refIB,
- * refD), para que los otros escenarios y la sensibilidad se muevan igual que antes. Lo demás de cada unidad
- * (derechos pecuniarios, Plus, técnicos, Escuela/Federación, posgrado de Barranquilla, ESIC) sigue en el presupuesto.
+ * Ingreso de Planeación académica en la versión (decisión de la Rectoría, 2026-12-03: es el ingreso del presupuesto).
+ * Reemplaza la matrícula de pregrado de Sabaneta y Barranquilla, especializaciones y maestrías/MBA de Sabaneta. Se
+ * guarda una foto por unidad (bruto y descuento con notas crédito) junto con el ingreso que daba el cálculo por
+ * volumen en el escenario Moderado (refIB, refD), para que los otros escenarios y la sensibilidad se muevan igual. Lo
+ * demás de cada unidad (derechos pecuniarios, Plus, técnicos, Escuela/Federación, posgrado de Barranquilla, ESIC)
+ * sigue en el presupuesto. Los borradores se actualizan solos (sincronizarIngresoAcademico); las versiones enviadas,
+ * aprobadas o reemplazadas conservan la foto con la que se enviaron.
  */
+const SISTEMA = { id: 0, activo: true, es_superusuario: true, accesos: {}, modulosActivos: new Set() };
+
+/** Resultado vigente de Planeación académica, calculado por el sistema (lo que se lleva a la versión son totales por unidad). */
+async function resultadoAcademico(db) {
+  const { estado } = await import('../academica/servicio.js');
+  const d = await estado(db, SISTEMA, { conPrestacion: false });
+  return { r: d.resultado, baseId: d.base?.id ?? null };
+}
+
+/** Foto del ingreso de Planeación académica para la versión v0, o { motivo } si no se puede tomar. */
+async function fotoAcademica(db, v0, { r, baseId }, actorId) {
+  if (!r) return { motivo: 'Planeación académica no tiene base cargada' };
+  if (Number(r.anioObjetivo) !== Number(v0.ejercicio)) return { motivo: `Planeación académica proyecta ${r.anioObjetivo} y la versión es de ${v0.ejercicio}` };
+  const { ingresoAcademico: _x, ...sinPA } = v0.supuestos || {};
+  const { modelo } = await modeloDe(db, { ...v0, supuestos: sinPA });
+  const ref = modelo.run(modelo.params.Moderado).units;
+  const pos = (tipos) => {
+    const o = { bruto: 0, desc: 0 };
+    for (const f of r.posgrado?.filas || []) if (f.unidad === 'Sabaneta' && tipos.includes(f.tipo)) { o.bruto += f.bruto || 0; o.desc += f.descuentos || 0; }
+    return o;
+  };
+  const pre = u => { const x = r.ingreso?.porUnidad?.[u] || {}; return { bruto: x.bruto || 0, desc: (x.descuentos || 0) + (x.notas || 0) }; };
+  const comp = { 0: pre('Sabaneta'), 1: pos(['ESPECIALIZACION']), 2: pos(['MAESTRIA', 'MBA']), 6: pre('Barranquilla') };
+  const unidades = {};
+  for (const [i, x] of Object.entries(comp)) {
+    if (!(x.bruto > 0)) continue;
+    unidades[i] = { bruto: x.bruto, desc: x.desc, refIB: ref[i].IBmodelo, refD: ref[i].descModelo };
+  }
+  if (!Object.keys(unidades).length) return { motivo: 'Planeación académica no trae ingreso para llevar al presupuesto' };
+  return { foto: { unidades, fuente: { baseAcademica: baseId, anio: r.anioObjetivo, incremento: r.price, tomadoEn: new Date().toISOString(), tomadoPor: actorId } } };
+}
+
+/* Misma foto si coinciden las cifras al peso (la fecha no cuenta) */
+const huellaFoto = f => (f ? JSON.stringify(Object.entries(f.unidades).map(([i, x]) => [i, Math.round(x.bruto), Math.round(x.desc), Math.round(x.refIB), Math.round(x.refD * 1e6)])) : null);
+const netoFoto = f => (f ? Object.fromEntries(Object.entries(f.unidades).map(([i, x]) => [i, Math.round(x.bruto - x.desc)])) : null);
+
+async function guardarFoto(db, usuarioId, versionId, foto, detalle) {
+  return db.tx(async t => {
+    const v = await leerVersion(t, versionId, true);
+    if (v.estado !== 'BORRADOR') falla(ESTADO_INVALIDO, `La versión está ${v.estado}; solo se editan borradores`);
+    const { ingresoAcademico: antes, ...resto } = v.supuestos || {};
+    if (detalle && huellaFoto(antes) === huellaFoto(foto)) return false;
+    const nuevo = foto ? { ...resto, ingresoAcademico: foto } : resto;
+    await t.query('UPDATE version SET supuestos = $2 WHERE id = $1', [v.id, JSON.stringify(nuevo)]);
+    await recalcular(t, { ...v, supuestos: nuevo });
+    await registrar(t, { usuarioId, modulo: M, accion: 'INGRESO_ACADEMICO', entidad: 'version', entidadId: v.id, antes: netoFoto(antes), despues: netoFoto(foto), detalle: detalle || null });
+    return true;
+  });
+}
+
+/** Lleva a la versión (o quita, con conectar = false) el ingreso de Planeación académica, a pedido del usuario. */
 export async function ingresoAcademicoVersion(db, actor, versionId, { conectar = true } = {}) {
   exigir(actor, M, 'editar');
   let foto = null;
   if (conectar) {
     const v0 = await leerVersion(db, versionId);
-    const { estado } = await import('../academica/servicio.js');
-    const d = await estado(db, actor);
-    const r = d.resultado;
-    if (!r) falla(ESTADO_INVALIDO, 'Planeación académica no tiene base cargada');
-    if (Number(r.anioObjetivo) !== Number(v0.ejercicio)) falla(ESTADO_INVALIDO, `Planeación académica proyecta ${r.anioObjetivo} y la versión es de ${v0.ejercicio}`);
-    const { ingresoAcademico: _x, ...sinPA } = v0.supuestos || {};
-    const { modelo } = await modeloDe(db, { ...v0, supuestos: sinPA });
-    const ref = modelo.run(modelo.params.Moderado).units;
-    const pos = (tipos) => {
-      const o = { bruto: 0, desc: 0 };
-      for (const f of r.posgrado?.filas || []) if (f.unidad === 'Sabaneta' && tipos.includes(f.tipo)) { o.bruto += f.bruto || 0; o.desc += f.descuentos || 0; }
-      return o;
-    };
-    const pre = u => { const x = r.ingreso?.porUnidad?.[u] || {}; return { bruto: x.bruto || 0, desc: (x.descuentos || 0) + (x.notas || 0) }; };
-    const comp = { 0: pre('Sabaneta'), 1: pos(['ESPECIALIZACION']), 2: pos(['MAESTRIA', 'MBA']), 6: pre('Barranquilla') };
-    const unidades = {};
-    for (const [i, x] of Object.entries(comp)) {
-      if (!(x.bruto > 0)) continue;
-      unidades[i] = { bruto: x.bruto, desc: x.desc, refIB: ref[i].IBmodelo, refD: ref[i].descModelo };
-    }
-    if (!Object.keys(unidades).length) falla(ESTADO_INVALIDO, 'Planeación académica no trae ingreso para llevar al presupuesto');
-    foto = { unidades, fuente: { baseAcademica: d.base?.id ?? null, anio: r.anioObjetivo, incremento: r.price, tomadoEn: new Date().toISOString(), tomadoPor: actor.id } };
+    const x = await fotoAcademica(db, v0, await resultadoAcademico(db), actor.id);
+    if (!x.foto) falla(ESTADO_INVALIDO, x.motivo);
+    foto = x.foto;
   }
-  return db.tx(async t => {
-    const v = await leerVersion(t, versionId, true);
-    if (v.estado !== 'BORRADOR') falla(ESTADO_INVALIDO, `La versión está ${v.estado}; solo se editan borradores`);
-    const { ingresoAcademico: antes, ...resto } = v.supuestos || {};
-    const nuevo = foto ? { ...resto, ingresoAcademico: foto } : resto;
-    await t.query('UPDATE version SET supuestos = $2 WHERE id = $1', [v.id, JSON.stringify(nuevo)]);
-    await recalcular(t, { ...v, supuestos: nuevo });
-    const neto = f => f ? Object.fromEntries(Object.entries(f.unidades).map(([i, x]) => [i, Math.round(x.bruto - x.desc)])) : null;
-    await registrar(t, { usuarioId: actor.id, modulo: M, accion: 'INGRESO_ACADEMICO', entidad: 'version', entidadId: v.id, antes: neto(antes), despues: neto(foto) });
-    return foto;
-  });
+  await guardarFoto(db, actor.id, versionId, foto, null);
+  return foto;
+}
+
+/**
+ * Pone al día el ingreso de Planeación académica en los borradores del ejercicio (o solo en `versionId`). Se llama al
+ * crear una versión, al cambiar supuestos y al cambiar la base o los supuestos de Planeación académica. Si Planeación
+ * académica no tiene base del año, la versión queda como está. Nunca hace fallar la operación que la llama.
+ * @returns {Promise<number[]>} ids de las versiones que cambiaron
+ */
+export async function sincronizarIngresoAcademico(db, usuarioId, anio, { versionId = null } = {}) {
+  const cambiadas = [];
+  try {
+    const ids = (await db.query(`SELECT id FROM version WHERE ejercicio = $1 AND estado = 'BORRADOR'${versionId ? ' AND id = $2' : ''} ORDER BY id`, versionId ? [anio, versionId] : [anio])).rows.map(x => Number(x.id));
+    if (!ids.length) return cambiadas;
+    const res = await resultadoAcademico(db);
+    if (!res.r || Number(res.r.anioObjetivo) !== Number(anio)) return cambiadas;
+    for (const id of ids) {
+      const x = await fotoAcademica(db, await leerVersion(db, id), res, usuarioId);
+      if (x.foto && await guardarFoto(db, usuarioId, id, x.foto, 'automático: cambió Planeación académica o los supuestos')) cambiadas.push(id);
+    }
+  } catch (e) {
+    console.error('No se pudo actualizar el ingreso de Planeación académica:', e?.message || e);
+  }
+  return cambiadas;
 }
 
 export async function enviarARevision(db, actor, versionId) {

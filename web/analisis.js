@@ -185,8 +185,7 @@ export async function vIngresos(c, v, escenario, ctx) {
       <tr class="total"><td>Total</td><td>${Mn(ib26)}</td><td></td><td>${nf1.format(r.tot.IB / ib26 / (1 + p.price) * 100)}%</td><td>${Mn(r.tot.IB)}</td><td>${P(r.tot.DS / r.tot.IB)}</td><td>${Mn(r.tot.DS)}</td><td>${Mn(r.tot.NET)}</td><td>${P(r.tot.NET / (ib26 - ds26) - 1)}</td></tr>
       </tbody></table></div></div>
 
-    ${conPA ? '<p class="nota">Las dos tarjetas siguientes muestran el cálculo anterior por intake y por cohortes. Para pregrado, especializaciones y maestrías de Sabaneta y el pregrado de Barranquilla ya no definen el ingreso: quedan como referencia.</p>' : ''}
-    <div class="tarjeta" id="ing-intake"></div>
+    ${conPA ? '' : '<div class="tarjeta" id="ing-intake"></div>'}
 
     <div class="tarjeta"><h2>De dónde sale el ingreso en cada escenario</h2>
       <p class="nota">Total CEIPA, millones de pesos. Efecto precio = bruto 2026E × incremento de matrícula; efecto volumen = el resto del cambio en el bruto.</p>
@@ -203,7 +202,7 @@ export async function vIngresos(c, v, escenario, ctx) {
 
     ${tarjetaMetas(v, metas, dN, false, await tablaMetasDe(v, metas))}
 
-    <div class="rejilla">
+    ${conPA ? '' : `<div class="rejilla">
     <div class="tarjeta"><h2>Maestrías por cohortes · ${escenario}</h2>
       <p class="nota">El ingreso de maestrías no se escala con la meta: la cohorte nueva paga el primer pago, la cohorte anterior los pagos II y III con la deserción del escenario, más los ingresos diferidos.</p>
       <div class="tabla-cont"><table><tbody>
@@ -223,9 +222,9 @@ export async function vIngresos(c, v, escenario, ctx) {
         <tr><td>Bruto ${v.ejercicio}</td><td>${M(r.units[6].IB)}</td></tr>
         <tr class="total"><td>Neto ${v.ejercicio}</td><td>${M(r.units[6].NET)}</td></tr>
       </tbody></table></div></div>
-    </div>`;
+    </div>`}`;
 
-  vIntakes($('#ing-intake'), motor.ingresosPorIntake(p, H, metas), { escenario, anio: v.ejercicio, precio: p.price });
+  if (!conPA) vIntakes($('#ing-intake'), motor.ingresosPorIntake(p, H, metas), { escenario, anio: v.ejercicio, precio: p.price });
   c.querySelectorAll('[data-pa]').forEach(b => (b.onclick = async () => {
     const conectar = b.dataset.pa === '1';
     try { await accion(() => api('POST', `/api/presupuesto/versiones/${v.id}/ingreso-academico`, { conectar }), conectar ? 'Ingreso de Planeación académica llevado a la versión' : 'La versión volvió al cálculo anterior del ingreso'); ctx.recargar(); } catch { /* aviso ya mostrado */ }
@@ -233,20 +232,21 @@ export async function vIngresos(c, v, escenario, ctx) {
 
 }
 
-/* Ingreso de Planeación académica en la versión: qué reemplaza, cifras de la foto y botones para tomarla o quitarla. */
+/* Ingreso de Planeación académica en la versión: es el ingreso del presupuesto (los borradores se ponen al día solos). */
 const NOMBRE_PA = { 0: 'Matrícula de pregrado', 1: 'Especializaciones (Sabaneta)', 2: 'Maestrías y MBA (Sabaneta)', 6: 'Matrícula de pregrado (Barranquilla)' };
 function tarjetaAcademica(v, IA, r, n, escenario, ed) {
-  const botones = ed ? `<div class="acciones">${IA ? '<button class="btn primario" type="button" data-pa="1">Actualizar con Planeación académica</button> <button class="btn" type="button" data-pa="0">Volver al cálculo anterior</button>' : '<button class="btn primario" type="button" data-pa="1">Tomar el ingreso de Planeación académica</button>'}</div>` : '';
-  if (!IA) return `<div class="tarjeta"><h2>Ingreso de Planeación académica</h2>
-    <p class="nota">Esta versión calcula el ingreso con el método anterior (bruto 2026E × incremento × volumen). Al tomar el ingreso de Planeación académica se reemplazan la matrícula de pregrado de Sabaneta y Barranquilla, especializaciones y maestrías/MBA de Sabaneta; lo demás (derechos pecuniarios, Plus, técnicos, Escuela/Federación, posgrado de Barranquilla, ESIC) sigue igual.</p>${botones}</div>`;
+  if (!IA) return `<div class="tarjeta aviso-pa"><h2>⚠ Ingreso de Planeación académica: no está en esta versión</h2>
+    <p class="nota">El ingreso del presupuesto es el que calcula Planeación académica. ${ed ? 'Esta versión todavía no lo tiene (por ejemplo, porque Planeación académica no tenía base cargada del año cuando se creó).' : `Esta versión está ${esc(String(v.estado).toLowerCase().replace('_', ' '))} y se calculó antes de adoptarlo; conserva su ingreso.`} Para la diferencia con el ingreso del equipo financiero vea Evaluación del equipo.</p>
+    ${ed ? '<div class="acciones"><button class="btn primario" type="button" data-pa="1">Tomar el ingreso de Planeación académica</button></div>' : ''}</div>`;
   const F = motor.FIXED, f = IA.fuente || {};
   const filas = Object.entries(IA.unidades).map(([i, a]) => {
     const u = r.units[i], s = F.parteAcademica[i], resto = u.IBmodelo * (1 - s), restoNet = resto * (1 - u.descModelo);
     return `<tr><td>${esc(n[i])}</td><td class="izq">${NOMBRE_PA[i]}</td><td>${Mn(a.bruto - a.desc)}</td><td>${Mn(u.NET - restoNet)}</td><td>${Mn(restoNet)}</td><td>${Mn(u.NET)}</td></tr>`;
   }).join('');
+  const aldia = ed ? 'Mientras la versión esté en borrador se pone al día sola cuando cambian las metas, el incremento de matrícula, el IPC, los topes o la base y los supuestos de Planeación académica.' : 'La versión ya no es borrador: conserva el ingreso con el que se envió.';
   return `<div class="tarjeta"><h2>Ingreso de Planeación académica · ${escenario}</h2>
-    <p class="nota">El ingreso de estas líneas viene de Planeación académica (estudiantes por programa y periodo, precio y descuento facturados 2026 sin ESIC, notas crédito). Foto tomada el ${esc(fecha(f.tomadoEn))} con el escenario Moderado; Pesimista, Optimista y la sensibilidad la mueven en la misma proporción que el cálculo anterior (precio, volumen y puntos de descuento). Si cambian las metas o la base académica, actualícela. Maestrías y MBA aún no están verificadas con la facturación de posgrado 2026. El valor del bloque de maestrías es provisional (por debajo del triangulado por la auditoría). Millones de pesos, neto.</p>
-    <div class="tabla-cont"><table><thead><tr><th>Unidad</th><th class="izq">Línea reemplazada</th><th>Planeación académica (Moderado)</th><th>En este escenario</th><th>Resto de la unidad (cálculo anterior)</th><th>Neto de la unidad</th></tr></thead><tbody>${filas}</tbody></table></div>${botones}</div>`;
+    <p class="nota">El ingreso de estas líneas es el que calcula Planeación académica (estudiantes por programa y periodo, precio y descuento facturados 2026 sin ESIC, notas crédito), escenario Moderado, tomado el ${esc(fecha(f.tomadoEn))}. ${aldia} Pesimista, Optimista y la sensibilidad lo mueven con el precio, el volumen y los puntos de descuento del escenario. La comparación con el ingreso del equipo financiero está en Evaluación del equipo. Maestrías y MBA aún no están verificadas con la facturación de posgrado 2026. Millones de pesos, neto.</p>
+    <div class="tabla-cont"><table><thead><tr><th>Unidad</th><th class="izq">Línea</th><th>Planeación académica (Moderado)</th><th>En este escenario</th><th>Resto de la unidad (derechos, Plus, técnicos, otros)</th><th>Neto de la unidad</th></tr></thead><tbody>${filas}</tbody></table></div></div>`;
 }
 
 /* Ingreso por intake, con drill down a modalidad: estudiantes, precio por periodo, bruto, descuento y neto. */

@@ -154,6 +154,7 @@ export async function subirBase(db, actor, archivos) {
     await registrar(t, { usuarioId: actor.id, modulo: M, accion: 'CARGAR_BASE_ACADEMICA', entidad: 'academica_base', entidadId: nid, despues: resumen, detalle: nombre });
     return nid;
   });
+  await alPresupuesto(db, actor);
   return { id, resumen };
 }
 
@@ -332,6 +333,15 @@ export async function guardarEntrada(db, actor, tipo, contenido) {
   if (!contenido || typeof contenido !== 'object' || Array.isArray(contenido)) falla(DATOS_INVALIDOS, 'Contenido inválido');
   (tipo === 'supuestos' ? validarSupuestos : validarAsignacion)(contenido);
   await guardar(db, actor, tipo, contenido);
+  if (tipo === 'supuestos') await alPresupuesto(db, actor);
+}
+
+/* El ingreso de Planeación académica es el del presupuesto: los borradores del año se ponen al día */
+async function alPresupuesto(db, actor) {
+  const { sincronizarIngresoAcademico } = await import('../presupuesto/servicio.js');
+  const b = (await db.query('SELECT resumen FROM academica_base ORDER BY id DESC LIMIT 1')).rows[0];
+  const p = b && json(b.resumen)?.periodoActual;
+  if (p) await sincronizarIngresoAcademico(db, actor.id, Number(String(p).slice(0, 4)) + 1);
 }
 
 const cache = new Map();
@@ -391,7 +401,7 @@ export async function prestacionPresupuesto(db, anio) {
 }
 
 /** Todo lo de la pantalla: bases cargadas, entradas y el resultado de la base elegida (o la última). */
-export async function estado(db, actor, { baseId = null } = {}) {
+export async function estado(db, actor, { baseId = null, conPrestacion = true } = {}) {
   exigir(actor, M, 'ver');
   const bases = (await db.query(`SELECT b.id, b.nombre, b.resumen, b.cargado_en, u.nombre AS por FROM academica_base b JOIN usuario u ON u.id = b.cargado_por ORDER BY b.id DESC`)).rows
     .map(b => ({ id: Number(b.id), nombre: b.nombre, resumen: json(b.resumen), cargadoEn: b.cargado_en, cargadoPor: b.por }));
@@ -413,6 +423,6 @@ export async function estado(db, actor, { baseId = null } = {}) {
   out.medidos = supuestosMedidos(base.tasas, supuestosEfectivos(entradas.supuestos));
   if (Number(base.periodoActual.slice(0, 4)) + 1 !== out.delPresupuesto.anio) out.delPresupuesto = await supuestosDelPresupuesto(db, Number(base.periodoActual.slice(0, 4)) + 1);
   out.resultado = calcular(Number(b.id), base, entradas, out.delPresupuesto);
-  if (veDetalleSensible(actor, M)) out.prestacion = await prestacionPresupuesto(db, out.resultado.anioObjetivo).catch(() => null);
+  if (conPrestacion && veDetalleSensible(actor, M)) out.prestacion = await prestacionPresupuesto(db, out.resultado.anioObjetivo).catch(() => null);
   return out;
 }

@@ -401,7 +401,7 @@ describe('Servicio de planeación académica', () => {
     const bit = (await db.query(`SELECT accion FROM bitacora WHERE modulo = 'ACADEMICA' ORDER BY id`)).rows.map(r => r.accion);
     assert.deepEqual(bit, ['CARGAR_BASE_ACADEMICA', 'CARGAR_BASE_ACADEMICA', 'CARGAR_PLANTA_ACADEMICA', 'EDITAR_SUPUESTOS_ACADEMICOS', 'EDITAR_SUPUESTOS_ACADEMICOS']);
   });
-  test('el presupuesto toma el ingreso de Planeación académica y puede volver al cálculo anterior', async () => {
+  test('el presupuesto adopta el ingreso de Planeación académica y los borradores lo mantienen al día', async () => {
     const P = await import('../servidor/presupuesto/servicio.js');
     const { readFileSync } = await import('node:fs');
     const { crearModelo, FIXED } = await import('../motor/index.js');
@@ -409,6 +409,7 @@ describe('Servicio de planeación académica', () => {
     const base = await P.cargarDatosBase(db, su, { anioBase: 2026, descripcion: 'demo', contenido: datos });
     await P.crearEjercicio(db, su, 2027);
     const id = await P.crearVersion(db, su, { ejercicio: 2027, nombre: 'v', datosBaseId: base });
+    assert.ok((await P.obtenerVersion(db, su, id)).supuestos.ingresoAcademico, 'una versión nueva nace con el ingreso de Planeación académica');
     await assert.rejects(P.ingresoAcademicoVersion(db, vis, id), e => e.codigo === 'NO_AUTORIZADO');
     const foto = await P.ingresoAcademicoVersion(db, su, id);
     assert.ok(foto.unidades[0] && foto.unidades[6], 'pregrado de las dos sedes');
@@ -431,6 +432,19 @@ describe('Servicio de planeación académica', () => {
     assert.equal((await P.ingresoAcademicoVersion(db, su, id, { conectar: false })), null);
     assert.ok(!('ingresoAcademico' in (await P.obtenerVersion(db, su, id)).supuestos), 'vuelve al cálculo anterior');
     await assert.rejects(P.editarSupuestos(db, su, id, { ingresoAcademico: foto }), /clave desconocida/, 'no se escribe a mano');
+    /* al cambiar los supuestos de Planeación académica, el borrador vuelve a tomar su ingreso */
+    await AC.guardarEntrada(db, su, 'supuestos', { ...SUP, posgrado: SUPUESTOS_POSGRADO, calendario: CALENDARIO_PREGRADO });
+    assert.ok((await P.obtenerVersion(db, su, id)).supuestos.ingresoAcademico, 'se pone al día solo');
+    /* subir el incremento de matrícula del presupuesto cambia el ingreso de Planeación académica en el borrador */
+    const neto0 = x => x.unidades[0].bruto - x.unidades[0].desc;
+    const a0 = (await P.obtenerVersion(db, su, id)).supuestos.ingresoAcademico;
+    await P.editarSupuestos(db, su, id, { params: { Moderado: { price: 0.2 } } });
+    const a1 = (await P.obtenerVersion(db, su, id)).supuestos.ingresoAcademico;
+    assert.ok(neto0(a1) > neto0(a0) * 1.05, 'con +20% de matrícula el ingreso de PA sube');
+    /* una versión enviada conserva su foto */
+    await P.enviarARevision(db, su, id);
+    await P.editarSupuestos(db, su, await P.crearVersion(db, su, { ejercicio: 2027, nombre: 'w', copiaDe: id }), { params: { Moderado: { price: 0.05 } } });
+    assert.equal(neto0((await P.obtenerVersion(db, su, id)).supuestos.ingresoAcademico), neto0(a1), 'la enviada no cambia');
   });
 });
 
