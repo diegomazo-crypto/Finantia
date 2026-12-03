@@ -26,8 +26,8 @@ export function descuentoMaestria26(datos, i) {
 /* Componente del ingreso según el nombre de la cuenta contable de 2026E */
 export const COMPONENTES_INGRESO = [[/derechos pecuniarios/i, 'Derechos pecuniarios'], [/inscrip/i, 'Inscripciones'], [/posgrado|maestr|mba|especiali/i, 'Posgrado (especializaciones y maestrías)'], [/plus|extensiva/i, 'Plus'],
   [/escuela/i, 'Escuela'], [/tecnic/i, 'Técnicos laborales'], [/pregrado/i, 'Matrícula de pregrado no calculada por Planeación académica']];
-/** Componentes que no siguen precio ni estudiantes: quedan en su valor de 2026E (Sabaneta: Escuela e investigación) */
-export const componenteFijo = (i, k) => i === 0 && (k === 'Escuela' || k === 'Otros');
+/** Componentes que no siguen precio ni estudiantes: quedan en su valor de 2026E (Sabaneta: Escuela e investigación; Barranquilla: Escuela, con la Federación de Fútbol) */
+export const componenteFijo = (i, k) => (i === 0 && (k === 'Escuela' || k === 'Otros')) || (i === 6 && k === 'Escuela');
 export const COMPONENTE_PREGRADO = 'Matrícula de pregrado no calculada por Planeación académica';
 export const componenteIngreso = nombre => (COMPONENTES_INGRESO.find(([re]) => re.test(nombre)) || [null, 'Otros'])[1];
 /**
