@@ -12,7 +12,7 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { crearModelo, DEFAULTS, ESCS, FIXED, lineasMensuales } from '../../motor/index.js';
-import { resumenVigente, COMPONENTES_INGRESO, FAMILIA_AJUSTE, parteEspecializacion, parteCuentas, esMaestria, descuentoMaestria26 } from '../../motor/presupuesto.js';
+import { resumenVigente, COMPONENTES_INGRESO, FAMILIA_AJUSTE, parteEspecializacion, parteCuentas, esMaestria, descuentoMaestria26, otrosNoAcademicos, otrosFoto } from '../../motor/presupuesto.js';
 import { tercerosDelAnio, repartirTerceros } from '../ejecucion/servicio.js';
 import { exigir, veDetalleSensible } from '../admin/permisos.js';
 import { registrar } from '../admin/bitacora.js';
@@ -147,7 +147,7 @@ export function validarSupuestos(s) {
       const O = s.ingresosOtros;
       if (!O || typeof O !== 'object' || Array.isArray(O)) err('ingresosOtros debe ser un objeto');
       for (const [u, x] of Object.entries(O)) {
-        if (!(Number(u) in FIXED.parteAcademica) || FIXED.parteAcademica[Number(u)] >= 1) err(`ingresosOtros: unidad ${u} no tiene otros ingresos`);
+        if (!(Number(u) in FIXED.parteAcademica)) err(`ingresosOtros: unidad ${u} no tiene otros ingresos`);
         if (x === null) continue;
         if (Number(u) === 5) err('ingresosOtros: URE se presupuesta con su meta de ventas, no aquí');
         const val = (y, donde) => {
@@ -180,7 +180,7 @@ export function validarSupuestos(s) {
         if (typeof a.nota !== 'string' || a.nota.trim().length < 3 || a.nota.length > 500) err(`ajustesRubro.${key}: la nota es obligatoria (3 a 500 caracteres)`);
         if (Object.keys(a).some(k2 => !['modo', 'valor', 'nota'].includes(k2))) err(`ajustesRubro.${key}: clave desconocida`);
       }
-    } else if (k === 'esicVentas' || k === 'esicPct') { if (!NUM(s[k]) || s[k] < 0) err(k); }
+    } else if (k === 'esicVentas' || k === 'esicPct') { if (!NUM(s[k]) || s[k] < 0 || (k === 'esicPct' && s[k] > 1)) err(k); }
     else err(`clave desconocida ${k}`);
   }
 }
@@ -424,6 +424,13 @@ async function fotoAcademica(db, v0, { r, baseId }, actorId) {
     unidades[6] = { ...u6, bruto: u6.bruto + maeB.bruto, desc: u6.desc + dsc, parte: (u6.parte ?? FIXED.parteAcademica[6]) + pM, maestrias: { bruto: maeB.bruto, desc: dsc, descuento26: dM } };
   }
   if (!Object.keys(unidades).length) return { motivo: 'Planeación académica no trae ingreso para llevar al presupuesto' };
+  /* Planeación académica reemplaza solo las cuentas de matrícula de núcleo; lo demás (Escuela, investigación, derechos pecuniarios,
+     Plus, técnicos…) sigue por componente con su descuento real 2026E. El desglose va en la foto, sin cuentas ni centros de costos,
+     para que las pantallas lo calculen igual sin el auxiliar contable (auditoría 2026-12-03, decisiones de Diego C1 y C3). */
+  for (const [i, u] of Object.entries(unidades)) {
+    const o = otrosNoAcademicos(datos, Number(i), { esp: !!u.especializaciones, mae: !!u.maestrias });
+    if (o) unidades[i] = { ...u, parte: o.parte, otros: otrosFoto(o) };
+  }
   /* cátedra programada y mentores por sede y modelo; ref = la regla del presupuesto en el Moderado con ese modelo */
   const catedra = {};
   const porTipo = r.asignacion?.porTipo || [];

@@ -624,8 +624,17 @@ async function vSupuestos(c, v, _esc, ctx, solo) {
       ${ESCS.map(e => `<tr><td>${e}</td>${val(e, 'trm').map((x, i) => `<td>${Mn((v.cintanaUSD?.[i] || 0) * x)}</td>`).join('')}</tr>`).join('')}
       </tbody></table></div><p class="nota">Millones de pesos.</p></div></div>
     <div data-panel="metas" ${sp === 'metas' ? '' : 'hidden'}>
-    <div class="tarjeta"><h3>Cumplimiento de metas y descuento por escenario</h3>${tablaEsc(['cump', 'cumpURE', 'dpp'])}</div>
+    <div class="tarjeta"><h3>Cumplimiento de metas y descuento por escenario</h3>${tablaEsc(['cump', 'cumpURE', 'dpp'])}
+      <p class="nota">En pregrado, especializaciones y maestrías el Moderado toma los estudiantes de Planeación académica (ingreso, costos variables y otros ingresos). Ahí el cumplimiento, la deserción y la variación de nuevos solo separan el Pesimista y el Optimista del Moderado y sirven de choque en la sensibilidad; en Plus, Extensión y URE siguen moviendo su volumen.</p></div>
     ${tablaUni(uni('des'))}${tablaUni(uni('dNew'))}
+    ${(() => { const ev = v.supuestos?.esicVentas ?? v.esicPorDefecto?.ventas ?? 0, ep = v.supuestos?.esicPct ?? v.esicPorDefecto?.pct ?? 0, mc = v.supuestos?.esicVentas != null || v.supuestos?.esicPct != null;
+      return `<div class="tarjeta"><h3>Participación ESIC</h3>
+      <p class="nota">Otros ingresos de Sabaneta: ventas de pregrado de ESIC × participación de CEIPA, igual en los tres escenarios. ESIC tiene su propio equipo y programación: sus estudiantes no pagan matrícula a CEIPA ni abren grupos o cátedra, y su costo de 2026E no sigue en ${v.ejercicio}. ${mc ? '• Valor cargado en esta versión.' : 'Valor por defecto del modelo, pendiente de validar con el convenio ESIC.'}</p>
+      <div class="tabla-cont"><table><thead><tr><th>Ventas de pregrado ESIC (millones)</th><th>Participación de CEIPA (%)</th><th>Ingreso CEIPA (millones)</th></tr></thead><tbody><tr>
+        <td>${editable ? `<input class="inp-num" type="number" min="0" step="1" inputmode="decimal" id="esic-ventas" value="${+(ev / 1e6).toFixed(1)}" aria-label="Ventas de pregrado ESIC en millones">` : Mn(ev)}</td>
+        <td>${editable ? `<input class="inp-num" type="number" min="0" max="100" step="0.1" inputmode="decimal" id="esic-pct" value="${+(ep * 100).toFixed(2)}" aria-label="Participación ESIC en porcentaje">` : P(ep)}</td>
+        <td id="esic-ingreso">${Mn(ev * ep)}</td></tr></tbody></table></div>
+      ${editable ? '<div class="acciones"><button class="btn" type="button" id="guardar-esic" disabled>Guardar participación ESIC</button></div>' : ''}</div>`; })()}
     <div id="sup-operativos"><p class="nota">Cargando metas y docencia…</p></div></div>
     <div data-panel="costo" ${sp === 'costo' ? '' : 'hidden'}>
     ${tablaUni(uni('catAdj'))}
@@ -643,6 +652,17 @@ async function vSupuestos(c, v, _esc, ctx, solo) {
   await vSupuestosOperativos($('#sup-operativos'), v, ctx);
   { const doc = $('#sup-operativos').lastElementChild; if (doc && doc.querySelector('#topes')) $('#sup-docencia').append(doc); }
   if (!editable) return;
+  {
+    const vi = $('#esic-ventas'), pi = $('#esic-pct'), b = $('#guardar-esic');
+    const leer = () => ({ esicVentas: Number(vi.value) * 1e6, esicPct: Number(pi.value) / 100 });
+    const al = () => { const x = leer(); $('#esic-ingreso').textContent = Mn(x.esicVentas * x.esicPct); b.disabled = false; };
+    vi.addEventListener('input', e => { e.stopPropagation(); al(); }); pi.addEventListener('input', e => { e.stopPropagation(); al(); });
+    b.onclick = async () => {
+      const x = leer(); if (!(x.esicVentas >= 0) || !(x.esicPct >= 0 && x.esicPct <= 1)) return aviso('Ventas en millones y participación entre 0 y 100%', true);
+      await accion(() => api('PATCH', `/api/presupuesto/versiones/${v.id}/supuestos`, x), 'Participación ESIC guardada y versión recalculada');
+      cacheVersion = null; ctx.recargar();
+    };
+  }
   const pend = {};
   c.addEventListener('input', e => {
     const k = e.target.dataset.k; if (!k) return;

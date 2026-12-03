@@ -89,7 +89,7 @@ export function rutasApi(db, auth, asistente, nomina) {
     }) })),
     ruta('GET', '/api/presupuesto/versiones/:id', async ({ actor, params }) => {
       const v = await P.obtenerVersion(db, actor, entero(params.id));
-      return { ...v, base: await P.contextoBase(db, actor, v.datos_base_id), porDefecto: DEFAULTS, cintanaUSD: FIXED.cintanaUSD };
+      return { ...v, base: await P.contextoBase(db, actor, v.datos_base_id), porDefecto: DEFAULTS, cintanaUSD: FIXED.cintanaUSD, esicPorDefecto: FIXED.esic };
     }),
     ruta('PATCH', '/api/presupuesto/versiones/:id/supuestos', ({ actor, params, body }) => P.editarSupuestos(db, actor, entero(params.id), body)),
     ruta('DELETE', '/api/presupuesto/versiones/:id', ({ actor, params }) => P.borrarVersion(db, actor, entero(params.id))),

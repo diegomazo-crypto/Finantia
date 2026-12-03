@@ -413,7 +413,7 @@ describe('Servicio de planeación académica', () => {
   test('el presupuesto adopta el ingreso de Planeación académica y los borradores lo mantienen al día', async () => {
     const P = await import('../servidor/presupuesto/servicio.js');
     const { readFileSync } = await import('node:fs');
-    const { crearModelo, FIXED, otros2026 } = await import('../motor/index.js');
+    const { crearModelo, FIXED, otrosNoAcademicos } = await import('../motor/index.js');
     const datos = JSON.parse(readFileSync(new URL('../datos/base2026.json', import.meta.url)));
     const base = await P.cargarDatosBase(db, su, { anioBase: 2026, descripcion: 'demo', contenido: datos });
     await P.crearEjercicio(db, su, 2027);
@@ -426,19 +426,30 @@ describe('Servicio de planeación académica', () => {
     assert.ok(Math.abs(foto.unidades[0].bruto - U.Sabaneta.bruto) < 1 && Math.abs(foto.unidades[0].desc - U.Sabaneta.descuentos - U.Sabaneta.notas) < 1);
     const v = await P.obtenerVersion(db, su, id), m = crearModelo(datos, v.supuestos), sin = crearModelo(datos, {});
     const r = m.run(m.params.Moderado).units, r0 = sin.run(sin.params.Moderado).units;
+    const pM = m.params.Moderado;
     for (const i of [0, 6]) {
-      const s = FIXED.parteAcademica[i], a = foto.unidades[i];
-      assert.ok(Math.abs(r[i].IB - (r0[i].IB * (1 - s) + a.bruto)) < 1, 'Moderado: la parte reemplazada es exactamente la de Planeación académica');
-      assert.ok(Math.abs(r[i].NET - (r[i].IBot - r[i].DSot + a.bruto - a.desc)) < 1 && Math.abs(r[i].IBot - r0[i].IB * (1 - s)) < 1);
-      const o26 = otros2026(datos, i);
-      if (o26) assert.ok(Math.abs(r[i].DSot / r[i].IBot - Math.max(0, o26.desc + r[i].descModelo - datos.H.DS[i] / datos.H.IB[i])) < 1e-9, 'los otros ingresos llevan el descuento real de sus cuentas en 2026E');
+      const a = foto.unidades[i], o = otrosNoAcademicos(datos, i, { esp: !!a.especializaciones, mae: !!a.maestrias });
+      /* auditoría 2026-12-03 (C1): Planeación académica reemplaza solo la matrícula de núcleo, por cuenta */
+      assert.ok(Math.abs(a.parte - o.parte) < 1e-12 && a.otros.length === o.comp.length, 'la foto trae la parte por cuenta y el desglose');
+      assert.ok(Math.abs(r[i].IBpa - a.bruto) < 1 && Math.abs(r[i].NET - (r[i].IBot - r[i].DSot + a.bruto - a.desc)) < 1, 'Moderado: la parte reemplazada es exactamente la de Planeación académica');
+      /* C2: un solo volumen, el de Planeación académica */
+      const vol = a.bruto / (a.parte * datos.H.IB[i] * (1 + pM.price));
+      assert.ok(Math.abs(r[i].vol - vol) < 1e-12, 'el volumen de costos es el de Planeación académica');
+      for (const c of r[i].compOtros) {
+        const vO = i === 6 && c.k !== 'Derechos pecuniarios' ? 1 : vol;
+        assert.ok(Math.abs(c.ib - c.b26 * (1 + pM.price) * vO) < 1, `${c.k}: 2026E × incremento × volumen`);
+      }
+      assert.ok(Math.abs(r[i].IBot - r[i].compOtros.reduce((t, c) => t + c.ib, 0)) < 1 && Math.abs(o.ib - r[i].compOtros.reduce((t, c) => t + c.b26, 0)) < 1, 'otros ingresos completos (Escuela, investigación, derechos)');
     }
+    /* C3: sin el auxiliar contable (quien no ve el detalle sensible) el cálculo es el mismo */
+    { const { DD, CCN, CTN, ...sinAux } = datos; const ms = crearModelo(sinAux, v.supuestos);
+      assert.ok(Math.abs(ms.run(ms.params.Moderado).tot.RN - m.run(pM).tot.RN) < 1, 'mismo resultado sin el reparto por cuenta'); }
     for (const i of [3, 4, 5]) assert.ok(Math.abs(r[i].NET - r0[i].NET) < 1e-6, 'las unidades que Planeación académica no calcula no cambian');
     /* la cátedra programada y los mentores son los de Planeación académica (modelo del escenario) */
     assert.ok(foto.catedra && foto.catedra[0], 'la foto trae la cátedra de Sabaneta');
     const fc = foto.catedra[0][m.params.Moderado.vert ? 'v' : 't'];
     assert.ok(Math.abs(r[0].Cprog - (fc.c + fc.m)) < 1 && Math.abs(r[0].Cment - fc.m) < 1 && r[0].catedraPA, 'Moderado: cátedra de Planeación académica');
-    assert.ok(Math.abs((r[0].C - r[0].Cprog) - (r0[0].C - r0[0].Cprog)) < 1, 'la cátedra no programada sigue con la regla');
+    assert.ok(Math.abs((r[0].C - r[0].Cprog) - Math.max(0, datos.H.C[0] - FIXED.doc.catSab26) * (1 + pM.ipc) * r[0].vol) < 1, 'la cátedra no programada sigue la regla con el volumen de Planeación académica');
     const tr = m.run({ ...m.params.Moderado, vert: 0 }).units[0], ft = foto.catedra[0].t;
     assert.ok(Math.abs(tr.Cprog - (ft.c + ft.m)) < 1, 'sin Vértice, la del modelo tradicional');
     /* los choques de sensibilidad siguen moviendo el ingreso reemplazado */
@@ -466,7 +477,9 @@ describe('Servicio de planeación académica', () => {
     assert.ok(neto0((await P.obtenerVersion(db, su, w)).supuestos.ingresoAcademico) < neto0(a1), 'cada borrador toma el ingreso con su propio precio y sus metas');
     assert.equal(neto0((await P.obtenerVersion(db, su, id)).supuestos.ingresoAcademico), neto0(a1), 'la enviada no cambia');
     /* otros ingresos (lo que Planeación académica no calcula) cargados en Supuestos */
-    assert.throws(() => P.validarSupuestos({ ingresosOtros: { 1: { bruto: 1e6, desc: 0 } } }), /no tiene otros ingresos/);
+    assert.throws(() => P.validarSupuestos({ ingresosOtros: { 9: { bruto: 1e6, desc: 0 } } }), /no tiene otros ingresos/);
+    P.validarSupuestos({ ingresosOtros: { 1: { componentes: { 'Derechos pecuniarios': { bruto: 1e6, desc: 0 } } } } });
+    assert.throws(() => P.validarSupuestos({ esicPct: 1.5 }), /esicPct/);
     assert.throws(() => P.validarSupuestos({ ingresosOtros: { 3: { bruto: 1e6, desc: 1.2 } } }), /descuento/);
     assert.throws(() => P.validarSupuestos({ ingresosOtros: { 5: { bruto: 1e6, desc: 0 } } }), /meta de ventas/, 'URE tiene un solo dueño');
     const sinOt = await P.obtenerVersion(db, su, w), mS = crearModelo(datos, sinOt.supuestos), rS = mS.run(mS.params.Moderado).units;
