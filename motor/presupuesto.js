@@ -82,10 +82,12 @@ export function otrosNoAcademicos(datos, i, { esp = false, mae = false } = {}) {
     if (fuera(nom(e))) quitado += v; else ib[k] = (ib[k] || 0) + v;
   }
   for (const e of DD[liD].filter(e => e[0] === i)) { const k = componenteIngreso(nom(e)); ds[k] = (ds[k] || 0) + e[3] * H.DS[i]; }
+  /* descuentos 2026E de lo que se quita, en la proporción del bruto quitado de cada componente */
+  const dsQuitado = sum(Object.keys(ib0).map(k => (ds[k] || 0) * (1 - (ib[k] || 0) / ib0[k])));
   /* el descuento de cada componente se reparte en la proporción de su bruto que queda */
   const comp = Object.keys(ib).filter(k => ib[k] > 0.5e6).map(k => ({ k, ib: ib[k], ds: Math.max(0, (ds[k] || 0) * ib[k] / ib0[k]) })).sort((a, b) => b.ib - a.ib);
   const tIB = sum(comp.map(c => c.ib)), tDS = sum(comp.map(c => c.ds));
-  return { comp, ib: tIB, ds: tDS, desc: tIB ? tDS / tIB : 0, parte: quitado / H.IB[i] };
+  return { comp, ib: tIB, ds: tDS, desc: tIB ? tDS / tIB : 0, parte: quitado / H.IB[i], neto26: quitado - dsQuitado };
 }
 /** Forma compacta de otrosNoAcademicos para la foto de la versión: sin cuentas ni centros de costos. */
 export function otrosFoto(o) {
@@ -233,9 +235,12 @@ export function compute(p, H, opts = {}) {
     }
     /* Un solo volumen (auditoría 2026-12-03, decisión de Diego): con la foto nueva, los costos variables y los otros ingresos
        de la unidad se mueven con los estudiantes de Planeación académica: bruto de Planeación académica ÷ (bruto 2026E de esas
-       cuentas × (1 + incremento)). En el Moderado es el volumen de Planeación académica; los demás escenarios y la sensibilidad
+       cuentas × (1 + incremento)), en neto. En el Moderado es el volumen de Planeación académica; los demás escenarios y la sensibilidad
        lo mueven en la misma proporción que su ingreso. Sin la foto nueva, el volumen del cálculo anterior. */
-    const volC = nueva && s > 0 && H.IB[i] ? IBpa / (s * H.IB[i] * (1 + price)) : vol[i];
+    /* en neto (sin el efecto de un % de descuento distinto entre la facturación y la contabilidad) cuando la foto trae el neto 2026E */
+    const volC = !(nueva && s > 0 && H.IB[i]) ? vol[i]
+      : A.neto26 > 0 && A.bruto > 0 ? IBpa * (1 - A.desc / A.bruto) / ((1 + price) * A.neto26)
+      : IBpa / (s * H.IB[i] * (1 + price));
     /* Otros ingresos cargados en Supuestos (valor del escenario Moderado), movidos igual entre escenarios */
     /* URE no: su dueño es la meta de ventas (Supuestos › Ingresos y metas comerciales) */
     const O = i !== 5 && opts.otros && opts.otros[i];
