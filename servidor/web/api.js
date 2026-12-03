@@ -9,6 +9,7 @@ import * as BC from '../planeacion/bancos.js';
 import * as EJ from '../ejecucion/servicio.js';
 import * as AC from '../academica/servicio.js';
 import * as PR from './pruebas.js';
+import * as SX from '../supuestos/excel.js';
 import { TAMANO_MAXIMO as NOMINA_MAX } from '../presupuesto/nomina.js';
 import { leerXlsx, nombresHojas } from '../presupuesto/xlsx.js';
 import { inflateRawSync } from 'node:zlib';
@@ -76,6 +77,10 @@ export function rutasApi(db, auth, asistente, nomina) {
     ruta('GET', '/api/admin/bitacora', ({ actor, query }) => A.consultarBitacora(db, actor, {
       modulo: query.modulo || null, usuarioId: query.usuario ? entero(query.usuario) : null, desde: query.desde || null, hasta: query.hasta || null, limite: query.limite || 200
     })),
+
+    /* Supuestos en Excel: exportar todos y subir el libro editado (con aplicar=1 se guardan; sin él, solo se revisan) */
+    ruta('GET', '/api/supuestos/excel', ({ actor, query }) => SX.exportar(db, actor, { versionId: query.version ? entero(query.version) : null })),
+    ruta('POST', '/api/supuestos/excel', ({ actor, query, body }) => SX.importar(db, actor, { versionId: query.version ? entero(query.version) : null, contenido: body, aplicar: query.aplicar === '1' }), { crudo: SX.TAMANO_MAXIMO }),
 
     /* Presupuesto */
     ruta('GET', '/api/presupuesto/ejercicios', ({ actor }) => P.listarEjercicios(db, actor)),

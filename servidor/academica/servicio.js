@@ -214,6 +214,8 @@ export async function subirPlanta(db, actor, { nombre, contenido }) {
 }
 
 const FECHA = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
+/** Revisa los supuestos de Planeación académica (también la usa la carga desde Excel). */
+export function validarSupuestosAcademicos(s) { validarSupuestos(s); }
 function validarSupuestos(s) {
   const tasa = x => typeof x === 'number' && x >= 0 && x <= 1;
   for (const c of ['desercion', 'perdida', 'tope', 'minimo']) if (s[c] != null) for (const j of Object.keys(s[c])) {

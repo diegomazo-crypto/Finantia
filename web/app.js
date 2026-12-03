@@ -173,7 +173,10 @@ async function pantallaSupuestos(pestana) {
   app.innerHTML = `
     <div class="cabeza"><div><div class="miga">Supuestos</div><h1>Supuestos${v ? ' ' + v.ejercicio : ''}</h1>
       <p class="nota">Cada variable se define una sola vez, aquí. ${P_ ? 'Los del presupuesto pertenecen a una versión: solo un borrador se edita; una versión enviada o aprobada se ve en solo lectura (para cambiarla, cree una copia en Presupuesto).' : ''} ${A_ && P_ ? 'Planeación académica toma el incremento de matrícula, el IPC, las metas y los topes del escenario Moderado de la versión vigente del año (la aprobada; si no hay, la de número más alto).' : ''}</p></div>
-      ${P_ && v ? `<div class="acciones"><label class="campo">Versión del presupuesto <select id="sup-version">${delAnio.map(x => `<option value="${x.id}" ${x.id === v.id ? 'selected' : ''}>V${x.numero} · ${esc(x.nombre)} (${ESTADOS[x.estado]})</option>`).join('')}</select></label></div>` : ''}</div>
+      <div class="acciones">${P_ && v ? `<label class="campo">Versión del presupuesto <select id="sup-version">${delAnio.map(x => `<option value="${x.id}" ${x.id === v.id ? 'selected' : ''}>V${x.numero} · ${esc(x.nombre)} (${ESTADOS[x.estado]})</option>`).join('')}</select></label>` : ''}
+        ${(P_ && v) || A_ ? `<button class="btn" type="button" id="sx-bajar" title="Todos los supuestos en un libro de Excel para editarlos">⬇ Exportar a Excel</button>` : ''}
+        ${(P_ && v && modulo('PRESUPUESTO').editar) || (A_ && modulo('ACADEMICA').editar) ? `<label class="btn" title="Sube el libro editado: primero se muestran los cambios">⬆ Subir Excel editado<input type="file" id="sx-subir" accept=".xlsx" hidden></label>` : ''}</div></div>
+    <section id="sx-revision"></section>
     ${P_ && v ? `<p class="nota"><span class="estado ${v.estado}">${ESTADOS[v.estado]}</span> <a href="#/presupuesto/v/${v.id}">V${v.numero} · ${esc(v.nombre)}</a>${ejercicios.length > 1 ? ` · Otros ejercicios: ${ejercicios.filter(e => e.anio !== anioV).map(e => `<a href="#" data-ej="${e.anio}">${e.anio}</a>`).join(' · ')}` : ''}</p>` : ''}
     <nav class="pestanas" aria-label="Grupos de supuestos">${grupos.map(([gk, gt]) => `<a href="#/supuestos/${tabs.find(x => x[3] === gk)[0]}" ${gk === grupo ? 'aria-current="page"' : ''}>${gt}</a>`).join('')}</nav>
     <nav class="pestanas sub" aria-label="Supuestos de ${esc(grupos.find(x => x[0] === grupo)[1])}">${tabs.filter(x => x[3] === grupo).map(([k, t, m]) => `<a href="#/supuestos/${k}" ${k === tab ? 'aria-current="page"' : ''}>${t}</a>`).join('')}</nav>
@@ -182,6 +185,7 @@ async function pantallaSupuestos(pestana) {
   app.querySelectorAll('[data-ej]').forEach(a => a.onclick = async e => { e.preventDefault(); const vs = await api('GET', `/api/presupuesto/ejercicios/${a.dataset.ej}/versiones`); if (vs.length) { almacen.poner('finantia.supVersion', String(vs[vs.length - 1].id)); pantallaSupuestos(tab); } });
   app.querySelector('.pestanas.sub [aria-current]')?.scrollIntoView({ inline: 'center', block: 'nearest' });
   const c = $('#sup-cuerpo'), recargar = () => { cacheVersion = null; pantallaSupuestos(tab); };
+  excelSupuestos(v, recargar);
   const pag = 'Supuestos › ' + (tabs.find(([k]) => k === tab)?.[1] || '');
   if (esP && v) fijarChat({ modulo: 'PRESUPUESTO', version: v.id, anio: v.ejercicio, escenario: 'Moderado', pagina: pag });
   else if (!esP) fijarChat({ modulo: 'ACADEMICA', anio: anioV || new Date().getFullYear() + 1, pagina: pag });
@@ -191,6 +195,49 @@ async function pantallaSupuestos(pestana) {
   }
   await supuestosAcademicos(c, tab === 'metasA' ? 'metas' : tab, recargar);
 }
+
+/* Supuestos en Excel: exportar todos, subir el libro editado, revisar los cambios y aplicarlos */
+function excelSupuestos(v, recargar) {
+  const url = `/api/supuestos/excel${v ? `?version=${v.id}` : ''}`, caja = $('#sx-revision');
+  $('#sx-bajar')?.addEventListener('click', async () => {
+    try {
+      const blob = await accion(() => api('GET', url, undefined, { binario: true }), 'Excel de supuestos descargado');
+      const hoy = new Date(), ym = `${hoy.getFullYear()}${String(hoy.getMonth() + 1).padStart(2, '0')}`;
+      const a = document.createElement('a'), u = URL.createObjectURL(blob);
+      a.href = u; a.download = v ? `CEIPA_Supuestos_Presupuesto${v.ejercicio}_v${v.numero}_${ym}.xlsx` : `CEIPA_Supuestos_PlaneacionAcademica_v1_${ym}.xlsx`;
+      document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 1000);
+    } catch { /* aviso ya mostrado */ }
+  });
+  const inp = $('#sx-subir'); if (!inp) return;
+  inp.addEventListener('change', async () => {
+    const f = inp.files[0]; inp.value = ''; if (!f) return;
+    caja.innerHTML = '<div class="tarjeta"><p class="nota">Leyendo el Excel…</p></div>';
+    let r;
+    try { r = await accion(() => api('POST', url, f)); } catch { caja.innerHTML = ''; return; }
+    const tabla = (cab, filas) => `<div class="tabla-cont"><table><thead><tr>${cab.map(h => `<th class="izq">${h}</th>`).join('')}</tr></thead><tbody>${filas}</tbody></table></div>`;
+    const n = r.cambios.length, puede = n && !r.errores.length;
+    caja.innerHTML = `<div class="tarjeta"><div class="cabeza"><h2>Cambios del Excel «${esc(f.name)}»</h2>
+        <div class="acciones">${puede ? `<button class="btn primario" type="button" id="sx-aplicar">✓ Aplicar ${n} cambio${n === 1 ? '' : 's'}</button>` : ''}<button class="btn" type="button" id="sx-cancelar">${puede ? 'Cancelar' : 'Cerrar'}</button></div></div>
+      ${r.version ? `<p class="nota">Se compara con lo vigente en V${r.version.numero} · ${esc(r.version.nombre)}${A_DE(r) ? ' y en Planeación académica' : ''}. Nada cambia hasta que pulse «Aplicar».</p>` : '<p class="nota">Nada cambia hasta que pulse «Aplicar».</p>'}
+      ${r.avisos.map(a => `<p class="nota">⚠ ${esc(a)}</p>`).join('')}
+      ${r.errores.length ? `<h3>⚠ ${r.errores.length} problema${r.errores.length === 1 ? '' : 's'} en el archivo</h3><p class="nota">Corrija el Excel y vuélvalo a subir; mientras haya problemas no se aplica nada.</p>
+        ${tabla(['Hoja', 'Dónde', 'Problema'], r.errores.map(e => `<tr><td class="izq">${esc(e.hoja)}</td><td class="izq">${esc(e.donde)}</td><td class="izq">⚠ ${esc(e.mensaje)}</td></tr>`).join(''))}` : ''}
+      ${n ? `<h3>${n} cambio${n === 1 ? '' : 's'}</h3>${tabla(['Hoja', 'Supuesto', 'Detalle', 'Valor actual', 'Valor nuevo'], r.cambios.map(x => `<tr class="det"><td class="izq">${esc(x.hoja)}</td><td class="izq">${esc(x.supuesto)}</td><td class="izq">${esc(x.detalle)}</td><td class="izq">${esc(x.antes)}</td><td class="izq"><b>✎ ${esc(x.despues)}</b></td></tr>`).join(''))}`
+        : r.errores.length ? '' : '<p class="nota">✓ El archivo no tiene cambios frente a los supuestos vigentes.</p>'}</div>`;
+    caja.scrollIntoView({ block: 'start', behavior: 'smooth' });
+    $('#sx-cancelar').onclick = () => { caja.innerHTML = ''; };
+    $('#sx-aplicar')?.addEventListener('click', async e => {
+      e.target.disabled = true; e.target.textContent = 'Aplicando y recalculando…';
+      try {
+        const z = await accion(() => api('POST', url + (url.includes('?') ? '&' : '?') + 'aplicar=1', f));
+        if (!z.aplicado) { aviso(z.errores.length ? 'El archivo tiene problemas; no se aplicó nada' : 'No había cambios que aplicar', !!z.errores.length); e.target.disabled = false; return; }
+        aviso(`✓ ${z.cambios.length} cambio${z.cambios.length === 1 ? '' : 's'} aplicado${z.cambios.length === 1 ? '' : 's'}; los resultados se recalcularon`);
+        recargar();
+      } catch { e.target.disabled = false; e.target.textContent = `✓ Aplicar ${n} cambio${n === 1 ? '' : 's'}`; }
+    });
+  });
+}
+const A_DE = r => r.cambios.some(x => x.hoja === 'Planeación académica');
 
 function sinModulos() {
   app.innerHTML = `<div class="tarjeta"><h2>Bienvenido a Finantia</h2><p class="nota">Su usuario está activo pero todavía no tiene módulos asignados. Pida acceso al superusuario.</p></div>`;
