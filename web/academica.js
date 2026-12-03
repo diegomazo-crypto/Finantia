@@ -65,7 +65,7 @@ function vResumen(c, r) {
       <div class="kpi"><small>Cátedra + mentores ${A}</small><b>${M(res('Vértice'))}</b><small>Vértice · tradicional ${M(res('Tradicional'))}</small></div>
     </div>
     <div class="tarjeta"><h2>Estudiantes y grupos por periodo</h2>
-      <p class="nota">Estudiantes: promedio de ${r.replicas} réplicas de la simulación. Núcleos y grupos: en cada periodo, jornada y núcleo, la réplica mediana en grupos, para que los grupos sean enteros y un cambio de regla solo mueva los grupos que toca.</p>
+      <p class="nota">Estudiantes: promedio de ${r.replicas} réplicas de la simulación. Núcleos y grupos: la réplica mediana en matrículas de ${A}, para que los grupos sean enteros y un cambio de regla se compare sobre los mismos estudiantes.</p>
       ${tabla(['Periodo', 'Matriculados', 'En reserva', 'Graduados', 'Desertores y reserva que no vuelve', 'Estudiante-núcleo', 'Grupos'], r.porPeriodo.map(p => fila([p.periodo, n0(p.matriculados), n0(p.reserva), n0(p.graduados), n0(p.desertores), n0(p.estNucleo), n0(p.grupos)])))}
     </div>
     <div class="tarjeta"><h2>${A} por jornada</h2>

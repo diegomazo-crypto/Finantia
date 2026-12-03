@@ -165,7 +165,7 @@ describe('Proyección, asignación e ingreso', () => {
     const cr = {}; for (const pl of Object.values(B.planes)) pl.forEach(c => { cr[c] = 4; });
     const B4 = { ...B, creditos: cr }, est = r => r.programacion.reduce((a, x) => a + x.estudiantes, 0);
     const R0 = proyectar(B4, { ...SUP, mellizos: false }), R1 = proyectar(B4, { ...SUP, mellizos: true });
-    assert.ok(est(R1) > est(R0) * 1.5, 'cada estudiante ve dos núcleos');
+    assert.ok(est(R1) > est(R0) * 1.4, 'cada estudiante ve dos núcleos (y termina antes)');
     const mat = r => r.estados.reduce((a, x) => a + x.matriculados, 0);
     assert.ok(Math.abs(mat(R1) - mat(R0)) / mat(R0) < 0.25, 'la matrícula sigue siendo una por periodo');
     assert.ok(est(proyectar(B4, { ...SUP, mellizos: 'abiertos' })) <= est(R1));

@@ -14,7 +14,7 @@
  *  5. Aprueba (o pierde y lo repite), se gradúa al terminar o deserta con la tasa de su jornada.
  *
  * Los estudiantes (matriculados, reserva, graduados, desertores) son el promedio de las réplicas; la programación
- * (núcleos y grupos) es, en cada periodo, jornada y núcleo, la réplica mediana en grupos de esa celda, para que los grupos sean enteros.
+ * (núcleos y grupos) es la de la réplica mediana en matrículas del año objetivo, para que los grupos sean enteros.
  */
 import { JORNADAS, tramoFuera, claveNucleo, EQUIVALENCIAS_NUCLEOS } from './base.js';
 
@@ -219,6 +219,7 @@ export function proyectar(base, sup = {}) {
   const sumar = (o, k, v = 1) => { o[k] = (o[k] || 0) + v; };
   for (let rep = 0; rep < S.replicas; rep++) {
     const semR = S.semilla + rep * 7919, rnd = generador(semR);
+    let matObj = 0;
     const dem = {}, grp = {}, alt = {};
     const E = ests.map((e, i) => {
       const m = mezE[i], [sede, seg] = m.claves[elegir(rnd, m.pesos, m.total)].split('|');
@@ -254,6 +255,7 @@ export function proyectar(base, sup = {}) {
         else s.st = 'X';             /* no volvió en su oportunidad: sale */
       }
       for (const s of mat) { if (s.nw === t) fl(s.u).nuevos++; else if (!s.m) fl(s.u).recuperados++; }
+      if (ty === anioObjetivo) matObj += mat.length;
       /* oferta */
       const primera = {};
       for (const s of mat) { const o = nombre(s.pend[0]); sumar(primera, `${jor(s, o)}|${o}`); }
@@ -298,29 +300,19 @@ export function proyectar(base, sup = {}) {
       }
     });
     const totObj = Object.entries(grp).reduce((a, [k, v]) => a + (k.startsWith(`${anioObjetivo}-`) ? v : 0), 0);
-    reps.push({ dem, grp, alt, totObj });
+    reps.push({ dem, grp, alt, totObj, matObj });
   }
   const orden = reps.map((r, i) => i).sort((a, b) => reps[a].totObj - reps[b].totObj || a - b);
-  const med = orden[Math.floor(S.replicas / 2)], R = reps[med];
-  /* programación: en cada periodo, jornada y núcleo, la réplica mediana en grupos de esa celda (con sus estudiantes), para que
-     un cambio que toca unas celdas no cambie la réplica elegida en las demás */
-  const celdas = {};
-  reps.forEach((r, ri) => {
-    const c = {};
-    for (const [k, n] of Object.entries(r.dem)) {
-      const [t, u, j, nu] = k.split('|'), kk = `${t}|${j}|${nu}`;
-      const o = (c[kk] ||= { estudiantes: 0, Sabaneta: 0, Barranquilla: 0, grupos: r.grp[kk] || 0 });
-      o.estudiantes += n; o[u] += n;
-    }
-    for (const [kk, o] of Object.entries(c)) (celdas[kk] ||= []).push(o);
-  });
-  const prog = {}, vacia = { estudiantes: 0, Sabaneta: 0, Barranquilla: 0, grupos: 0 };
-  for (const [kk, L] of Object.entries(celdas)) {
-    while (L.length < S.replicas) L.push(vacia);
-    L.sort((a, b) => a.grupos - b.grupos || a.estudiantes - b.estudiantes);
-    const o = L[Math.floor(S.replicas / 2)]; if (!o.estudiantes) continue;
-    const [t, j, nu] = kk.split('|');
-    prog[kk] = { periodo: t, jornada: j, nucleo: nu, tipo: comunes.has(nu) ? 'Común' : 'Específico', ...o };
+  /* la programación es la de la réplica mediana en matrículas del año objetivo: con el azar por estudiante, una regla de
+     programación casi no cambia las matrículas, así que se compara la misma réplica con y sin la regla */
+  const porMat = reps.map((r, i) => i).sort((a, b) => reps[a].matObj - reps[b].matObj || a - b);
+  const med = porMat[Math.floor(S.replicas / 2)], R = reps[med];
+  /* programación de la réplica mediana: periodo, jornada, núcleo, estudiantes (y por unidad), grupos */
+  const prog = {};
+  for (const [k, n] of Object.entries(R.dem)) {
+    const [t, u, j, nu] = k.split('|'), kk = `${t}|${j}|${nu}`;
+    const o = (prog[kk] ||= { periodo: t, jornada: j, nucleo: nu, tipo: comunes.has(nu) ? 'Común' : 'Específico', estudiantes: 0, Sabaneta: 0, Barranquilla: 0, grupos: R.grp[kk] || 0 });
+    o.estudiantes += n; o[u] += n;
   }
   const ordenPer = Object.fromEntries(PER.map((p, i) => [p, i]));
   const programacion = Object.values(prog).sort((a, b) => ordenPer[a.periodo] - ordenPer[b.periodo] || JORNADAS.indexOf(a.jornada) - JORNADAS.indexOf(b.jornada) || b.estudiantes - a.estudiantes);
@@ -334,11 +326,11 @@ export function proyectar(base, sup = {}) {
     flujos: Object.entries(flujos).map(([k, o]) => { const [periodo, unidad_] = k.split('|'); return { periodo, unidad: unidad_, ...Object.fromEntries(Object.entries(o).map(([c, v]) => [c, v / S.replicas])) }; })
       .sort((a, b) => ordenPer[a.periodo] - ordenPer[b.periodo] || a.unidad.localeCompare(b.unidad)),
     alternas: Object.entries(R.alt).map(([k, n]) => { const [periodo, de, a] = k.split('|'); return { periodo, de, a, estudiantes: n }; }),
-    rango: { min: reps[orden[0]].totObj, mediana: R.totObj, max: reps[orden[orden.length - 1]].totObj }
+    rango: { min: reps[orden[0]].totObj, mediana: reps[orden[Math.floor(S.replicas / 2)]].totObj, programados: R.totObj, max: reps[orden[orden.length - 1]].totObj }
   };
 }
 
-/** Totales por periodo: matriculados, reserva, graduados, desertores (promedio), estudiante-núcleo y grupos (mediana por celda). */
+/** Totales por periodo: matriculados, reserva, graduados, desertores (promedio), estudiante-núcleo y grupos (réplica mediana). */
 export function resumenPorPeriodo(P) {
   const o = {};
   for (const p of P.periodos) o[p] = { periodo: p, matriculados: 0, reserva: 0, graduados: 0, desertores: 0, estNucleo: 0, grupos: 0 };
