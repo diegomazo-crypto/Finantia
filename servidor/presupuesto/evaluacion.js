@@ -253,6 +253,8 @@ export async function guardarLectura(db, actor, anio, textos, meta) {
     const tr = porClave(textos.rubros, 'clave', 'lectura'), tu = porClave(textos.unidades, 'unidad', 'lectura'), tp = porClave(textos.partidas, 'codigo', 'explicacion');
     const nuevo = {
       ...ev,
+      /* la nota sobre de dónde salen las lecturas la reemplaza la marca lecturaDe */
+      referencia: String(ev.referencia || '').split(/\s(?:Lecturas escritas|Las lecturas, )/)[0],
       rubros: ev.rubros.map(x => ({ ...x, lectura: tr[x.clave] ?? x.lectura })),
       unidades: ev.unidades.map(x => ({ ...x, lectura: tu[x.unidad] ?? x.lectura })),
       partidas: ev.partidas.map(x => ({ ...x, explicacion: tp[x.codigo] ?? x.explicacion, ...(meta.partidasModelo?.[x.codigo] != null ? { modelo: meta.partidasModelo[x.codigo] } : {}) })),
