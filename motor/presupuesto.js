@@ -291,7 +291,9 @@ export function compute(p, H, opts = {}) {
     /* sin la diferencia en cambio de 2026E (auditoría M2, decisión de Diego 2026-12-03): no es un ingreso que se repita */
     const oiFx = opts.oiFx ? opts.oiFx[i] || 0 : 0;
     const OI = (H.OI[i] - oiFx) * (1 + ipc) + (i === 0 ? esicV : 0);
-    const NK = nomK(); const N = opts.planUnits ? opts.planUnits[i] : NK.arr * (H.N[i] * (1 + NK.k * ipc) + H.NS[i] * NK.k * (sm - ipc));
+    /* Plan de nómina por persona (hecho con el SMMLV del Moderado, FIXED.smPlan): con opts.planNS, quienes ganan hasta 2 SMMLV
+       siguen el SMMLV del escenario (auditoría M1, decisión de Diego 2026-12-03) */
+    const NK = nomK(); const N = opts.planUnits ? opts.planUnits[i] + (opts.planNS ? opts.planNS[i] * smPlanF(sm) : 0) : NK.arr * (H.N[i] * (1 + NK.k * ipc) + H.NS[i] * NK.k * (sm - ipc));
     let C = H.C[i] * (1 + cat) * volC;
     if (i === 0) C = Math.max(0, H.C[0] - Dc.catSab26) * (1 + cat) * volC + docSab;
     if (i === 6) C = Math.max(0, H.C[6] - Dc.catBaq26) * (1 + cat) * volC + docBaq;
@@ -319,11 +321,13 @@ export function compute(p, H, opts = {}) {
 /* Estado de resultados con la estructura del informe CEIPA (bloques), por unidad. L = líneas de Base2026: [bloque, código, %≤2SM, [7 unidades]] */
 export const BLOCKS = ['PRESTACION', 'ADM_ACADEMICA', 'UNIDADES', 'VENTAS', 'TECNOLOGIA', 'CORPORATIVO', 'ADMINISTRATIVOS', 'DIRECCION', 'OTROS_INGRESOS', 'BANCARIOS', 'DA', 'OTROS_GASTOS'];
 /** Valor 2027 de una línea presupuestal de la unidad i con la regla de su código (b = valor 2026E de la línea). */
-export function reglaLinea(code, b, i, x, H, p, { sm = p.sm, lp = null, esicV = 0, fxTot = sum(H.FX), sh = 0 } = {}) {
+/** Variación de la nómina de quienes ganan hasta 2 SMMLV frente al plan, con el SMMLV sm del escenario */
+export const smPlanF = sm => (1 + sm) / (1 + FIXED.smPlan) - 1;
+export function reglaLinea(code, b, i, x, H, p, { sm = p.sm, lp = null, esicV = 0, fxTot = sum(H.FX), sh = 0, planSM = false } = {}) {
   const ipc = p.ipc;
   if (code === 'IB') return H.IB[i] ? b / H.IB[i] * x.IB : 0;
   if (code === 'DS') return H.DS[i] ? b / H.DS[i] * x.DS : 0;
-  if (code === 'N') { const NK = nomK(); return lp != null ? lp : b * NK.arr * (1 + NK.k * (sh * sm + (1 - sh) * ipc)); }
+  if (code === 'N') { const NK = nomK(); return lp != null ? lp * (1 + (planSM ? sh * smPlanF(sm) : 0)) : b * NK.arr * (1 + NK.k * (sh * sm + (1 - sh) * ipc)); }
   if (code === 'PI') return i === 0 ? esicV : 0;
   /* la cátedra se reparte entre sus líneas con el total de la unidad antes de los ajustes por rubro */
   if (code === 'C') return H.C[i] ? b / H.C[i] * (x.C - ((x.aj && x.aj.C) || 0)) : 0;
@@ -353,7 +357,7 @@ export function aplicarAjustes(r, p, H, L, LP, aj, opts = {}) {
     const [, code, sh, v] = l, fam = FAMILIA_AJUSTE[code];
     if (!fam) continue;
     const lp = code === 'N' && LP && LP[li] ? LP[li][i] : null;
-    const y = reglaLinea(code, v[i], i, x, H, p, { sm, lp, sh });
+    const y = reglaLinea(code, v[i], i, x, H, p, { sm, lp, sh, planSM: !!opts.planNS });
     const t = a.modo === 'valor' ? a.valor : y * (1 + a.valor);
     x.aj = x.aj || {}; x.ajLin = x.ajLin || {}; x.ajRegla = x.ajRegla || {};
     x.aj[fam] = (x.aj[fam] || 0) + t - y; x[fam] += t - y; x.ajLin[li] = t; x.ajRegla[li] = y;
@@ -373,7 +377,7 @@ export function pyg(p, H, L, r, opts = {}) {
     L.forEach(([blk, code, sh, v], li) => {
       const b = v[i]; const lp = (x && LP && code === 'N') ? LP[li][i] : null;
       if (!b && !lp && !(x && code === 'PI' && i === 0) && !(x && x.ajLin && x.ajLin[li] != null)) return;
-      let y = !x ? b : reglaLinea(code, b, i, x, H, p, { sm, lp, esicV, fxTot, sh });
+      let y = !x ? b : reglaLinea(code, b, i, x, H, p, { sm, lp, esicV, fxTot, sh, planSM: !!opts.planNS });
       /* ajuste por rubro cargado en Supuestos: reemplaza el valor de la regla (ver aplicarAjustes) */
       if (x && x.ajLin && x.ajLin[li] != null) y = x.ajLin[li];
       ln[li] = y;

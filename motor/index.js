@@ -73,7 +73,10 @@ export function crearModelo(datos, entradas = {}) {
   const oiFx = (entradas.ingresoAcademico && entradas.ingresoAcademico.oiFx) || null;
   /* bruto de la regla en el Moderado de hoy, para que lo cargado en otros ingresos quede fijo en él (auditoría M5) */
   const ibmMod = otros ? compute(params.Moderado, H, { metas, planUnits, esic, tcExtra }).units.map(u => u.IBmodelo) : null;
-  const run = (p, o) => aplicarAjustes(compute(p, H, Object.assign({ metas, planUnits, esic, tcExtra, academica, otros, catedraPA, compOtros, ibmMod, oiFx }, o || {})), p, H, L, LP, ajustes, o || {});
+  /* M1: nómina del plan de quienes ganan hasta 2 SMMLV por unidad (líneas N × % hasta 2 SMMLV), que sigue el SMMLV del escenario.
+     Solo en versiones con la foto de Planeación académica: las anteriores cuadran con el Excel v21 (nómina igual en los tres) */
+  const planNS = academica ? [0, 1, 2, 3, 4, 5, 6].map(i => sum(L.map((l, li) => (l[1] === 'N' && LP[li] ? (LP[li][i] || 0) * (l[2] || 0) : 0)))) : null;
+  const run = (p, o) => aplicarAjustes(compute(p, H, Object.assign({ metas, planUnits, esic, tcExtra, academica, otros, catedraPA, compOtros, ibmMod, oiFx, planNS }, o || {})), p, H, L, LP, ajustes, Object.assign({ planNS }, o || {}));
   const b26 = base2026(H);
 
   /** Calcula un escenario completo. */
@@ -81,7 +84,7 @@ export function crearModelo(datos, entradas = {}) {
     const p = params[nombre];
     if (!p) throw new Error('Escenario desconocido: ' + nombre);
     const r = run(p);
-    const g = pyg(p, H, L, r, { metas, LP, esic });
+    const g = pyg(p, H, L, r, { metas, LP, esic, planNS });
     const pj = project(p, H, r.tot, r.units);
     const mon = mensual(datos, r);
     return {
