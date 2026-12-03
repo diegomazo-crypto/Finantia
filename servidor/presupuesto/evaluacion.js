@@ -13,6 +13,9 @@
 import { exigir, veDetalleSensible } from '../admin/permisos.js';
 import { registrar } from '../admin/bitacora.js';
 import { falla, DATOS_INVALIDOS, NO_AUTORIZADO, NO_ENCONTRADO } from '../errores.js';
+import { obtenerVersion, modeloDe } from './servicio.js';
+import { valorPartida, cifrasLectura } from '../../motor/partidas.js';
+import { ESCS } from '../../motor/index.js';
 
 const M = 'PRESUPUESTO';
 export const EJERCICIOS = [2027];
@@ -48,7 +51,22 @@ export function validarEvaluacion(c) {
   const observaciones = lista(c.observaciones, 30, 'observaciones').map((o, i) => ({ titulo: texto(o?.titulo, 300, `observaciones[${i}].titulo`), texto: texto(o?.texto, 6000, `observaciones[${i}].texto`) }));
   const conclusiones = lista(c.conclusiones, 30, 'conclusiones').map((t, i) => texto(t, 6000, `conclusiones[${i}]`));
   if (!rubros.length && !unidades.length) falla(DATOS_INVALIDOS, 'La evaluación no trae cifras del equipo (rubros o unidades)');
-  return { referencia: texto(c.referencia, 1000, 'referencia'), rubros, unidades, partidas, observaciones, conclusiones };
+  const out = { referencia: texto(c.referencia, 1000, 'referencia'), rubros, unidades, partidas, observaciones, conclusiones };
+  const l = lecturaDe(c.lecturaDe);
+  if (l) out.lecturaDe = l;
+  return out;
+}
+
+/* Con qué versión, escenario y cifras se escribió la lectura (la guarda «Actualizar lectura»; se conserva al subir el Excel) */
+function lecturaDe(x) {
+  if (!x || typeof x !== 'object' || Array.isArray(x)) return null;
+  const nums = o => Object.fromEntries(Object.entries(o && typeof o === 'object' ? o : {}).filter(([k, v]) => k.length <= 20 && (v === null || Number.isFinite(v))).slice(0, 400));
+  return {
+    versionId: Number.isInteger(x.versionId) ? x.versionId : null, version: Number.isInteger(x.version) ? x.version : null,
+    escenario: ESCS.includes(x.escenario) ? x.escenario : null, fecha: typeof x.fecha === 'string' ? x.fecha.slice(0, 40) : null,
+    por: typeof x.por === 'string' ? x.por.slice(0, 120) : null,
+    cifras: { equipo: nums(x.cifras?.equipo), modelo: nums(x.cifras?.modelo) }
+  };
 }
 
 function exigirSensible(actor, accion) {
@@ -168,7 +186,7 @@ export function evaluacionDesdeFilas({ escenarios, ingresos = null, nombre = '',
   if (sinCifra.length) avisos.push(`Partidas sin cifra en el archivo (quedan como estaban): ${sinCifra.join(', ')}`);
   const referencia = `Equipo: «${nombre || 'archivo del equipo'}», hoja Escenarios, columna «${tituloCol}»${unidades.length && ingresos ? '; ingresos por unidad de la hoja Ingresos' : ''}.`
     + (anterior ? ' Las lecturas, las partidas por proceso (columna Modelo), las observaciones y las conclusiones son del análisis anterior.' : '');
-  return { contenido: { referencia, rubros, unidades, partidas, observaciones: anterior?.observaciones || [], conclusiones: anterior?.conclusiones || [] }, avisos };
+  return { contenido: { referencia, rubros, unidades, partidas, observaciones: anterior?.observaciones || [], conclusiones: anterior?.conclusiones || [], ...(anterior?.lecturaDe ? { lecturaDe: anterior.lecturaDe } : {}) }, avisos };
 }
 
 /** Carga la evaluación desde el Excel del equipo (o, si el archivo es .json, desde el JSON de siempre). */
@@ -193,4 +211,59 @@ export async function cargarEvaluacionArchivo(db, actor, anio, { nombre, conteni
 async function leerAnterior(db, anio) {
   const r = (await db.query('SELECT contenido FROM evaluacion_equipo WHERE ejercicio = $1', [anio])).rows[0];
   return r ? (typeof r.contenido === 'string' ? JSON.parse(r.contenido) : r.contenido) : null;
+}
+
+/* =========================================================
+   «Actualizar lectura»: datos para redactar y guardado de los textos
+   ========================================================= */
+
+/** Evaluación, versión y cifras (equipo y modelo en esa versión y escenario) con las que se redacta la lectura. */
+export async function datosLectura(db, actor, anio, { versionId, escenario }) {
+  exigirSensible(actor, 'editar');
+  exigirEjercicio(anio);
+  if (!ESCS.includes(escenario)) falla(DATOS_INVALIDOS, `Escenario desconocido: ${escenario}`);
+  const ev = await leerAnterior(db, anio);
+  if (!ev) falla(NO_ENCONTRADO, 'Primero cargue la evaluación del equipo');
+  const v = await obtenerVersion(db, actor, versionId);
+  if (Number(v.ejercicio) !== anio) falla(DATOS_INVALIDOS, `La versión es del ejercicio ${v.ejercicio}`);
+  const R = v.resultados?.[escenario];
+  if (!R) falla(NO_ENCONTRADO, 'La versión no tiene resultados calculados');
+  let moP = p => p.modelo;
+  try {
+    const { datos, modelo } = await modeloDe(db, v);
+    const uln = modelo.escenario(escenario).pyg.units.map(u => u.ln);
+    moP = p => valorPartida(p.codigo, p.rubro, datos.L, datos.LN || [], uln) ?? p.modelo;
+  } catch { /* sin líneas del modelo: la cifra del análisis */ }
+  const netU = UNIDADES.map((_, i) => R.eerrUnidades?.[i]?.NET);
+  return { ev, v, R, netU, modeloPartida: moP, cifras: cifrasLectura(ev, R.eerr, netU, moP) };
+}
+
+/**
+ * Guarda los textos redactados sobre la evaluación vigente (las cifras del equipo no se tocan).
+ * Solo reemplaza los textos que vienen; los demás quedan como estaban.
+ */
+export async function guardarLectura(db, actor, anio, textos, meta) {
+  exigirSensible(actor, 'editar');
+  exigirEjercicio(anio);
+  return db.tx(async t => {
+    const r = (await t.query('SELECT contenido FROM evaluacion_equipo WHERE ejercicio = $1 FOR UPDATE', [anio])).rows[0];
+    if (!r) falla(NO_ENCONTRADO, 'Primero cargue la evaluación del equipo');
+    const ev = typeof r.contenido === 'string' ? JSON.parse(r.contenido) : r.contenido;
+    const porClave = (lista, k, campo) => Object.fromEntries((lista || []).filter(x => typeof x?.[campo] === 'string' && x[campo].trim()).map(x => [x[k], x[campo].trim()]));
+    const tr = porClave(textos.rubros, 'clave', 'lectura'), tu = porClave(textos.unidades, 'unidad', 'lectura'), tp = porClave(textos.partidas, 'codigo', 'explicacion');
+    const nuevo = {
+      ...ev,
+      rubros: ev.rubros.map(x => ({ ...x, lectura: tr[x.clave] ?? x.lectura })),
+      unidades: ev.unidades.map(x => ({ ...x, lectura: tu[x.unidad] ?? x.lectura })),
+      partidas: ev.partidas.map(x => ({ ...x, explicacion: tp[x.codigo] ?? x.explicacion, ...(meta.partidasModelo?.[x.codigo] != null ? { modelo: meta.partidasModelo[x.codigo] } : {}) })),
+      observaciones: Array.isArray(textos.observaciones) && textos.observaciones.length ? textos.observaciones : ev.observaciones,
+      conclusiones: Array.isArray(textos.conclusiones) && textos.conclusiones.length ? textos.conclusiones : ev.conclusiones,
+      lecturaDe: meta.lecturaDe
+    };
+    const c = validarEvaluacion(nuevo);
+    await t.query('UPDATE evaluacion_equipo SET contenido = $2 WHERE ejercicio = $1', [anio, JSON.stringify(c)]);
+    await registrar(t, { usuarioId: actor.id, modulo: M, accion: 'REDACTAR_LECTURA', entidad: 'evaluacion', entidadId: anio,
+      despues: { version: meta.lecturaDe.version, escenario: meta.lecturaDe.escenario, rubros: Object.keys(tr).length, unidades: Object.keys(tu).length, partidas: Object.keys(tp).length, observaciones: c.observaciones.length, conclusiones: c.conclusiones.length }, detalle: meta.modelo || null });
+    return c;
+  });
 }

@@ -13,6 +13,7 @@ import { registrar } from '../admin/bitacora.js';
 import { falla, DATOS_INVALIDOS, NO_DISPONIBLE, NO_AUTORIZADO, NO_ENCONTRADO } from '../errores.js';
 import { obtenerVersion, contextoBase } from './servicio.js';
 import { ESCS } from '../../motor/index.js';
+import * as EV from './evaluacion.js';
 
 const M = 'PRESUPUESTO';
 export const MODELO_POR_DEFECTO = 'claude-opus-5-5';
@@ -58,6 +59,53 @@ export function contextoVersion(v, base) {
     supuestosCambiados: v.supuestos || {},
     base2026E: { estadoResultados: millObj(base.eerr2026), porUnidad: Object.fromEntries(base.eerr2026Unidades.map((u, i) => [n[i], millObj(u)])) },
     escenarios: esc
+  };
+}
+
+/* ---------- «Actualizar lectura» de la evaluación del equipo ---------- */
+const NOMBRES_RUBRO = { NET: 'Ingreso neto', CD: 'Costos directos', PRESTACION: 'Costo de prestación del servicio', ADM_ACADEMICA: 'Administración académica', UNIDADES: 'Unidades de negocio', MD: 'Margen directo', VENTAS: 'Ventas', MB: 'Margen bruto', GO: 'Gastos de operación', TECNOLOGIA: 'Tecnología', CORPORATIVO: 'Corporativo', ADMINISTRATIVOS: 'Administrativos', DIRECCION: 'Dirección', RO: 'Resultado operacional', OTROS_INGRESOS: 'Otros ingresos', BANCARIOS: 'Gastos bancarios e impuestos asumidos', DA: 'Depreciación y amortización', OTROS_GASTOS: 'Otros gastos', RN: 'Resultado neto' };
+const NOMBRES_UNIDAD = { PRE: 'Pregrado Sabaneta', POS: 'Especializaciones', MAE: 'Maestrías', PLUS: 'Plus', EXT: 'Extensión', URE: 'URE', BAQ: 'Barranquilla' };
+
+const SISTEMA_LECTURA = `Eres el analista financiero de Finantia, la plataforma de presupuesto de la Institución Universitaria CEIPA (Medellín, Colombia).
+Reescribes la evaluación del presupuesto que propone el equipo financiero frente al modelo de Finantia, con las cifras vigentes que vienen en el mensaje. La lee la Rectoría para decidir.
+- Español claro y directo, en frases completas, sin relleno. Cifras en millones de pesos colombianos con separador de miles (por ejemplo $5.203 M). Diferencia = equipo − modelo.
+- Cada lectura de rubro, de unidad y cada explicación de partida: una a tres frases. Di de dónde sale la diferencia (precio, estudiantes, descuento, nómina sin vacantes ni cargos nuevos, cátedra, una partida concreta…) usando solo los datos recibidos. Si la diferencia es menor de $50 M, basta con decir que coinciden.
+- El ingreso del modelo es el que calcula Planeación académica (estudiantes por programa y periodo, precio y descuento facturados); el del equipo es su propia proyección.
+- Usa las lecturas anteriores como guía de estilo y de causas, pero corrige toda cifra que ya no sea la vigente y no repitas causas que los datos ya no sostienen.
+- Observaciones de gobierno y control: conserva las que siguen vigentes (son sobre cómo se arma el presupuesto, no solo cifras), actualiza sus cifras y quita las que ya no aplican. Puedes añadir una si los datos la muestran.
+- Conclusiones: de cuatro a seis, orientadas a decisión, empezando por la brecha del resultado neto y sus causas principales.
+- No inventes cifras ni causas que no estén en los datos. Si algo no se puede explicar con lo recibido, dilo.
+- Es información confidencial de CEIPA.`;
+
+const ESQUEMA_LECTURA = {
+  type: 'object', additionalProperties: false, required: ['rubros', 'unidades', 'partidas', 'observaciones', 'conclusiones'],
+  properties: {
+    rubros: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['clave', 'lectura'], properties: { clave: { type: 'string', enum: EV.RUBROS }, lectura: { type: 'string' } } } },
+    unidades: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['unidad', 'lectura'], properties: { unidad: { type: 'string', enum: EV.UNIDADES }, lectura: { type: 'string' } } } },
+    partidas: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['codigo', 'explicacion'], properties: { codigo: { type: 'string' }, explicacion: { type: 'string' } } } },
+    observaciones: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['titulo', 'texto'], properties: { titulo: { type: 'string' }, texto: { type: 'string' } } } },
+    conclusiones: { type: 'array', items: { type: 'string' } }
+  }
+};
+
+/** Lo que Claude recibe para redactar: cifras del equipo y del modelo (millones), textos anteriores y supuestos de la versión. */
+export function contextoLectura({ ev, v, R, netU, modeloPartida }, escenario) {
+  const d = (a, b) => (a == null || b == null ? null : a - b);
+  const sup = { ...(v.supuestos || {}) };
+  delete sup.LP;
+  if (sup.nominaPlan) sup.nominaPlan = { modo: sup.nominaPlan.modo, total: mill(sup.nominaPlan.total) };
+  if (sup.ingresoAcademico) sup.ingresoAcademico = { netoPorUnidad: Object.fromEntries(Object.entries(sup.ingresoAcademico.unidades || {}).map(([i, x]) => [EV.UNIDADES[i], mill(x.bruto - x.desc)])), tomadoEn: sup.ingresoAcademico.fuente?.tomadoEn };
+  delete sup.metasPrograma; delete sup.metasPosgrado;
+  return {
+    version: { numero: v.numero, nombre: v.nombre, estado: v.estado }, escenario,
+    notaModelo: 'nominaPlan.modo «cont» = nómina sin vacantes ni cargos nuevos. ingresoAcademico = ingreso de Planeación académica (Moderado) que usa el modelo.',
+    rubros: ev.rubros.map(r => { const e = mill(r.equipo), m = mill(R.eerr?.[r.clave]); return { clave: r.clave, nombre: NOMBRES_RUBRO[r.clave], equipo: e, modelo: m, diferencia: d(e, m), lecturaAnterior: r.lectura || '' }; }),
+    unidades: ev.unidades.map(u => { const e = mill(u.equipo), m = mill(netU[EV.UNIDADES.indexOf(u.unidad)]); return { unidad: u.unidad, nombre: NOMBRES_UNIDAD[u.unidad], ingresoNetoEquipo: e, ingresoNetoModelo: m, diferencia: d(e, m), lecturaAnterior: u.lectura || '' }; }),
+    partidas: ev.partidas.map(p => { const e = mill(p.equipo), m = mill(modeloPartida(p)); return { codigo: p.codigo, rubro: p.rubro, equipo: e, modelo: m, diferencia: d(e, m), explicacionAnterior: p.explicacion || '' }; }),
+    observacionesAnteriores: ev.observaciones, conclusionesAnteriores: ev.conclusiones,
+    modeloPorUnidad: Object.fromEntries(EV.UNIDADES.map((k, i) => [k, millObj(R.eerrUnidades?.[i])])),
+    claves: 'IB ingreso bruto, DS descuentos, NET ingreso neto, C cátedra, N nómina, OI otros ingresos, RN resultado neto.',
+    supuestosDeLaVersion: sup
   };
 }
 
@@ -151,5 +199,40 @@ export function crearAsistente({ cliente = null, modelo = null, env = process.en
       WHERE p.modulo = $1 AND p.anio = $2 ORDER BY p.id DESC LIMIT 50`, [modulo, anio])).rows.map(x => ({ ...x, id: Number(x.id) })).reverse();
   }
 
-  return { activo, modelo: mod, preguntar, historial, preguntarModulo, historialModulo };
+  /**
+   * «Actualizar lectura»: Claude reescribe las lecturas, explicaciones, observaciones y conclusiones de la evaluación del
+   * equipo con las cifras de la versión y el escenario que se están viendo, y se guardan con esas cifras (para avisar
+   * cuando quedan desactualizadas).
+   */
+  async function redactarEvaluacion(db, actor, anio, { versionId, escenario = 'Moderado' }) {
+    if (!activo) falla(NO_DISPONIBLE, 'Finantia no tiene configurado el asistente en este servidor (falta ANTHROPIC_API_KEY).');
+    if (!Number.isInteger(versionId)) falla(DATOS_INVALIDOS, 'Falta la versión');
+    const d = await EV.datosLectura(db, actor, anio, { versionId, escenario });
+    const datos = JSON.stringify(contextoLectura(d, escenario));
+    const req = {
+      model: mod, max_tokens: 32000, system: SISTEMA_LECTURA,
+      messages: [{ role: 'user', content: `Datos de la evaluación (JSON, millones de COP), versión V${d.v.numero} escenario ${escenario}:\n${datos}\n\nReescribe todas las lecturas de rubros y unidades, la explicación de cada partida, las observaciones y las conclusiones.` }],
+      output_config: { effort: 'medium', format: { type: 'json_schema', schema: ESQUEMA_LECTURA } },
+      betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default'
+    };
+    let r;
+    try {
+      const m = sdk().beta.messages;
+      r = m.stream ? await m.stream(req).finalMessage() : await m.create(req);
+    } catch (e) {
+      const estado = e?.status;
+      falla(NO_DISPONIBLE, estado === 429 ? 'El asistente está ocupado; intente en un momento.' : estado === 401 ? 'La llave del asistente no es válida.' : 'No se pudo redactar la lectura; intente de nuevo.');
+    }
+    if (r.stop_reason === 'refusal') falla(NO_DISPONIBLE, 'El asistente no pudo redactar la lectura.');
+    if (r.stop_reason === 'max_tokens') falla(NO_DISPONIBLE, 'La lectura quedó incompleta; intente de nuevo.');
+    let textos;
+    try { textos = JSON.parse((r.content || []).filter(b => b.type === 'text').map(b => b.text).join('')); }
+    catch { falla(NO_DISPONIBLE, 'La respuesta del asistente no se pudo leer; intente de nuevo.'); }
+    const partidasModelo = Object.fromEntries(d.ev.partidas.map(p => [p.codigo, d.modeloPartida(p)]));
+    const lecturaDe = { versionId, version: d.v.numero, escenario, fecha: new Date().toISOString(), por: actor.nombre || null, cifras: d.cifras };
+    await EV.guardarLectura(db, actor, anio, textos, { lecturaDe, partidasModelo, modelo: `${r.model || mod} · ${r.usage?.input_tokens ?? '?'}+${r.usage?.output_tokens ?? '?'} tokens` });
+    return { ok: true, lecturaDe };
+  }
+
+  return { activo, modelo: mod, preguntar, historial, preguntarModulo, historialModulo, redactarEvaluacion };
 }

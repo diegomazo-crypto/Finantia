@@ -17,6 +17,8 @@ import { libroXlsx } from '../web/xlsx.js';
 import { clase, costoAnual, planNomina, smmlv2027, SMMLV_2026 } from '../motor/nomina.js';
 import { interpretarPersonas } from '../servidor/presupuesto/nomina.js';
 import { validarEvaluacion, evaluacionDesdeFilas } from '../servidor/presupuesto/evaluacion.js';
+import { crearAsistente } from '../servidor/presupuesto/asistente.js';
+import { cifrasLectura, cambiosLectura } from '../motor/partidas.js';
 
 const U = { su: 'superusuario@demo.finantia', adm: 'administracion@demo.finantia', apr: 'aprobacion@demo.finantia', con: 'consulta@demo.finantia' };
 const LLAVE = randomBytes(32);
@@ -266,6 +268,61 @@ describe('Evaluación del equipo desde su Excel', () => {
     assert.ok(evaluacion.conclusiones.length, 'las conclusiones del análisis se conservan');
     await ok(sube(U.adm, Buffer.from(JSON.stringify({ rubros: [{ clave: 'NET', equipo: 5 }] })), 'ev.json'));
     assert.equal((await ok(pedir(base, 'GET', '/api/presupuesto/ejercicios/2027/evaluacion', { como: U.adm }))).evaluacion.rubros[0].equipo, 5);
+  });
+});
+
+describe('Actualizar lectura de la evaluación con Finantia', () => {
+  /* Cifras inventadas */
+  const EV = {
+    referencia: 'Prueba.', rubros: [{ clave: 'NET', equipo: 61e9, lectura: 'Lectura vieja de ingresos.' }, { clave: 'RN', equipo: -1e8, lectura: 'Vieja.' }],
+    unidades: [{ unidad: 'PRE', equipo: 33e9, lectura: 'Vieja de pregrado.' }], partidas: [{ codigo: 'CP201', rubro: 'Materiales', equipo: 9e7, modelo: 4e7, explicacion: 'Vieja.' }],
+    observaciones: [{ titulo: 'Soportes', texto: 'Validar.' }], conclusiones: ['Vieja.']
+  };
+  const RESP = { rubros: [{ clave: 'NET', lectura: 'Nueva lectura de ingresos.' }, { clave: 'RN', lectura: 'Nueva del resultado.' }], unidades: [{ unidad: 'PRE', lectura: 'Nueva de pregrado.' }],
+    partidas: [{ codigo: 'CP201', explicacion: 'Nueva de materiales.' }, { codigo: 'CP000', explicacion: 'No existe: se ignora.' }],
+    observaciones: [{ titulo: 'Soportes', texto: 'Validar con cifras nuevas.' }], conclusiones: ['Nueva 1.', 'Nueva 2.'] };
+
+  test('reescribe los textos con la versión y el escenario y guarda con qué cifras', async () => {
+    const llamadas = [];
+    const cliente = { beta: { messages: { stream: req => { llamadas.push(req); return { finalMessage: async () => ({ model: req.model, stop_reason: 'end_turn', content: [{ type: 'text', text: JSON.stringify(RESP) }], usage: { input_tokens: 1, output_tokens: 1 } }) }; } } } };
+    const s2 = crearServidor(db, { auth: { modo: 'desarrollo' }, nomina: crearNomina({ llave: LLAVE }), asistente: crearAsistente({ cliente, modelo: 'modelo-prueba' }) });
+    const b2 = await escuchar(s2);
+    try {
+      await ok(pedir(base, 'PUT', '/api/presupuesto/ejercicios/2027/evaluacion', { como: U.adm, cuerpo: EV }));
+      assert.equal((await ok(pedir(base, 'GET', '/api/presupuesto/ejercicios/2027/evaluacion', { como: U.adm }))).redaccion, false);
+      assert.equal((await pedir(base, 'POST', '/api/presupuesto/ejercicios/2027/evaluacion/lectura', { como: U.adm, cuerpo: { version: 1, escenario: 'Moderado' } })).status, 503, 'sin llave no redacta');
+      assert.equal((await pedir(b2, 'POST', '/api/presupuesto/ejercicios/2027/evaluacion/lectura', { como: U.con, cuerpo: { version: 1 } })).status, 403);
+      assert.equal((await pedir(b2, 'POST', '/api/presupuesto/ejercicios/2027/evaluacion/lectura', { como: U.adm, cuerpo: { version: 1, escenario: 'Otro' } })).status, 422);
+      const r = await ok(pedir(b2, 'POST', '/api/presupuesto/ejercicios/2027/evaluacion/lectura', { como: U.adm, cuerpo: { version: 1, escenario: 'Pesimista' } }));
+      assert.equal(r.lecturaDe.escenario, 'Pesimista');
+      const req = llamadas[0], txt = req.messages[0].content;
+      assert.equal(req.output_config.format.type, 'json_schema');
+      assert.match(txt, /lecturaAnterior/); assert.match(txt, /Lectura vieja de ingresos/); assert.match(txt, /escenario Pesimista/);
+      assert.doesNotMatch(txt, /"LP"/, 'no envía la nómina por línea');
+      const { evaluacion: e, redaccion } = await ok(pedir(b2, 'GET', '/api/presupuesto/ejercicios/2027/evaluacion', { como: U.adm }));
+      assert.equal(redaccion, true);
+      assert.deepEqual(e.rubros.map(x => x.lectura), ['Nueva lectura de ingresos.', 'Nueva del resultado.']);
+      assert.equal(e.rubros[0].equipo, 61e9, 'las cifras del equipo no cambian');
+      assert.equal(e.partidas[0].explicacion, 'Nueva de materiales.');
+      assert.equal(e.partidas.length, 1);
+      assert.deepEqual(e.conclusiones, ['Nueva 1.', 'Nueva 2.']);
+      assert.equal(e.lecturaDe.versionId, 1);
+      assert.equal(e.lecturaDe.cifras.equipo.NET, 61000);
+      assert.ok(Number.isFinite(e.lecturaDe.cifras.modelo.NET) && Number.isFinite(e.lecturaDe.cifras.modelo.PRE));
+      assert.equal((await db.query("SELECT count(*)::int AS n FROM bitacora WHERE accion = 'REDACTAR_LECTURA'")).rows[0].n, 1);
+      /* al subir el Excel del equipo, la marca de la lectura se conserva (y el aviso compara las cifras nuevas) */
+      const { contenido } = evaluacionDesdeFilas({ escenarios: [['', 'x', 'Presupuesto 2027 ajustado'], ['Inductor', 'Ingresos', -5]] }, e);
+      assert.deepEqual(contenido.lecturaDe, e.lecturaDe);
+    } finally { await new Promise(r => s2.close(r)); }
+  });
+
+  test('avisa qué cifras cambiaron desde la lectura', () => {
+    const ev = { rubros: [{ clave: 'NET', equipo: 10e6 }, { clave: 'RN', equipo: 2e6 }], unidades: [{ unidad: 'BAQ', equipo: 5e6 }], partidas: [{ codigo: 'CP1', equipo: 1e6, modelo: 3e6 }] };
+    const a = cifrasLectura(ev, { NET: 9e6, RN: 1e6 }, [0, 0, 0, 0, 0, 0, 4e6], p => p.modelo);
+    assert.deepEqual(a, { equipo: { NET: 10, RN: 2, BAQ: 5, CP1: 1 }, modelo: { NET: 9, RN: 1, BAQ: 4, CP1: 3 } });
+    assert.deepEqual(cambiosLectura(a, a), []);
+    const b = cifrasLectura(ev, { NET: 9.2e6, RN: -4e6 }, [0, 0, 0, 0, 0, 0, 4e6], p => p.modelo);
+    assert.deepEqual(cambiosLectura(a, b), [{ lado: 'modelo', clave: 'RN', antes: 1, ahora: -4 }], 'medio millón no cuenta; el mayor primero');
   });
 });
 

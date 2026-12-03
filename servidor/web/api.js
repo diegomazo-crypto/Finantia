@@ -124,8 +124,9 @@ export function rutasApi(db, auth, asistente, nomina) {
 
     /* Evaluación del presupuesto del equipo (solo 2027; requiere el detalle sensible) */
     ruta('GET', '/api/presupuesto/ejercicios/:anio/terceros', ({ actor, params, query }) => P.tercerosCuenta(db, actor, entero(params.anio), { cuenta: query.cuenta, cc: query.cc || '' })),
-    ruta('GET', '/api/presupuesto/ejercicios/:anio/evaluacion', async ({ actor, params }) => ({ evaluacion: await EV.obtenerEvaluacion(db, actor, entero(params.anio)) })),
+    ruta('GET', '/api/presupuesto/ejercicios/:anio/evaluacion', async ({ actor, params }) => ({ evaluacion: await EV.obtenerEvaluacion(db, actor, entero(params.anio)), redaccion: asistente.activo })),
     ruta('PUT', '/api/presupuesto/ejercicios/:anio/evaluacion', ({ actor, params, body }) => EV.cargarEvaluacion(db, actor, entero(params.anio), body)),
+    ruta('POST', '/api/presupuesto/ejercicios/:anio/evaluacion/lectura', ({ actor, params, body }) => asistente.redactarEvaluacion(db, actor, entero(params.anio), { versionId: entero(body?.version), escenario: body?.escenario || 'Moderado' })),
     ruta('POST', '/api/presupuesto/ejercicios/:anio/evaluacion/archivo', ({ actor, params, body, headers }) => EV.cargarEvaluacionArchivo(db, actor, entero(params.anio), { nombre: nombreDe(headers), contenido: body }, { leerHojas: leerHojasEquipo }), { crudo: EV.TAMANO_EXCEL }),
 
     /* Ejecución presupuestal */

@@ -62,3 +62,41 @@ export function valorPartida(codigo, nombre, L, LN, unidadesLn) {
   if (!ls.length) return null;
   return ls.reduce((s, { linea, unidades }) => s + (unidades || unidadesLn.map((_, i) => i)).reduce((a, u) => a + (unidadesLn[u]?.[linea] || 0), 0), 0);
 }
+
+/* =========================================================
+   Cifras con las que se escribió la lectura de la evaluación (para avisar cuando queda desactualizada)
+   ========================================================= */
+const UNID = ['PRE', 'POS', 'MAE', 'PLUS', 'EXT', 'URE', 'BAQ'];
+const mill = v => (v == null || !Number.isFinite(v) ? null : Math.round(v / 1e6));
+
+/**
+ * Cifras (millones de COP, redondeadas) que sostienen la lectura: las del equipo y las del modelo en la versión y el escenario.
+ * @param {object} ev  evaluación (rubros, unidades, partidas)
+ * @param {object} eerr  estado de resultados del modelo (pesos, por clave)
+ * @param {number[]} netUnidades  ingreso neto del modelo por unidad, en el orden PRE…BAQ (pesos)
+ * @param {(p: object) => number} modeloPartida  valor del modelo para cada partida (pesos)
+ */
+export function cifrasLectura(ev, eerr, netUnidades, modeloPartida) {
+  const o = { equipo: {}, modelo: {} };
+  for (const r of ev.rubros || []) { o.equipo[r.clave] = mill(r.equipo); o.modelo[r.clave] = mill(eerr?.[r.clave]); }
+  for (const u of ev.unidades || []) { o.equipo[u.unidad] = mill(u.equipo); o.modelo[u.unidad] = mill(netUnidades?.[UNID.indexOf(u.unidad)]); }
+  for (const p of ev.partidas || []) { o.equipo[p.codigo] = mill(p.equipo); o.modelo[p.codigo] = mill(modeloPartida(p)); }
+  return o;
+}
+
+/**
+ * Qué cifras cambiaron desde que se escribió la lectura (diferencias de 1 millón o más), de la mayor a la menor.
+ * @returns {{ lado: 'equipo'|'modelo', clave: string, antes: number|null, ahora: number|null }[]}
+ */
+export function cambiosLectura(guardadas, actuales) {
+  const out = [];
+  for (const lado of ['modelo', 'equipo']) {
+    const a = guardadas?.[lado] || {}, b = actuales?.[lado] || {};
+    for (const k of new Set([...Object.keys(a), ...Object.keys(b)])) {
+      if (a[k] === b[k]) continue;
+      if (a[k] != null && b[k] != null && Math.abs(a[k] - b[k]) < 1) continue;
+      out.push({ lado, clave: k, antes: a[k] ?? null, ahora: b[k] ?? null });
+    }
+  }
+  return out.sort((x, y) => Math.abs((y.ahora ?? 0) - (y.antes ?? 0)) - Math.abs((x.ahora ?? 0) - (x.antes ?? 0)));
+}

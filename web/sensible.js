@@ -7,7 +7,7 @@ import { $, M, Mn, accion, api, cls, esc, fecha, modulo, nf0, nf1 } from './comu
 import { libroXlsx } from './xlsx.js';
 import { planNomina, MODOS, smmlv2027 } from '/motor/nomina.js';
 import { DEFAULTS, crearModelo } from '/motor/index.js';
-import { valorPartida } from '/motor/partidas.js';
+import { valorPartida, cifrasLectura, cambiosLectura } from '/motor/partidas.js';
 
 const RUBROS_NOMINA = [['PRESTACION', '4.1 Prestación de servicios'], ['ADM_ACADEMICA', '4.2 Administración académica'], ['UNIDADES', '4.3 Unidades de negocio'], ['VENTAS', '4.4 Ventas'],
   ['TECNOLOGIA', '6.1 Tecnología'], ['CORPORATIVO', '6.2 Corporativo'], ['ADMINISTRATIVOS', '6.3 Administrativo'], ['DIRECCION', '6.4 Dirección institucional']];
@@ -120,8 +120,8 @@ function rubrosEquipo(rubros) {
 
 export async function vEvaluacion(c, v, escenario) {
   const mod = modulo('PRESUPUESTO'), anio = v.ejercicio;
-  let ev;
-  try { ({ evaluacion: ev } = await api('GET', `/api/presupuesto/ejercicios/${anio}/evaluacion`)); }
+  let ev, redaccion = false;
+  try { ({ evaluacion: ev, redaccion } = await api('GET', `/api/presupuesto/ejercicios/${anio}/evaluacion`)); }
   catch (e) { c.innerHTML = `<div class="tarjeta"><h2>Evaluación del presupuesto del equipo</h2><p class="nota neg">${esc(e.message)}</p></div>`; return; }
   const cargar = mod.editar ? `<h3>${ev ? 'Reemplazar la evaluación' : 'Cargar la evaluación'}</h3>
     <p class="nota">Suba el Excel del presupuesto del equipo (.xlsx, máximo 30 MB). Se leen la hoja <b>Escenarios</b> (filas «Inductor» y partidas CP…, columna «Presupuesto ${anio} … costos y gastos ajustados») y la hoja <b>Ingresos</b> (bloque ${anio}, columnas Sabaneta y Barranquilla). La columna Modelo se recalcula sola con la versión que esté viendo. Las lecturas, las observaciones y las conclusiones del análisis se conservan. También acepta el archivo JSON de la evaluación completa.</p>
@@ -141,11 +141,16 @@ export async function vEvaluacion(c, v, escenario) {
       } catch { /* sin datos base: se usa la cifra guardada */ }
     }
     const partidas = ev.partidas.map(p => { const vivo = moPartida(p); return { ...p, modelo: vivo ?? p.modelo, vivo: vivo != null }; });
+    const lect = estadoLectura(ev, v, escenario, m, units.map((_, i) => U[i]?.NET), p => moPartida(p) ?? p.modelo, nombres, units);
+    const boton = mod.editar ? (redaccion
+      ? `<div class="acciones"><button class="btn primario" type="button" id="ev-redactar">Actualizar lectura</button> <span class="nota" id="ev-redactando">Finantia reescribe las lecturas, las explicaciones de las partidas, las observaciones y las conclusiones con las cifras de V${v.numero} · ${escenario}. Tarda uno o dos minutos.</span></div>`
+      : '<p class="nota">Para actualizar la lectura con Finantia, el asistente debe estar configurado en este servidor.</p>') : '';
     const fila = (t, tipo, eq, mo, lectura) => `<tr class="${tipo}"><td>${esc(t)}</td><td class="${cls(eq)}">${Mn(eq)}</td><td class="${cls(mo)}">${Mn(mo)}</td><td class="${clsM(eq - mo)}">${Mn(eq - mo)}</td><td class="izq nota lectura">${esc(lectura || '')}</td></tr>`;
     const totEq = ev.unidades.reduce((s, u) => s + u.equipo, 0), totMo = ev.unidades.reduce((s, u) => s + (U[units.indexOf(u.unidad)]?.NET || 0), 0);
     c.innerHTML = `<div class="tarjeta"><h2>Presupuesto del equipo frente al modelo · ${anio}</h2>
       <p class="nota">Millones de pesos; diferencia = equipo − modelo. La columna Modelo es esta versión en el escenario ${escenario}.${ev.referencia ? ' ' + esc(ev.referencia) : ''}</p>
       <p class="nota">Cargada por ${esc(ev.cargadoPor)} el ${fecha(ev.cargadoEn)}</p>
+      ${lect}${boton}
       <div class="tabla-cont"><table><thead><tr><th>Concepto</th><th>Equipo</th><th>Modelo</th><th>Diferencia</th><th class="izq">Lectura</th></tr></thead><tbody>
         ${rubrosEquipo(ev.rubros).map(r => fila(RUBROS_EV[r.clave][0], RUBROS_EV[r.clave][1], r.equipo, m[r.clave], r.lectura)).join('')}
       </tbody></table></div></div>
@@ -162,6 +167,12 @@ export async function vEvaluacion(c, v, escenario) {
       ${ev.conclusiones.length ? `<div class="tarjeta"><h3>Conclusiones</h3>${ev.conclusiones.map(t => `<p class="parrafo">${esc(t)}</p>`).join('')}</div>` : ''}
       ${cargar ? `<div class="tarjeta">${cargar}</div>` : ''}`;
   }
+  $('#ev-redactar')?.addEventListener('click', async e => {
+    const b = e.target; b.disabled = true; b.textContent = 'Redactando…';
+    const n = $('#ev-redactando'); if (n) n.textContent = 'Finantia está escribiendo la lectura; no cierre esta pantalla.';
+    try { await accion(() => api('POST', `/api/presupuesto/ejercicios/${anio}/evaluacion/lectura`, { version: v.id, escenario }), 'Lectura actualizada'); await vEvaluacion(c, v, escenario); }
+    catch { b.disabled = false; b.textContent = 'Actualizar lectura'; if (n) n.textContent = ''; }
+  });
   $('#cargar-ev')?.addEventListener('submit', async e => {
     e.preventDefault();
     const archivo = e.target.f.files[0]; if (!archivo) return;
@@ -172,6 +183,27 @@ export async function vEvaluacion(c, v, escenario) {
       if (r?.avisos?.length) { const d = $('#ev-avisos'); if (d) d.innerHTML = `<ul class="nota">${r.avisos.map(a => `<li>⚠ ${esc(a)}</li>`).join('')}</ul>`; }
     } catch { /* aviso ya mostrado */ }
   });
+}
+
+/*
+ * ¿La lectura sigue al día? Compara la versión, el escenario y las cifras con que se escribió contra las de la pantalla.
+ * El aviso lleva ⚠ o ✓ y texto, no solo color.
+ */
+function estadoLectura(ev, v, escenario, eerr, netU, moP, nombres, units) {
+  const L = ev.lecturaDe;
+  if (!L) return '<p class="alerta-est">⚠ <b>Lectura sin fecha de cifras:</b> no hay registro de con qué versión y escenario se escribieron estos textos. Puede no coincidir con las cifras de la tabla.</p>';
+  const nombre = k => RUBROS_EV[k]?.[0] || (units.includes(k) ? nombres[units.indexOf(k)] || k : k);
+  const motivos = [];
+  if (L.versionId !== v.id) motivos.push(`se escribió con la versión V${L.version ?? '?'} y está viendo la V${v.numero}`);
+  if (L.escenario !== escenario) motivos.push(`se escribió con el escenario ${esc(L.escenario || '?')} y está viendo el ${escenario}`);
+  const cambios = cambiosLectura(L.cifras, cifrasLectura(ev, eerr, netU, moP));
+  if (cambios.length) {
+    const top = cambios.slice(0, 4).map(x => `${x.lado === 'modelo' ? 'Modelo' : 'Equipo'} · ${esc(nombre(x.clave))}: ${x.antes == null ? '—' : nf0.format(x.antes)} → ${x.ahora == null ? '—' : nf0.format(x.ahora)}`).join('; ');
+    motivos.push(`cambiaron ${cambios.length} cifra${cambios.length === 1 ? '' : 's'} (millones): ${top}${cambios.length > 4 ? '…' : ''}`);
+  }
+  const cuando = `V${L.version ?? '?'} · ${esc(L.escenario || '?')}, el ${fecha(L.fecha)}${L.por ? ` por ${esc(L.por)}` : ''}`;
+  if (!motivos.length) return `<p class="nota">✓ <b>Lectura al día:</b> escrita con ${cuando}; las cifras no han cambiado.</p>`;
+  return `<p class="alerta-est">⚠ <b>Lectura desactualizada:</b> escrita con ${cuando}. Desde entonces ${motivos.join('; ')}.</p>`;
 }
 
 export { NOMBRE_RUBRO };
