@@ -60,12 +60,12 @@ function vResumen(c, r) {
   c.innerHTML = `
     <div class="kpis">
       <div class="kpi"><small>Matriculados por periodo ${A} (promedio)</small><b>${n0(mat)}</b></div>
-      <div class="kpi"><small>Grupos ${A}</small><b>${n0(r.rango.mediana)}</b><small>entre ${n0(r.rango.min)} y ${n0(r.rango.max)} en ${r.replicas} réplicas</small></div>
+      <div class="kpi"><small>Grupos ${A}</small><b>${n0(Object.values(porJ).reduce((a, o) => a + o.grupos, 0))}</b><small>entre ${n0(r.rango.min)} y ${n0(r.rango.max)} en ${r.replicas} réplicas</small></div>
       <div class="kpi"><small>Ingreso neto de matrículas ${A}</small><b>${M(neto)}</b><small>solo núcleos de pregrado</small></div>
       <div class="kpi"><small>Cátedra + mentores ${A}</small><b>${M(res('Vértice'))}</b><small>Vértice · tradicional ${M(res('Tradicional'))}</small></div>
     </div>
     <div class="tarjeta"><h2>Estudiantes y grupos por periodo</h2>
-      <p class="nota">Estudiantes: promedio de ${r.replicas} réplicas de la simulación. Núcleos y grupos: la réplica mediana en grupos de ${A}, para que los grupos sean enteros.</p>
+      <p class="nota">Estudiantes: promedio de ${r.replicas} réplicas de la simulación. Núcleos y grupos: en cada periodo, jornada y núcleo, la réplica mediana en grupos, para que los grupos sean enteros y un cambio de regla solo mueva los grupos que toca.</p>
       ${tabla(['Periodo', 'Matriculados', 'En reserva', 'Graduados', 'Desertores y reserva que no vuelve', 'Estudiante-núcleo', 'Grupos'], r.porPeriodo.map(p => fila([p.periodo, n0(p.matriculados), n0(p.reserva), n0(p.graduados), n0(p.desertores), n0(p.estNucleo), n0(p.grupos)])))}
     </div>
     <div class="tarjeta"><h2>${A} por jornada</h2>
