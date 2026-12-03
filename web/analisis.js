@@ -247,7 +247,7 @@ export async function vAjustesRubro(c, v, ctx) {
     return `<tr><td class="izq">${esc(datos.LN[li])}</td><td class="izq">${esc(n[i])}</td><td>${Mn(r0)}</td><td class="izq">${marca(a)}</td><td>${Mn(r1)}</td>${dif(r1 - r0)}<td class="izq">${esc(a.nota)}</td>${ed ? `<td><button class="btn" type="button" data-quitar="${k}">Quitar</button></td>` : ''}</tr>`;
   }).join('');
   /* tabla de la unidad: cada costo y gasto con su ejecutado 2026E, su presupuesto por regla y la casilla para ajustarlo */
-  const lineas = L.map((l, li) => [l, li]).filter(([l, li]) => FAM_AJ[l[1]] && (l[3][ui] || regla.units[ui].ln[li] || A[`${li}.${ui}`]))
+  const lineas = L.map((l, li) => [l, li]).filter(([l, li]) => FAM_AJ[l[1]] && l[1] !== 'N' && (l[3][ui] || regla.units[ui].ln[li] || A[`${li}.${ui}`]))
     .sort((x, y) => x[0][0].localeCompare(y[0][0]) || datos.LN[x[1]].localeCompare(datos.LN[y[1]]));
   let blq = null, t = { e: 0, r: 0, a: 0 }, sb = null;
   const sub = () => (sb ? `<tr class="sub"><td class="izq" colspan="2">Subtotal ${esc(bloque(blq))}</td><td>${Mn(sb.e)}</td><td>${Mn(sb.r)}</td>${ed ? '<td></td><td></td>' : '<td></td>'}<td>${Mn(sb.a)}</td>${dif(sb.a - sb.r)}${ed ? '<td></td>' : ''}</tr>` : '');
@@ -265,7 +265,7 @@ export async function vAjustesRubro(c, v, ctx) {
   }
   filas += sub();
   c.innerHTML = `<div class="tarjeta"><h2>Ajustes por rubro</h2>
-    <p class="nota">Cada costo y gasto sale de una regla según su tipo (nómina: plan por persona; fijos: 2026E × IPC; variables: con el volumen; Isolution y Extensión: con su ingreso; CINTANA: USD × TRM). En la tabla de cada unidad se ve el ejecutado 2026E, lo presupuestado por la regla y la casilla para ajustarlo: <b>valor definitivo</b> en millones (por ejemplo, un contrato negociado; es el mismo en los tres escenarios) o <b>variación %</b> sobre la regla (por ejemplo, una renegociación; se aplica en cada escenario). Elegir «Regla» quita el ajuste. La nota es obligatoria y todo queda en la bitácora. En el estado de resultados la línea se marca con ✎. Millones de pesos, escenario Moderado.</p>
+    <p class="nota">Cada costo y gasto sale de una regla según su tipo (fijos: 2026E × IPC; variables: con el volumen; Isolution y Extensión: con su ingreso; CINTANA: USD × TRM). En la tabla de cada unidad se ve el ejecutado 2026E, lo presupuestado por la regla y la casilla para ajustarlo: <b>valor definitivo</b> en millones (por ejemplo, un contrato negociado; es el mismo en los tres escenarios) o <b>variación %</b> sobre la regla (por ejemplo, una renegociación; se aplica en cada escenario). Elegir «Regla» quita el ajuste. La nota es obligatoria y todo queda en la bitácora. En el estado de resultados la línea se marca con ✎. La nómina no está aquí: se calcula en Presupuesto › Nómina por cargo. Millones de pesos, escenario Moderado.</p>
     <div class="formfila"><label class="campo">Unidad <select id="aj-unidad">${n.map((x, i) => `<option value="${i}" ${i === ui ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select></label>
       ${ed ? '<button class="btn primario" type="button" id="aj-guardar" disabled>Guardar ajustes</button>' : ''}</div>
     <div class="tabla-cont"><table><thead><tr><th class="izq">Rubro</th><th class="izq">Regla</th><th>Ejecutado 2026E</th><th>Presupuesto ${v.ejercicio} (regla)</th>${ed ? '<th>Ajuste</th><th>Valor</th>' : '<th class="izq">Ajuste</th>'}<th>Con el ajuste</th><th>Diferencia</th>${ed ? '<th class="izq">Nota</th>' : ''}</tr></thead><tbody>${filas}

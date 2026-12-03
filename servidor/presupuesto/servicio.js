@@ -330,6 +330,7 @@ export async function editarSupuestos(db, actor, versionId, cambios) {
         if (!A[k]) continue;
         const l = datos.L[Number(k.split('.')[0])];
         if (!l || !FAMILIA_AJUSTE[l[1]]) falla(DATOS_INVALIDOS, `Supuesto inválido: ajustesRubro.${k} no es una línea de costo o gasto`);
+        if (l[1] === 'N') falla(DATOS_INVALIDOS, `Supuesto inválido: ajustesRubro.${k} es nómina; se calcula en Nómina por cargo`);
         A[k] = { ...A[k], nota: A[k].nota.trim() };
       }
       if (Object.keys(A).length) nuevo.ajustesRubro = A; else delete nuevo.ajustesRubro;
