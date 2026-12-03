@@ -155,6 +155,12 @@ describe('Proyección, asignación e ingreso', () => {
     assert.ok(R5.programacion.some(x => x.nucleo === 'GRUPO COMUN') && !R5.programacion.some(x => x.nucleo === a || x.nucleo === b), 'los dos núcleos van en un grupo');
     assert.ok(tot(R5) <= tot(P) + 2);
   });
+  test('azar por estudiante: una regla de Sabaneta no mueve las cifras de Barranquilla', () => {
+    const cr = {}; for (const pl of Object.values(B.planes)) pl.forEach(c => { cr[c] = 4; });
+    const B4 = { ...B, creditos: cr }, bq = r => JSON.stringify(r.estados.filter(x => x.unidad === 'Barranquilla'));
+    const R0 = proyectar(B4, { ...SUP, mellizos: 'abiertos' }), R1 = proyectar(B4, { ...SUP, mellizos: 'abiertos', minimo: { ...SUPUESTOS_ACADEMICOS.minimo, ...(SUP.minimo || {}), PD: 1000, PN: 1000, HN: 1000 } });
+    assert.equal(bq(R1), bq(R0));
+  });
   test('mellizos: los núcleos de 4 créditos se cursan de a dos; una matrícula por periodo', () => {
     const cr = {}; for (const pl of Object.values(B.planes)) pl.forEach(c => { cr[c] = 4; });
     const B4 = { ...B, creditos: cr }, est = r => r.programacion.reduce((a, x) => a + x.estudiantes, 0);

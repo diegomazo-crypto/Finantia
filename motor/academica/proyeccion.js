@@ -129,6 +129,9 @@ export function generador(semilla) {
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
 }
+/* semilla derivada de varios enteros: cada estudiante y cada sorteo de nuevos tiene su propio flujo de azar, para que
+   cambiar una regla de programación no mueva el azar (ni las cifras) de los estudiantes que esa regla no toca */
+const semillaDe = (...xs) => { let h = 2166136261; for (const x of xs) { h = Math.imul(h ^ (x >>> 0), 16777619); h ^= h >>> 13; } return h >>> 0; };
 const elegir = (rnd, pesos, total) => { let x = rnd() * total; for (let i = 0; i < pesos.length; i++) { x -= pesos[i]; if (x < 0) return i; } return pesos.length - 1; };
 const unidad = sede => (String(sede).includes('BARRANQUILLA') ? 'Barranquilla' : 'Sabaneta');
 
@@ -215,12 +218,12 @@ export function proyectar(base, sup = {}) {
   const reps = [];
   const sumar = (o, k, v = 1) => { o[k] = (o[k] || 0) + v; };
   for (let rep = 0; rep < S.replicas; rep++) {
-    const rnd = generador(S.semilla + rep * 7919);
+    const semR = S.semilla + rep * 7919, rnd = generador(semR);
     const dem = {}, grp = {}, alt = {};
     const E = ests.map((e, i) => {
       const m = mezE[i], [sede, seg] = m.claves[elegir(rnd, m.pesos, m.total)].split('|');
       const activo = e.estado === 'MATRICULADO';
-      return { pend: e.pend.slice(), seg: segDe(unidad(sede), seg), bq: bnPropia(unidad(sede), seg), u: unidad(sede), p: e.prog, esic: !!e.esic, st: activo ? 'A' : 'R', k: activo ? 0 : (e.fuera || 1), forz: activo && !e.enCurso, skip: activo ? e.enCurso : true, cur: -1 };
+      return { r: generador(semillaDe(semR, 1, i)), pend: e.pend.slice(), seg: segDe(unidad(sede), seg), bq: bnPropia(unidad(sede), seg), u: unidad(sede), p: e.prog, esic: !!e.esic, st: activo ? 'A' : 'R', k: activo ? 0 : (e.fuera || 1), forz: activo && !e.enCurso, skip: activo ? e.enCurso : true, cur: -1 };
     });
     PER.forEach((t, ti) => {
       const [ty, tp] = t.split('-').map(Number);
@@ -228,11 +231,12 @@ export function proyectar(base, sup = {}) {
         for (const u of ['Sabaneta', 'Barranquilla']) {
           const z = mezNI[u]?.[tp - 1] || mezN[u]; if (!z.claves.length) continue;
           const tot = (TOT[u]?.[tp - 1] || 0) * Math.pow(1 + (S.crecimiento || 0), Math.max(0, ty - anioObjetivo));
-          const n = Math.floor(tot) + (rnd() < tot - Math.floor(tot) ? 1 : 0);
+          const rI = generador(semillaDe(semR, 2, u === 'Sabaneta' ? 1 : 2, ti));
+          const n = Math.floor(tot) + (rI() < tot - Math.floor(tot) ? 1 : 0);
           for (let q = 0; q < n; q++) {
-            const [pr, seg] = z.claves[elegir(rnd, z.pesos, z.total)].split('|');
+            const [pr, seg] = z.claves[elegir(rI, z.pesos, z.total)].split('|');
             const plan = base.planes[`${pr}|${ultimoPlan[pr]}`]; if (!plan) continue;
-            E.push({ pend: plan.slice(), seg: segDe(u, seg), bq: bnPropia(u, seg), u, p: Number(pr), st: 'A', forz: true, skip: false, cur: -1, ik: ty === anioObjetivo ? tp : 0, nw: t });
+            E.push({ r: generador(semillaDe(semR, 3, u === 'Sabaneta' ? 1 : 2, ti, q)), pend: plan.slice(), seg: segDe(u, seg), bq: bnPropia(u, seg), u, p: Number(pr), st: 'A', forz: true, skip: false, cur: -1, ik: ty === anioObjetivo ? tp : 0, nw: t });
           }
         }
       }
@@ -242,11 +246,11 @@ export function proyectar(base, sup = {}) {
         if (s.st === 'D' || s.st === 'G') continue;
         if (s.skip) { s.skip = false; s.enc = s.st === 'A'; continue; }
         if (s.forz) { s.forz = false; s.st = 'A'; mat.push(s); continue; }
-        if (s.st === 'A') { if (rnd() < S.pausa) { s.st = 'R'; s.k = 1; if (s.m) fl(s.u).aReserva++; } else mat.push(s); }
+        if (s.st === 'A') { if (s.r() < S.pausa) { s.st = 'R'; s.k = 1; if (s.m) fl(s.u).aReserva++; } else mat.push(s); }
         else if (RT) {                /* regreso escalonado: tasa según los periodos que lleva por fuera */
-          if (rnd() < RT[tramoFuera(s.k)]) { s.st = 'A'; s.k = 0; mat.push(s); } else s.k++;
+          if (s.r() < RT[tramoFuera(s.k)]) { s.st = 'A'; s.k = 0; mat.push(s); } else s.k++;
         }
-        else if (rnd() < S.recuperacion) { s.st = 'A'; mat.push(s); }
+        else if (s.r() < S.recuperacion) { s.st = 'A'; mat.push(s); }
         else s.st = 'X';             /* no volvió en su oportunidad: sale */
       }
       for (const s of mat) { if (s.nw === t) fl(s.u).nuevos++; else if (!s.m) fl(s.u).recuperados++; }
@@ -285,12 +289,12 @@ export function proyectar(base, sup = {}) {
             const q = (porProg[`${key}|${s.p ?? ''}`] ||= { matriculados: 0, esic: 0, n1: 0, n2: 0, n3: 0, n4: 0, n5: 0 });
             if (s.esic) q.esic++; else { q.matriculados++; if (s.ik) q['n' + s.ik]++; }
           }
-          const ap = s.cur.filter(() => rnd() >= S.perdida[s.seg]).sort((a, b) => b - a);
+          const ap = s.cur.filter(() => s.r() >= S.perdida[s.seg]).sort((a, b) => b - a);
           for (const i of ap) s.pend.splice(i, 1);
           s.cur = -1;
           if (!s.pend.length) { s.st = 'G'; o.graduados++; f.terminan++; continue; }
         } else o.reserva++;
-        if (rnd() < S.desercion[s.seg]) { s.st = 'D'; o.desertores++; if (enr) f.desertan++; }
+        if (s.r() < S.desercion[s.seg]) { s.st = 'D'; o.desertores++; if (enr) f.desertan++; }
       }
     });
     const totObj = Object.entries(grp).reduce((a, [k, v]) => a + (k.startsWith(`${anioObjetivo}-`) ? v : 0), 0);
