@@ -422,7 +422,14 @@ describe('Servicio de planeación académica', () => {
       assert.ok(Math.abs(r[i].IB - (r0[i].IB * (1 - s) + a.bruto)) < 1, 'Moderado: la parte reemplazada es exactamente la de Planeación académica');
       assert.ok(Math.abs(r[i].NET - (r0[i].NET * (1 - s) + a.bruto - a.desc)) < 1);
     }
-    for (const i of [3, 4, 5]) assert.equal(r[i].NET, r0[i].NET, 'las unidades que Planeación académica no calcula no cambian');
+    for (const i of [3, 4, 5]) assert.ok(Math.abs(r[i].NET - r0[i].NET) < 1e-6, 'las unidades que Planeación académica no calcula no cambian');
+    /* la cátedra programada y los mentores son los de Planeación académica (modelo del escenario) */
+    assert.ok(foto.catedra && foto.catedra[0], 'la foto trae la cátedra de Sabaneta');
+    const fc = foto.catedra[0][m.params.Moderado.vert ? 'v' : 't'];
+    assert.ok(Math.abs(r[0].Cprog - (fc.c + fc.m)) < 1 && Math.abs(r[0].Cment - fc.m) < 1 && r[0].catedraPA, 'Moderado: cátedra de Planeación académica');
+    assert.ok(Math.abs((r[0].C - r[0].Cprog) - (r0[0].C - r0[0].Cprog)) < 1, 'la cátedra no programada sigue con la regla');
+    const tr = m.run({ ...m.params.Moderado, vert: 0 }).units[0], ft = foto.catedra[0].t;
+    assert.ok(Math.abs(tr.Cprog - (ft.c + ft.m)) < 1, 'sin Vértice, la del modelo tradicional');
     /* los choques de sensibilidad siguen moviendo el ingreso reemplazado */
     const up = m.run(m.params.Moderado, { dVol: 0.1 }).units;
     assert.ok(Math.abs(up[0].IB / r[0].IB - 1.1) < 1e-9, 'volumen +10% mueve 10% el bruto');

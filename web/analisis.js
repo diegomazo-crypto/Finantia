@@ -447,6 +447,18 @@ function tablaPeriodoAcad(r, fila, GR) {
    ========================================================= */
 const SEG = { pres_c: 'Presencial · comunes', pres_e: 'Presencial · específicos', virt_c: 'Virtual · comunes', virt_e: 'Virtual · específicos', baq_c: 'Barranquilla · comunes', baq_e: 'Barranquilla · específicos' };
 
+/* Cátedra programada y mentores: de Planeación académica (si la versión la tiene) frente a la regla anterior. */
+function tarjetaCatedraPA(modelo, p, n, escenario, v) {
+  const r = modelo.run(p), r0 = modelo.run(p, { catedraPA: null });
+  if (!r.units[0].catedraPA && !r.units[6].catedraPA) return `<div class="tarjeta aviso-pa"><h2>⚠ Cátedra: esta versión no tiene la de Planeación académica</h2>
+    <p class="nota">La cátedra programada sale de la programación de grupos 2027 del equipo × (1 + IPC) × volumen × tamaño de grupo. ${editable(v) ? 'Se toma de Planeación académica cuando la versión se pone al día con ella.' : 'La versión ya no es borrador y conserva su cálculo.'}</p></div>`;
+  const filas = [0, 6].map(i => { const a = r.units[i], b = r0.units[i], d = a.Cprog - b.Cprog;
+    return `<tr><td>${esc(n[i])}</td><td>${Mn(a.Cprog - a.Cment)}</td><td>${Mn(a.Cment)}</td><td>${Mn(a.Cprog)}</td><td>${Mn(b.Cprog)}</td><td class="${cls(-d)}">${d >= 0 ? '▲ +' : '▼ '}${Mn(Math.abs(d))}</td><td class="izq">${a.catedraPA ? 'Planeación académica' : 'Regla'}</td></tr>`; }).join('');
+  return `<div class="tarjeta"><h2>Cátedra programada de Planeación académica · ${esc(escenario)}</h2>
+    <p class="nota">La cátedra de los grupos programados y los mentores de Vértice son los que calcula Planeación académica con su programación, sus reglas, los topes y la asignación de la planta docente (modelo ${p.vert ? 'Vértice' : 'tradicional'}, precios ${v.ejercicio}). Pesimista, Optimista, la sensibilidad y las palancas de optimización la mueven en la misma proporción que la regla anterior. La cátedra no programada (posgrado y demás) y la planta siguen igual. Millones de pesos.</p>
+    <div class="tabla-cont"><table><thead><tr><th>Sede</th><th>Cátedra</th><th>Mentores</th><th>Total</th><th>Regla anterior (programación del equipo)</th><th>Diferencia</th><th class="izq">Fuente</th></tr></thead><tbody>${filas}</tbody></table></div></div>`;
+}
+
 export async function vCosto(c, v, escenario, ctx) {
   const { modelo, datos, cuadra } = await modeloDe(v);
   const { optimizarProgramacion, TOPE, OPT0 } = motor;
@@ -488,9 +500,12 @@ export async function vCosto(c, v, escenario, ctx) {
       <tr class="total"><td>Total</td><td>${Mn(v.base.eerr2026.PRESTACION)}</td><td>${Mn(R.eerr.PRESTACION)}</td><td>${Mn(R.eerr.n_PRESTACION)}</td><td>${Mn(R.eerr.PRESTACION - R.eerr.n_PRESTACION)}</td><td>${P(R.eerr.PRESTACION / R.eerr.NET)}</td><td>${P(R.eerr.PRESTACION / v.base.eerr2026.PRESTACION - 1)}</td></tr>
       </tbody></table></div></div>
 
+    ${tarjetaCatedraPA(modelo, p, n, escenario, v)}
+
     <div class="tarjeta" id="cps-periodo"></div>
 
     <div class="tarjeta"><h2>Profesores de tiempo completo adicionales · ${escenario}</h2>
+      ${rx.units[0].catedraPA || rx.units[6].catedraPA ? '<p class="nota">⚠ La cátedra programada es la de Planeación académica, cuya asignación ya reparte los grupos entre la planta docente: por eso aquí no se descuenta un ahorro adicional en las sedes con esa cátedra.</p>' : ''}
       <p class="nota">Cada profesor de tiempo completo que se suma en Nómina asume cursos que hoy se pagan por cátedra (o, en Vértice, a mentores). Regla de la Rectoría: en el modelo normal, 8 grupos al año; en Vértice, un grupo del día y el liderazgo de un núcleo de la noche en cada periodo académico (5 y 5 al año). Los valores aplican a los tres escenarios. Millones de pesos de ${v.ejercicio}.</p>
       <div class="tabla-cont"><table><thead><tr><th>Sede</th><th>Tiempo completo adicionales</th><th>Qué asume cada uno</th><th>Ahorro</th>${difRegla ? '<th>Con la regla de la Rectoría</th>' : ''}</tr></thead><tbody>
       ${TCS.map(t => `<tr><td>${t.n}</td><td>${nf1.format(t.tc)}</td><td class="izq">${t.regla}</td><td class="${cls(t.ahorro)}">${M(t.ahorro)}</td>${difRegla ? `<td>${M(t.ahorroR)}</td>` : ''}</tr>`).join('')}

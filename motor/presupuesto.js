@@ -112,9 +112,20 @@ export function compute(p, H, opts = {}) {
     ahorroTC[0] = dia + ahorroMent;
   } else ahorroTC[0] = Math.min(catSab, (tcX[0] || 0) * gTC * costoGrupoCatedra('sab', 0) * (1 + cat));
   ahorroTC[6] = Math.min(catBaq, (tcX[6] || 0) * gTC * costoGrupoCatedra('baq', 1) * (1 + cat));
-  const mentNet = mentors - ahorroMent;
-  const docSab = catSab - (ahorroTC[0] - ahorroMent) + mentNet;
-  const docBaq = catBaq - ahorroTC[6];
+  let mentNet = mentors - ahorroMent;
+  let docSab = catSab - (ahorroTC[0] - ahorroMent) + mentNet;
+  let docBaq = catBaq - ahorroTC[6];
+  /* Cátedra programada de Planeación académica (foto del escenario Moderado, por modelo Tradicional/Vértice): reemplaza la
+     cátedra programada y los mentores. Los escenarios y la sensibilidad la mueven en la misma proporción que la regla
+     (IPC, volumen, tamaño de grupo). Su asignación ya usa la planta docente, así que no se descuentan TC adicionales. */
+  const CP = opts.catedraPA, cpa = {};
+  for (const i of [0, 6]) {
+    const f = CP && CP[i]; if (!f) continue;
+    const m = p.vert ? f.v : f.t, ref = f.ref[p.vert ? 1 : 0], regla = i === 0 ? catSab + mentors : catBaq, k = ref ? regla / ref : 1;
+    cpa[i] = { cat: m.c * k, ment: m.m * k }; ahorroTC[i] = 0;
+  }
+  if (cpa[0]) { mentNet = cpa[0].ment; docSab = cpa[0].cat + cpa[0].ment; }
+  if (cpa[6]) docBaq = cpa[6].cat + cpa[6].ment;
   const cin27 = FIXED.cintanaUSD[0] * p.trm[0];
   const fxTot = sum(H.FX);
   const u = [];
@@ -164,7 +175,7 @@ export function compute(p, H, opts = {}) {
     const TC = N + C + Vv + VI + FX + F;
     const EBITDA = NET + OI - TC;
     const RN = EBITDA - DA;
-    u.push({ IB, DS, NET, OI, N, C, V: Vv, VI, FX, F, TC, EBITDA, DA, RN, desc: IB ? DS / IB : d, descModelo: d, IBmodelo: IBm, academica: !!(A && FIXED.parteAcademica[i] > 0), IBpa, DSpa, IBot, DSot, otrosCargados: !!(O && s < 1), vol: vol[i], volN: volN[i], nf, cin27, Cprog, Cment, ahorroTC: ahorroTC[i] * adj, tcExtra: tcX[i] || 0 });
+    u.push({ IB, DS, NET, OI, N, C, V: Vv, VI, FX, F, TC, EBITDA, DA, RN, desc: IB ? DS / IB : d, descModelo: d, IBmodelo: IBm, academica: !!(A && FIXED.parteAcademica[i] > 0), IBpa, DSpa, IBot, DSot, otrosCargados: !!(O && s < 1), vol: vol[i], volN: volN[i], nf, cin27, Cprog, Cment, ahorroTC: ahorroTC[i] * adj, tcExtra: tcX[i] || 0, catedraPA: !!cpa[i], docRegla: i === 0 ? catSab + mentors : i === 6 ? catBaq : 0 });
   }
   const tot = {};
   ['IB', 'DS', 'NET', 'OI', 'N', 'C', 'V', 'VI', 'FX', 'F', 'TC', 'EBITDA', 'DA', 'RN'].forEach(k => (tot[k] = sum(u.map(x => x[k]))));

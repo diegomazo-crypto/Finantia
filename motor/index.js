@@ -58,7 +58,9 @@ export function crearModelo(datos, entradas = {}) {
   const otros = entradas.ingresosOtros || null;
   /* ajustes por rubro (valor definitivo o variación % sobre la regla), por línea y unidad */
   const ajustes = entradas.ajustesRubro || null;
-  const run = (p, o) => aplicarAjustes(compute(p, H, Object.assign({ metas, planUnits, esic, tcExtra, academica, otros }, o || {})), p, H, L, LP, ajustes, o || {});
+  /* cátedra programada de Planeación académica (foto por sede y modelo) */
+  const catedraPA = (entradas.ingresoAcademico && entradas.ingresoAcademico.catedra) || null;
+  const run = (p, o) => aplicarAjustes(compute(p, H, Object.assign({ metas, planUnits, esic, tcExtra, academica, otros, catedraPA }, o || {})), p, H, L, LP, ajustes, o || {});
   const b26 = base2026(H);
 
   /** Calcula un escenario completo. */

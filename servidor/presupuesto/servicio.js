@@ -385,11 +385,21 @@ async function fotoAcademica(db, v0, { r, baseId }, actorId) {
     unidades[i] = { bruto: x.bruto, desc: x.desc, refIB: ref[i].IBmodelo, refD: ref[i].descModelo };
   }
   if (!Object.keys(unidades).length) return { motivo: 'Planeación académica no trae ingreso para llevar al presupuesto' };
-  return { foto: { unidades, fuente: { baseAcademica: baseId, anio: r.anioObjetivo, incremento: r.price, tomadoEn: new Date().toISOString(), tomadoPor: actorId } } };
+  /* cátedra programada y mentores por sede y modelo; ref = la regla del presupuesto en el Moderado con ese modelo */
+  const catedra = {};
+  const porTipo = r.asignacion?.porTipo || [];
+  const refV = [0, 1].map(vert => modelo.run({ ...modelo.params.Moderado, vert }).units);
+  for (const [sede, i] of [['Sabaneta', 0], ['Barranquilla', 6]]) {
+    const de = mod => porTipo.filter(x => x.sede === sede && x.modelo === mod).reduce((o, x) => ({ c: o.c + (x.catedra || 0), m: o.m + (x.mentores || 0) }), { c: 0, m: 0 });
+    const t = de('Tradicional'), vv = de('Vértice');
+    if (t.c + t.m > 0 && vv.c + vv.m > 0) catedra[i] = { t, v: vv, ref: [refV[0][i].docRegla, refV[1][i].docRegla] };
+  }
+  return { foto: { unidades, ...(Object.keys(catedra).length ? { catedra } : {}), fuente: { baseAcademica: baseId, anio: r.anioObjetivo, incremento: r.price, tomadoEn: new Date().toISOString(), tomadoPor: actorId } } };
 }
 
 /* Misma foto si coinciden las cifras al peso (la fecha no cuenta) */
-const huellaFoto = f => (f ? JSON.stringify(Object.entries(f.unidades).map(([i, x]) => [i, Math.round(x.bruto), Math.round(x.desc), Math.round(x.refIB), Math.round(x.refD * 1e6)])) : null);
+const huellaFoto = f => (f ? JSON.stringify([Object.entries(f.unidades).map(([i, x]) => [i, Math.round(x.bruto), Math.round(x.desc), Math.round(x.refIB), Math.round(x.refD * 1e6)]),
+  Object.entries(f.catedra || {}).map(([i, x]) => [i, Math.round(x.t.c), Math.round(x.t.m), Math.round(x.v.c), Math.round(x.v.m), x.ref.map(Math.round)])]) : null);
 const netoFoto = f => (f ? Object.fromEntries(Object.entries(f.unidades).map(([i, x]) => [i, Math.round(x.bruto - x.desc)])) : null);
 
 async function guardarFoto(db, usuarioId, versionId, foto, detalle) {
