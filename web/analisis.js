@@ -29,7 +29,8 @@ export async function detalleLineas(v) {
   const { modelo, datos, cuadra } = await modeloDe(v);
   const g26 = modelo.pyg2026();
   const escs = Object.fromEntries(ESCS.map(e => [e, modelo.escenario(e).pyg]));
-  return { L: datos.L, LN: datos.LN, DD: datos.DD, CCN: datos.CCN, CTN: datos.CTN, g26, esc: escs, cuadra };
+  const aj = new Set(Object.keys(v.supuestos?.ajustesRubro || {}).map(k => Number(k.split('.')[0])));
+  return { L: datos.L, LN: datos.LN, DD: datos.DD, CCN: datos.CCN, CTN: datos.CTN, g26, esc: escs, cuadra, aj };
 }
 
 const editable = v => modulo('PRESUPUESTO').editar && v.estado === 'BORRADOR';
@@ -209,6 +210,59 @@ function tarjetaDesglose(r, n, escenario) {
     <p class="nota">Cada unidad en dos partes: la matrícula que calcula Planeación académica y lo que no calcula (derechos pecuniarios, Plus, extensión, URE, posgrado de Barranquilla), que se carga en Supuestos › Ingresos o, si no se carga, se calcula. Millones de pesos.</p>
     <div class="tabla-cont"><table><thead><tr><th class="izq">Línea</th><th class="izq">Fuente</th><th>Bruto</th><th>% desc.</th><th>Descuentos</th><th>Neto</th></tr></thead><tbody>${filas}
       <tr class="total"><td class="izq" colspan="2">Total CEIPA</td><td>${Mn(r.tot.IB)}</td><td>${P(r.tot.DS / r.tot.IB)}</td><td>${Mn(r.tot.DS)}</td><td>${Mn(r.tot.NET)}</td></tr></tbody></table></div></div>`;
+}
+
+/* =========================================================
+   AJUSTES POR RUBRO (Supuestos): valor definitivo o variación % sobre la regla, por línea y unidad, con nota.
+   ========================================================= */
+const FAM_AJ = { N: 'nómina (plan por persona)', C: 'cátedra (2026E × IPC × volumen y programación)', V: '2026E × IPC × volumen', VN: '2026E × IPC × nuevos', VI: 'proporcional al ingreso neto de la unidad', F: '2026E × IPC', X: '2026E × IPC', FX: 'USD × TRM' };
+const bloque = b => String(b).toLowerCase().replace(/_/g, ' ').replace(/^./, x => x.toUpperCase());
+export async function vAjustesRubro(c, v, ctx) {
+  const { modelo, datos } = await modeloDe(v);
+  const ed = editable(v), A = v.supuestos?.ajustesRubro || {}, n = v.base.names, L = datos.L;
+  const regla = motor.crearModelo(datos, { ...(v.supuestos || {}), ajustesRubro: undefined }).escenario('Moderado').pyg;
+  const g = modelo.escenario('Moderado').pyg;
+  const filas = Object.entries(A).map(([k, a]) => {
+    const [li, i] = k.split('.').map(Number), r0 = regla.units[i].ln[li], r1 = g.units[i].ln[li], d = r1 - r0;
+    return `<tr><td class="izq">${esc(datos.LN[li])}<br><small class="nota">${esc(bloque(L[li][0]))}</small></td><td class="izq">${esc(n[i])}</td><td>${Mn(L[li][3][i])}</td><td>${Mn(r0)}</td>
+      <td class="izq">${a.modo === 'valor' ? `✎ Valor definitivo ${Mn(a.valor)}` : `✎ Variación ${a.valor >= 0 ? '▲ +' : '▼ '}${P(a.valor)}`}</td><td>${Mn(r1)}</td><td class="${cls(-d)}">${d >= 0 ? '▲ +' : '▼ '}${Mn(Math.abs(d))}</td>
+      <td class="izq">${esc(a.nota)}</td>${ed ? `<td><button class="btn" type="button" data-quitar="${k}">Quitar</button></td>` : ''}</tr>`;
+  }).join('');
+  const dTot = g.tot.EBITDA - regla.tot.EBITDA;
+  const opciones = L.map((l, li) => [l, li]).filter(([l]) => FAM_AJ[l[1]] && l[3].some(x => x))
+    .sort((a, b) => a[0][0].localeCompare(b[0][0]) || datos.LN[a[1]].localeCompare(datos.LN[b[1]]))
+    .map(([l, li]) => `<option value="${li}">${esc(bloque(l[0]))} · ${esc(datos.LN[li])}</option>`).join('');
+  c.innerHTML = `<div class="tarjeta"><h2>Ajustes por rubro</h2>
+    <p class="nota">Cada costo y gasto sale de una regla según su tipo (nómina: plan por persona; fijos: 2026E × IPC; variables: con el volumen; Isolution y Extensión: con su ingreso; CINTANA: USD × TRM). Aquí se cambia una línea de una unidad cuando ya se conoce el monto: <b>valor definitivo</b> (por ejemplo, un contrato negociado; es el mismo en los tres escenarios) o <b>variación %</b> sobre la regla (por ejemplo, una renegociación; se aplica en cada escenario). La nota es obligatoria y todo queda en la bitácora. En el estado de resultados la línea se marca con ✎. Millones de pesos, escenario Moderado.</p>
+    ${filas ? `<div class="tabla-cont"><table><thead><tr><th class="izq">Línea</th><th class="izq">Unidad</th><th>2026E</th><th>Regla</th><th class="izq">Ajuste</th><th>Con el ajuste</th><th>Diferencia</th><th class="izq">Nota</th>${ed ? '<th></th>' : ''}</tr></thead><tbody>${filas}
+      <tr class="total"><td class="izq" colspan="6">Efecto en el EBITDA (Moderado)</td><td class="${cls(dTot)}">${dTot >= 0 ? '▲ +' : '▼ '}${Mn(Math.abs(dTot))}</td><td colspan="${ed ? 2 : 1}"></td></tr></tbody></table></div>`
+      : '<p class="nota">Esta versión no tiene ajustes: todas las líneas siguen su regla.</p>'}
+    ${ed ? `<h3>Agregar o cambiar un ajuste</h3>
+    <form class="formfila" id="aj-form">
+      <label class="campo">Línea <select name="li" required>${opciones}</select></label>
+      <label class="campo">Unidad <select name="u">${n.map((t, i) => `<option value="${i}">${esc(t)}</option>`).join('')}</select></label>
+      <label class="campo">Tipo <select name="modo"><option value="valor">Valor definitivo (millones)</option><option value="pct">Variación % sobre la regla</option></select></label>
+      <label class="campo">Valor <input class="inp-num" type="number" step="0.1" inputmode="decimal" name="valor" required></label>
+      <label class="campo">Nota (por qué) <input type="text" name="nota" minlength="3" maxlength="500" required placeholder="Ej.: contrato firmado con…"></label>
+      <button class="btn primario" type="submit">Guardar ajuste</button></form>
+    <p class="nota" id="aj-regla"></p>` : ''}</div>`;
+  if (!ed) return;
+  const f = $('#aj-form');
+  const verRegla = () => {
+    const li = Number(f.li.value), i = Number(f.u.value), k = `${li}.${i}`;
+    $('#aj-regla').textContent = `Regla (${FAM_AJ[L[li][1]]}): 2026E ${Mn(L[li][3][i])} → Moderado ${Mn(regla.units[i].ln[li])} millones.${A[k] ? ' Esta línea ya tiene un ajuste: guardar lo reemplaza.' : ''}`;
+  };
+  f.onchange = verRegla; verRegla();
+  f.onsubmit = e => {
+    e.preventDefault();
+    const li = Number(f.li.value), i = Number(f.u.value), modo = f.modo.value, x = Number(f.valor.value), nota = f.nota.value.trim();
+    if (!isFinite(x)) return accion(() => Promise.reject(new Error('Escriba un número')));
+    const valor = modo === 'valor' ? x * 1e6 : x / 100;
+    if (modo === 'valor' && valor < 0) return accion(() => Promise.reject(new Error('El valor definitivo va en millones, positivo')));
+    if (nota.length < 3) return accion(() => Promise.reject(new Error('Escriba la nota: por qué se ajusta')));
+    guardar(v, { ajustesRubro: { [`${li}.${i}`]: { modo, valor, nota } } }, 'Ajuste guardado y versión recalculada', ctx);
+  };
+  c.querySelectorAll('[data-quitar]').forEach(b => (b.onclick = () => guardar(v, { ajustesRubro: { [b.dataset.quitar]: null } }, 'Ajuste quitado: la línea vuelve a su regla', ctx)));
 }
 
 /* =========================================================

@@ -1,6 +1,6 @@
 /* Finantia 2.0 · pantallas (JavaScript sin dependencias). Rutas con #/… */
 
-import { vIngresos, vCosto, vSensibilidad, vArchivos, detalleLineas, vSupuestosOperativos } from './analisis.js';
+import { vIngresos, vCosto, vSensibilidad, vArchivos, detalleLineas, vSupuestosOperativos, vAjustesRubro } from './analisis.js';
 import { vNomina, vEvaluacion } from './sensible.js';
 import { pantallaPlaneacion, aBancos } from './planeacion.js';
 import { pantallaEjecucion } from './ejecucion.js';
@@ -146,7 +146,7 @@ async function enrutar() {
    los de Planeación académica son del módulo académico. Cada pestaña aparece si el usuario tiene ese módulo.
    ========================================================= */
 const SUP_TABS = [
-  ['macro', 'Macro y precios', 'P'], ['metas', 'Ingresos y metas comerciales', 'P'], ['costo', 'Docencia y costo de prestación', 'P'],
+  ['macro', 'Macro y precios', 'P'], ['metas', 'Ingresos y metas comerciales', 'P'], ['costo', 'Docencia y costo de prestación', 'P'], ['rubros', 'Ajustes por rubro', 'P'],
   ['calendario', 'Calendario académico', 'A'], ['tasas', 'Tasas de permanencia y regreso', 'A'], ['reglas', 'Reglas de programación', 'A'],
   ['valor', 'Valor de matrícula', 'A'], ['planta', 'Planta docente', 'A'], ['archivos', 'Archivos del presupuesto', 'P'], ['base', 'Base académica', 'A'],
   ['metasA', 'Metas comerciales', 'Asolo']
@@ -405,7 +405,7 @@ async function vResumen(c, v) {
       .map(({ cc, ens, xs }) => { const idc = `${id}-c${cc}`; return fila(d + 1, id, nombre(D.CCN[cc]), xs, idc, cuentas(li, idc, ens, d)); }).join('');
   }
   const lineas = (de, ls, d) => ls.map(li => ({ li, xs: G.map(g => lin(g, li)) })).filter(x => hayValor(x.xs)).sort(porMod)
-    .map(({ li, xs }) => { const id = `${de}-l${li}`; return fila(d, de, esc(D.LN[li]), xs, id, aux ? centros(li, id, d) : ''); }).join('');
+    .map(({ li, xs }) => { const id = `${de}-l${li}`; return fila(d, de, esc(D.LN[li]) + (D.aj?.has(li) ? ' <span title="Ajustado en Supuestos › Ajustes por rubro">✎</span>' : ''), xs, id, aux ? centros(li, id, d) : ''); }).join('');
   /* Nómina = líneas de nómina y de cátedra (códigos N y C), como el n_ del motor */
   const esNomina = li => D.L[li][1] === 'N' || D.L[li][1] === 'C';
   function hijosDe(k, tipo) {
@@ -543,7 +543,7 @@ async function vCostos(c, v, escenario) {
     return [...por].map(([cc, ens]) => ({ cc, ens, xs: sumaC(ens.map(en => cols(li, en))) })).filter(x => hayValor(x.xs)).sort(porTot)
       .map(({ cc, ens, xs }) => { const idc = `${id}-c${cc}`; return fila(d + 1, id, nombre(D.CCN[cc]), xs, idc, cuentas(li, idc, ens, d)); }).join(''); };
   const lineas = (de, ls, d) => ls.map(li => ({ li, xs: cols(li) })).filter(x => hayValor(x.xs)).sort(porTot)
-    .map(({ li, xs }) => { const id = `${de}-l${li}`; return fila(d, de, esc(D.LN[li]) + (esTraslado(D, li) ? ' <i>traslado entre unidades</i>' : '') + (esNomina(li) ? ' <i>nómina</i>' : ''), xs, id, aux ? centros(li, id, d) : ''); }).join('');
+    .map(({ li, xs }) => { const id = `${de}-l${li}`; return fila(d, de, esc(D.LN[li]) + (esTraslado(D, li) ? ' <i>traslado entre unidades</i>' : '') + (esNomina(li) ? ' <i>nómina</i>' : '') + (D.aj?.has(li) ? ' <span title="Ajustado en Supuestos › Ajustes por rubro">✎</span>' : ''), xs, id, aux ? centros(li, id, d) : ''); }).join('');
   const cuerpoT = rubros.map(([k, t]) => { const ls = lineasR(k), xs = sumaC(ls.map(li => cols(li))); if (!hayValor(xs)) return ''; const h = lineas(k, ls, 1);
     return `<tr class="det"><td>${h ? botonAbrir(k, t) : t}</td>${celdas(xs)}</tr>${h}`; }).join('');
   const tTot = todas ? 'Total' : 'Total elegidas';
@@ -600,7 +600,7 @@ async function vSupuestos(c, v, _esc, ctx, solo) {
     </tbody></table></div></div>`;
   const uni = k => SUP_UNI.find(x => x[0] === k);
   /* Pestañas de Supuestos: cada variable vive en una sola (un dueño por variable) */
-  const SUBP = [['macro', 'Macro y precios'], ['metas', 'Ingresos y metas comerciales'], ['costo', 'Docencia y costo de prestación'], ['archivos', 'Archivos']];
+  const SUBP = [['macro', 'Macro y precios'], ['metas', 'Ingresos y metas comerciales'], ['costo', 'Docencia y costo de prestación'], ['rubros', 'Ajustes por rubro'], ['archivos', 'Archivos']];
   const sp0 = solo || almacen.leer('finantia.supPestana'), sp = SUBP.some(([k]) => k === sp0) ? sp0 : 'macro';
   c.innerHTML = `<div class="tarjeta"><div class="cabeza"><h2>Supuestos de la versión</h2>
       <div class="acciones">${editable ? '<button class="btn primario" id="guardar" type="button" disabled>Guardar y recalcular</button>' : ''}</div></div>
@@ -626,6 +626,7 @@ async function vSupuestos(c, v, _esc, ctx, solo) {
     <div data-panel="costo" ${sp === 'costo' ? '' : 'hidden'}>
     ${tablaUni(uni('catAdj'))}
     <div id="sup-docencia"></div></div>
+    <div data-panel="rubros" ${sp === 'rubros' ? '' : 'hidden'}><div id="sup-rubros"><p class="nota">Cargando ajustes…</p></div></div>
     <div data-panel="archivos" ${sp === 'archivos' ? '' : 'hidden'}><div id="sup-archivos"><p class="nota">Cargando archivos…</p></div></div>
 `;
   c.querySelectorAll('[data-sp]').forEach(a => a.onclick = e => {
@@ -634,6 +635,7 @@ async function vSupuestos(c, v, _esc, ctx, solo) {
     c.querySelectorAll('[data-panel]').forEach(p => { p.hidden = p.dataset.panel !== a.dataset.sp; });
   });
   vArchivos($('#sup-archivos'), v.ejercicio).catch(e => { $('#sup-archivos').innerHTML = `<div class="tarjeta"><p class="nota">${esc(e.message)}</p></div>`; });
+  vAjustesRubro($('#sup-rubros'), v, ctx).catch(e => { $('#sup-rubros').innerHTML = `<div class="tarjeta"><p class="nota">${esc(e.message)}</p></div>`; });
   await vSupuestosOperativos($('#sup-operativos'), v, ctx);
   { const doc = $('#sup-operativos').lastElementChild; if (doc && doc.querySelector('#topes')) $('#sup-docencia').append(doc); }
   if (!editable) return;

@@ -12,7 +12,7 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { crearModelo, DEFAULTS, ESCS, FIXED, lineasMensuales } from '../../motor/index.js';
-import { resumenVigente } from '../../motor/presupuesto.js';
+import { resumenVigente, FAMILIA_AJUSTE } from '../../motor/presupuesto.js';
 import { tercerosDelAnio, repartirTerceros } from '../ejecucion/servicio.js';
 import { exigir, veDetalleSensible } from '../admin/permisos.js';
 import { registrar } from '../admin/bitacora.js';
@@ -151,6 +151,19 @@ export function validarSupuestos(s) {
         if (!x || typeof x !== 'object' || !NUM(x.bruto) || x.bruto < 0 || x.bruto > 1e12 || !NUM(x.desc) || x.desc < 0 || x.desc > 0.95) err(`ingresosOtros.${u}: bruto en pesos y descuento entre 0 y 95%`);
         if (Object.keys(x).some(k2 => !['bruto', 'desc', 'refIB', 'refD'].includes(k2))) err(`ingresosOtros.${u}: clave desconocida`);
       }
+    } else if (k === 'ajustesRubro') {
+      /* "línea.unidad": valor definitivo (pesos del año) o variación % sobre la regla, con nota; null = volver a la regla */
+      const A = s.ajustesRubro;
+      if (!A || typeof A !== 'object' || Array.isArray(A) || Object.keys(A).length > 400) err('ajustesRubro debe ser un objeto');
+      for (const [key, a] of Object.entries(A)) {
+        if (!/^\d{1,3}\.[0-6]$/.test(key)) err(`ajustesRubro: clave ${key} (se espera línea.unidad)`);
+        if (a === null) continue;
+        if (!a || typeof a !== 'object' || !['valor', 'pct'].includes(a.modo) || !NUM(a.valor)) err(`ajustesRubro.${key}: modo valor o pct y un número`);
+        if (a.modo === 'valor' && (a.valor < 0 || a.valor > 1e12)) err(`ajustesRubro.${key}: el valor va en pesos, entre 0 y 1 billón`);
+        if (a.modo === 'pct' && (a.valor < -1 || a.valor > 5)) err(`ajustesRubro.${key}: la variación va de −100% a +500%`);
+        if (typeof a.nota !== 'string' || a.nota.trim().length < 3 || a.nota.length > 500) err(`ajustesRubro.${key}: la nota es obligatoria (3 a 500 caracteres)`);
+        if (Object.keys(a).some(k2 => !['modo', 'valor', 'nota'].includes(k2))) err(`ajustesRubro.${key}: clave desconocida`);
+      }
     } else if (k === 'esicVentas' || k === 'esicPct') { if (!NUM(s[k]) || s[k] < 0) err(k); }
     else err(`clave desconocida ${k}`);
   }
@@ -282,6 +295,18 @@ export async function editarSupuestos(db, actor, versionId, cambios) {
       const ref = modelo.run(modelo.params.Moderado).units;
       for (const u of Object.keys(cambios.ingresosOtros)) if (O[u]) O[u] = { bruto: O[u].bruto, desc: O[u].desc, refIB: ref[u].IBmodelo, refD: ref[u].descModelo };
       if (Object.keys(O).length) nuevo.ingresosOtros = O; else delete nuevo.ingresosOtros;
+    }
+    if (cambios.ajustesRubro) {
+      const A = { ...(nuevo.ajustesRubro || {}) };
+      for (const [k, a] of Object.entries(A)) if (a === null) delete A[k];
+      const { datos } = await modeloDe(t, v);
+      for (const k of Object.keys(cambios.ajustesRubro)) {
+        if (!A[k]) continue;
+        const l = datos.L[Number(k.split('.')[0])];
+        if (!l || !FAMILIA_AJUSTE[l[1]]) falla(DATOS_INVALIDOS, `Supuesto inválido: ajustesRubro.${k} no es una línea de costo o gasto`);
+        A[k] = { ...A[k], nota: A[k].nota.trim() };
+      }
+      if (Object.keys(A).length) nuevo.ajustesRubro = A; else delete nuevo.ajustesRubro;
     }
     await t.query('UPDATE version SET supuestos = $2 WHERE id = $1', [v.id, JSON.stringify(nuevo)]);
     const antes = {};

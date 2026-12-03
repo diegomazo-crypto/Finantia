@@ -8,7 +8,7 @@
  * Excel CEIPA_Modelo_Presupuesto2027_v21_202611 (ver pruebas/).
  */
 import { ESCS, FIXED, DEFAULTS } from './parametros.js';
-import { compute, pyg, base2026, sum } from './presupuesto.js';
+import { compute, pyg, base2026, sum, aplicarAjustes } from './presupuesto.js';
 import { project, metricas } from './proyeccion.js';
 import { mensual, mensualPyG, flujoCaja } from './mensual.js';
 
@@ -56,7 +56,9 @@ export function crearModelo(datos, entradas = {}) {
   const academica = (entradas.ingresoAcademico && entradas.ingresoAcademico.unidades) || null;
   /* otros ingresos (lo que Planeación académica no calcula) cargados en Supuestos, por unidad */
   const otros = entradas.ingresosOtros || null;
-  const run = (p, o) => compute(p, H, Object.assign({ metas, planUnits, esic, tcExtra, academica, otros }, o || {}));
+  /* ajustes por rubro (valor definitivo o variación % sobre la regla), por línea y unidad */
+  const ajustes = entradas.ajustesRubro || null;
+  const run = (p, o) => aplicarAjustes(compute(p, H, Object.assign({ metas, planUnits, esic, tcExtra, academica, otros }, o || {})), p, H, L, LP, ajustes, o || {});
   const b26 = base2026(H);
 
   /** Calcula un escenario completo. */

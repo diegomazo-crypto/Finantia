@@ -466,6 +466,14 @@ describe('Servicio de planeación académica', () => {
     assert.ok(!(3 in vw2.supuestos.ingresosOtros) && vw2.supuestos.ingresosOtros[6], 'null vuelve al cálculo solo esa línea');
     await P.editarSupuestos(db, su, w, { ingresosOtros: { 6: null } });
     assert.ok(!('ingresosOtros' in (await P.obtenerVersion(db, su, w)).supuestos));
+    /* ajustes por rubro: solo líneas de costo o gasto; null vuelve a la regla */
+    const liIB = datos.L.findIndex(l => l[1] === 'IB'), liF = datos.L.findIndex(l => l[1] === 'F' && l[3][0] > 0);
+    await assert.rejects(P.editarSupuestos(db, su, w, { ajustesRubro: { [`${liIB}.0`]: { modo: 'valor', valor: 1, nota: 'abc' } } }), /no es una línea de costo/);
+    await P.editarSupuestos(db, su, w, { ajustesRubro: { [`${liF}.0`]: { modo: 'valor', valor: 5e6, nota: '  contrato  ' } } });
+    const va = await P.obtenerVersion(db, su, w);
+    assert.equal(va.supuestos.ajustesRubro[`${liF}.0`].nota, 'contrato');
+    await P.editarSupuestos(db, su, w, { ajustesRubro: { [`${liF}.0`]: null } });
+    assert.ok(!('ajustesRubro' in (await P.obtenerVersion(db, su, w)).supuestos));
   });
 });
 

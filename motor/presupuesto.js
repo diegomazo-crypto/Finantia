@@ -175,6 +175,51 @@ export function compute(p, H, opts = {}) {
 
 /* Estado de resultados con la estructura del informe CEIPA (bloques), por unidad. L = líneas de Base2026: [bloque, código, %≤2SM, [7 unidades]] */
 export const BLOCKS = ['PRESTACION', 'ADM_ACADEMICA', 'UNIDADES', 'VENTAS', 'TECNOLOGIA', 'CORPORATIVO', 'ADMINISTRATIVOS', 'DIRECCION', 'OTROS_INGRESOS', 'BANCARIOS', 'DA', 'OTROS_GASTOS'];
+/** Valor 2027 de una línea presupuestal de la unidad i con la regla de su código (b = valor 2026E de la línea). */
+export function reglaLinea(code, b, i, x, H, p, { sm = p.sm, lp = null, esicV = 0, fxTot = sum(H.FX), sh = 0 } = {}) {
+  const ipc = p.ipc;
+  if (code === 'IB') return H.IB[i] ? b / H.IB[i] * x.IB : 0;
+  if (code === 'DS') return H.DS[i] ? b / H.DS[i] * x.DS : 0;
+  if (code === 'N') { const NK = nomK(); return lp != null ? lp : b * NK.arr * (1 + NK.k * (sh * sm + (1 - sh) * ipc)); }
+  if (code === 'PI') return i === 0 ? esicV : 0;
+  /* la cátedra se reparte entre sus líneas con el total de la unidad antes de los ajustes por rubro */
+  if (code === 'C') return H.C[i] ? b / H.C[i] * (x.C - ((x.aj && x.aj.C) || 0)) : 0;
+  if (code === 'F' || code === 'OI') return b * (1 + ipc);
+  if (code === 'V') return b * (1 + ipc) * x.vol;
+  if (code === 'VN') return b * (1 + ipc) * x.volN;
+  if (code === 'VI') return b * x.nf;
+  if (code === 'FX') return fxTot ? b / fxTot * x.cin27 : 0;
+  if (code === 'DA') return b;
+  return 0;
+}
+
+/* Familia de compute() a la que suma cada código de costo o gasto (los que admiten ajuste por rubro) */
+export const FAMILIA_AJUSTE = { N: 'N', C: 'C', V: 'V', VN: 'V', VI: 'VI', F: 'F', X: 'F', FX: 'FX' };
+
+/**
+ * Ajustes por rubro (Supuestos): para la línea li de la unidad i, un valor definitivo (pesos del año, igual en todos los
+ * escenarios) o una variación % sobre la regla. Cambia la familia de costo de la unidad en la diferencia y deja en
+ * x.ajLin el valor de la línea para el estado de resultados. aj = {"li.i": {modo: 'valor'|'pct', valor}}.
+ */
+export function aplicarAjustes(r, p, H, L, LP, aj, opts = {}) {
+  if (!aj || !Object.keys(aj).length) return r;
+  const sm = opts.smOverride != null ? opts.smOverride : p.sm;
+  for (const [k, a] of Object.entries(aj)) {
+    const [li, i] = k.split('.').map(Number), l = L[li], x = r.units[i];
+    if (!a || !l || !x) continue;
+    const [, code, sh, v] = l, fam = FAMILIA_AJUSTE[code];
+    if (!fam) continue;
+    const lp = code === 'N' && LP && LP[li] ? LP[li][i] : null;
+    const y = reglaLinea(code, v[i], i, x, H, p, { sm, lp, sh });
+    const t = a.modo === 'valor' ? a.valor : y * (1 + a.valor);
+    x.aj = x.aj || {}; x.ajLin = x.ajLin || {}; x.ajRegla = x.ajRegla || {};
+    x.aj[fam] = (x.aj[fam] || 0) + t - y; x[fam] += t - y; x.ajLin[li] = t; x.ajRegla[li] = y;
+  }
+  for (const x of r.units) if (x.aj) { x.TC = x.N + x.C + x.V + x.VI + x.FX + x.F; x.EBITDA = x.NET + x.OI - x.TC; x.RN = x.EBITDA - x.DA; }
+  ['N', 'C', 'V', 'VI', 'FX', 'F', 'TC', 'EBITDA', 'RN'].forEach(k => (r.tot[k] = sum(r.units.map(x => x[k]))));
+  return r;
+}
+
 export function pyg(p, H, L, r, opts = {}) {
   const sm = opts.smOverride != null ? opts.smOverride : p.sm, ipc = p.ipc, price = p.price;
   const fxTot = sum(H.FX);
@@ -184,21 +229,10 @@ export function pyg(p, H, L, r, opts = {}) {
     const LP = opts.LP, esicV = opts.esic != null ? opts.esic : FIXED.esic.ventas * FIXED.esic.pct;
     L.forEach(([blk, code, sh, v], li) => {
       const b = v[i]; const lp = (x && LP && code === 'N') ? LP[li][i] : null;
-      if (!b && !lp && !(x && code === 'PI' && i === 0)) return;
-      let y;
-      if (!x) y = code === 'X' ? b : b;
-      else if (code === 'IB') y = H.IB[i] ? b / H.IB[i] * x.IB : 0;
-      else if (code === 'DS') y = H.DS[i] ? b / H.DS[i] * x.DS : 0;
-      else if (code === 'N') { const NK = nomK(); y = lp != null ? lp : b * NK.arr * (1 + NK.k * (sh * sm + (1 - sh) * ipc)); }
-      else if (code === 'PI') y = i === 0 ? esicV : 0;
-      else if (code === 'C') y = H.C[i] ? b / H.C[i] * x.C : 0;
-      else if (code === 'F' || code === 'OI') y = b * (1 + ipc);
-      else if (code === 'V') y = b * (1 + ipc) * x.vol;
-      else if (code === 'VN') y = b * (1 + ipc) * x.volN;
-      else if (code === 'VI') y = b * x.nf;
-      else if (code === 'FX') y = fxTot ? b / fxTot * x.cin27 : 0;
-      else if (code === 'DA') y = b;
-      else y = 0;
+      if (!b && !lp && !(x && code === 'PI' && i === 0) && !(x && x.ajLin && x.ajLin[li] != null)) return;
+      let y = !x ? b : reglaLinea(code, b, i, x, H, p, { sm, lp, esicV, fxTot, sh });
+      /* ajuste por rubro cargado en Supuestos: reemplaza el valor de la regla (ver aplicarAjustes) */
+      if (x && x.ajLin && x.ajLin[li] != null) y = x.ajLin[li];
       ln[li] = y;
       if (code === 'IB') o.IB += y; else if (code === 'DS') o.DS += y; else { o[blk] = (o[blk] || 0) + y; if (code === 'N' || code === 'C') o['n_' + blk] += y; }
     });
