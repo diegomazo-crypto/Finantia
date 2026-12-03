@@ -145,11 +145,13 @@ async function enrutar() {
    Un dueño por variable. Los del presupuesto son de una versión (se elige arriba; solo un borrador se edita);
    los de Planeación académica son del módulo académico. Cada pestaña aparece si el usuario tiene ese módulo.
    ========================================================= */
+/* Supuestos en dos niveles: grupo por tema y, dentro, la pestaña (P = Presupuesto, A = Planeación académica) */
+const SUP_GRUPOS = [['general', 'Generales'], ['ingresos', 'Ingresos'], ['estudiantes', 'Estudiantes y programación'], ['costos', 'Costos y gastos']];
 const SUP_TABS = [
-  ['macro', 'Macro y precios', 'P'], ['metas', 'Ingresos y metas comerciales', 'P'], ['costo', 'Docencia y costo de prestación', 'P'], ['rubros', 'Ajustes por rubro', 'P'],
-  ['calendario', 'Calendario académico', 'A'], ['tasas', 'Tasas de permanencia y regreso', 'A'], ['reglas', 'Reglas de programación', 'A'],
-  ['valor', 'Valor de matrícula', 'A'], ['planta', 'Planta docente', 'A'], ['archivos', 'Archivos del presupuesto', 'P'], ['base', 'Base académica', 'A'],
-  ['metasA', 'Metas comerciales', 'Asolo']
+  ['macro', 'Macro y precios', 'P', 'general'], ['archivos', 'Archivos del presupuesto', 'P', 'general'], ['base', 'Base académica', 'A', 'general'],
+  ['metas', 'Ingresos y metas comerciales', 'P', 'ingresos'], ['valor', 'Valor de matrícula', 'A', 'ingresos'], ['metasA', 'Metas comerciales', 'Asolo', 'ingresos'],
+  ['calendario', 'Calendario académico', 'A', 'estudiantes'], ['tasas', 'Tasas de permanencia y regreso', 'A', 'estudiantes'], ['reglas', 'Reglas de programación', 'A', 'estudiantes'],
+  ['costo', 'Docencia y costo de prestación', 'P', 'costos'], ['planta', 'Planta docente', 'A', 'costos'], ['rubros', 'Ajustes por rubro', 'P', 'costos']
 ];
 async function pantallaSupuestos(pestana) {
   const P_ = !!modulo('PRESUPUESTO'), A_ = !!modulo('ACADEMICA');
@@ -157,6 +159,7 @@ async function pantallaSupuestos(pestana) {
   const t0 = pestana || almacen.leer('finantia.supModulo'), tab = tabs.some(([k]) => k === t0) ? t0 : tabs[0][0];
   almacen.poner('finantia.supModulo', tab);
   const esP = SUP_TABS.find(([k]) => k === tab)[2] === 'P';
+  const grupo = SUP_TABS.find(([k]) => k === tab)[3], grupos = SUP_GRUPOS.filter(([gk]) => tabs.some(x => x[3] === gk));
   /* Versión del presupuesto que se edita: la elegida, o el borrador más reciente del último ejercicio */
   let v = null, versiones = [], ejercicios = [];
   if (P_) {
@@ -172,11 +175,12 @@ async function pantallaSupuestos(pestana) {
       <p class="nota">Cada variable se define una sola vez, aquí. ${P_ ? 'Los del presupuesto pertenecen a una versión: solo un borrador se edita; una versión enviada o aprobada se ve en solo lectura (para cambiarla, cree una copia en Presupuesto).' : ''} ${A_ && P_ ? 'Planeación académica toma el incremento de matrícula, el IPC, las metas y los topes del escenario Moderado de la versión vigente del año (la aprobada; si no hay, la de número más alto).' : ''}</p></div>
       ${P_ && v ? `<div class="acciones"><label class="campo">Versión del presupuesto <select id="sup-version">${delAnio.map(x => `<option value="${x.id}" ${x.id === v.id ? 'selected' : ''}>V${x.numero} · ${esc(x.nombre)} (${ESTADOS[x.estado]})</option>`).join('')}</select></label></div>` : ''}</div>
     ${P_ && v ? `<p class="nota"><span class="estado ${v.estado}">${ESTADOS[v.estado]}</span> <a href="#/presupuesto/v/${v.id}">V${v.numero} · ${esc(v.nombre)}</a>${ejercicios.length > 1 ? ` · Otros ejercicios: ${ejercicios.filter(e => e.anio !== anioV).map(e => `<a href="#" data-ej="${e.anio}">${e.anio}</a>`).join(' · ')}` : ''}</p>` : ''}
-    <nav class="pestanas" aria-label="Supuestos">${tabs.map(([k, t, m]) => `<a href="#/supuestos/${k}" ${k === tab ? 'aria-current="page"' : ''}>${t}${A_ && P_ ? ` <small>${m === 'P' ? 'Presupuesto' : 'Académica'}</small>` : ''}</a>`).join('')}</nav>
+    <nav class="pestanas" aria-label="Grupos de supuestos">${grupos.map(([gk, gt]) => `<a href="#/supuestos/${tabs.find(x => x[3] === gk)[0]}" ${gk === grupo ? 'aria-current="page"' : ''}>${gt}</a>`).join('')}</nav>
+    <nav class="pestanas sub" aria-label="Supuestos de ${esc(grupos.find(x => x[0] === grupo)[1])}">${tabs.filter(x => x[3] === grupo).map(([k, t, m]) => `<a href="#/supuestos/${k}" ${k === tab ? 'aria-current="page"' : ''}>${t}${A_ && P_ ? ` <small>${m === 'P' ? 'Presupuesto' : 'Académica'}</small>` : ''}</a>`).join('')}</nav>
     <section id="sup-cuerpo"></section>`;
   $('#sup-version')?.addEventListener('change', e => { almacen.poner('finantia.supVersion', e.target.value); pantallaSupuestos(tab); });
   app.querySelectorAll('[data-ej]').forEach(a => a.onclick = async e => { e.preventDefault(); const vs = await api('GET', `/api/presupuesto/ejercicios/${a.dataset.ej}/versiones`); if (vs.length) { almacen.poner('finantia.supVersion', String(vs[vs.length - 1].id)); pantallaSupuestos(tab); } });
-  app.querySelector('.pestanas [aria-current]')?.scrollIntoView({ inline: 'center', block: 'nearest' });
+  app.querySelector('.pestanas.sub [aria-current]')?.scrollIntoView({ inline: 'center', block: 'nearest' });
   const c = $('#sup-cuerpo'), recargar = () => { cacheVersion = null; pantallaSupuestos(tab); };
   const pag = 'Supuestos › ' + (tabs.find(([k]) => k === tab)?.[1] || '');
   if (esP && v) fijarChat({ modulo: 'PRESUPUESTO', version: v.id, anio: v.ejercicio, escenario: 'Moderado', pagina: pag });

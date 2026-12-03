@@ -236,45 +236,61 @@ export async function vAjustesRubro(c, v, ctx) {
   const ed = editable(v), A = v.supuestos?.ajustesRubro || {}, n = v.base.names, L = datos.L;
   const regla = motor.crearModelo(datos, { ...(v.supuestos || {}), ajustesRubro: undefined }).escenario('Moderado').pyg;
   const g = modelo.escenario('Moderado').pyg;
-  const filas = Object.entries(A).map(([k, a]) => {
-    const [li, i] = k.split('.').map(Number), r0 = regla.units[i].ln[li], r1 = g.units[i].ln[li], d = r1 - r0;
-    return `<tr><td class="izq">${esc(datos.LN[li])}<br><small class="nota">${esc(bloque(L[li][0]))}</small></td><td class="izq">${esc(n[i])}</td><td>${Mn(L[li][3][i])}</td><td>${Mn(r0)}</td>
-      <td class="izq">${a.modo === 'valor' ? `✎ Valor definitivo ${Mn(a.valor)}` : `✎ Variación ${a.valor >= 0 ? '▲ +' : '▼ '}${P(a.valor)}`}</td><td>${Mn(r1)}</td><td class="${cls(-d)}">${d >= 0 ? '▲ +' : '▼ '}${Mn(Math.abs(d))}</td>
-      <td class="izq">${esc(a.nota)}</td>${ed ? `<td><button class="btn" type="button" data-quitar="${k}">Quitar</button></td>` : ''}</tr>`;
-  }).join('');
+  let u0 = 0; try { u0 = Number(localStorage.getItem('finantia.ajUnidad')) || 0; } catch {}
+  const ui = n[u0] ? u0 : 0;
   const dTot = g.tot.EBITDA - regla.tot.EBITDA;
-  const opciones = L.map((l, li) => [l, li]).filter(([l]) => FAM_AJ[l[1]] && l[3].some(x => x))
-    .sort((a, b) => a[0][0].localeCompare(b[0][0]) || datos.LN[a[1]].localeCompare(datos.LN[b[1]]))
-    .map(([l, li]) => `<option value="${li}">${esc(bloque(l[0]))} · ${esc(datos.LN[li])}</option>`).join('');
+  const marca = a => (a.modo === 'valor' ? `✎ Valor definitivo ${Mn(a.valor)}` : `✎ Variación ${a.valor >= 0 ? '▲ +' : '▼ '}${P(a.valor)}`);
+  const dif = d => `<td class="${cls(-d)}">${Math.round(d / 1e6) ? (d >= 0 ? '▲ +' : '▼ ') + Mn(Math.abs(d)) : '—'}</td>`;
+  /* resumen: todos los ajustes cargados, de todas las unidades */
+  const cargados = Object.entries(A).map(([k, a]) => {
+    const [li, i] = k.split('.').map(Number), r0 = regla.units[i].ln[li], r1 = g.units[i].ln[li];
+    return `<tr><td class="izq">${esc(datos.LN[li])}</td><td class="izq">${esc(n[i])}</td><td>${Mn(r0)}</td><td class="izq">${marca(a)}</td><td>${Mn(r1)}</td>${dif(r1 - r0)}<td class="izq">${esc(a.nota)}</td>${ed ? `<td><button class="btn" type="button" data-quitar="${k}">Quitar</button></td>` : ''}</tr>`;
+  }).join('');
+  /* tabla de la unidad: cada costo y gasto con su ejecutado 2026E, su presupuesto por regla y la casilla para ajustarlo */
+  const lineas = L.map((l, li) => [l, li]).filter(([l, li]) => FAM_AJ[l[1]] && (l[3][ui] || regla.units[ui].ln[li] || A[`${li}.${ui}`]))
+    .sort((x, y) => x[0][0].localeCompare(y[0][0]) || datos.LN[x[1]].localeCompare(datos.LN[y[1]]));
+  let blq = null, t = { e: 0, r: 0, a: 0 }, sb = null;
+  const sub = () => (sb ? `<tr class="sub"><td class="izq" colspan="2">Subtotal ${esc(bloque(blq))}</td><td>${Mn(sb.e)}</td><td>${Mn(sb.r)}</td>${ed ? '<td></td><td></td>' : '<td></td>'}<td>${Mn(sb.a)}</td>${dif(sb.a - sb.r)}${ed ? '<td></td>' : ''}</tr>` : '');
+  let filas = '';
+  for (const [l, li] of lineas) {
+    if (l[0] !== blq) { filas += sub(); blq = l[0]; sb = { e: 0, r: 0, a: 0 }; filas += `<tr class="sub"><td class="izq" colspan="${ed ? 9 : 7}"><b>${esc(bloque(blq))}</b></td></tr>`; }
+    const k = `${li}.${ui}`, a = A[k], e26 = l[3][ui], r0 = regla.units[ui].ln[li], r1 = g.units[ui].ln[li];
+    sb.e += e26; sb.r += r0; sb.a += r1; t.e += e26; t.r += r0; t.a += r1;
+    const celdas = ed
+      ? `<td><select data-ajm="${k}" aria-label="Tipo de ajuste ${esc(datos.LN[li])}"><option value="">Regla</option><option value="valor" ${a?.modo === 'valor' ? 'selected' : ''}>Valor definitivo (M)</option><option value="pct" ${a?.modo === 'pct' ? 'selected' : ''}>Variación %</option></select></td>
+         <td><input class="inp-num" type="number" step="0.1" inputmode="decimal" data-ajv="${k}" value="${a ? (a.modo === 'valor' ? +(a.valor / 1e6).toFixed(1) : +(a.valor * 100).toFixed(2)) : ''}" placeholder="${+(r0 / 1e6).toFixed(1)}" aria-label="Valor del ajuste ${esc(datos.LN[li])}"></td>`
+      : `<td class="izq" colspan="1">${a ? marca(a) : 'Regla'}</td>`;
+    filas += `<tr class="${a ? 'det ajustado' : 'det'}"><td class="izq">${a ? '✎ ' : ''}${esc(datos.LN[li])}</td><td class="izq"><small class="nota">${esc(FAM_AJ[l[1]])}</small></td><td>${Mn(e26)}</td><td>${Mn(r0)}</td>${celdas}<td>${Mn(r1)}</td>${dif(r1 - r0)}
+      ${ed ? `<td><input type="text" data-ajn="${k}" maxlength="500" value="${esc(a?.nota || '')}" placeholder="Por qué (obligatoria)" aria-label="Nota ${esc(datos.LN[li])}"></td>` : ''}</tr>`;
+  }
+  filas += sub();
   c.innerHTML = `<div class="tarjeta"><h2>Ajustes por rubro</h2>
-    <p class="nota">Cada costo y gasto sale de una regla según su tipo (nómina: plan por persona; fijos: 2026E × IPC; variables: con el volumen; Isolution y Extensión: con su ingreso; CINTANA: USD × TRM). Aquí se cambia una línea de una unidad cuando ya se conoce el monto: <b>valor definitivo</b> (por ejemplo, un contrato negociado; es el mismo en los tres escenarios) o <b>variación %</b> sobre la regla (por ejemplo, una renegociación; se aplica en cada escenario). La nota es obligatoria y todo queda en la bitácora. En el estado de resultados la línea se marca con ✎. Millones de pesos, escenario Moderado.</p>
-    ${filas ? `<div class="tabla-cont"><table><thead><tr><th class="izq">Línea</th><th class="izq">Unidad</th><th>2026E</th><th>Regla</th><th class="izq">Ajuste</th><th>Con el ajuste</th><th>Diferencia</th><th class="izq">Nota</th>${ed ? '<th></th>' : ''}</tr></thead><tbody>${filas}
-      <tr class="total"><td class="izq" colspan="6">Efecto en el EBITDA (Moderado)</td><td class="${cls(dTot)}">${dTot >= 0 ? '▲ +' : '▼ '}${Mn(Math.abs(dTot))}</td><td colspan="${ed ? 2 : 1}"></td></tr></tbody></table></div>`
-      : '<p class="nota">Esta versión no tiene ajustes: todas las líneas siguen su regla.</p>'}
-    ${ed ? `<h3>Agregar o cambiar un ajuste</h3>
-    <form class="formfila" id="aj-form">
-      <label class="campo">Línea <select name="li" required>${opciones}</select></label>
-      <label class="campo">Unidad <select name="u">${n.map((t, i) => `<option value="${i}">${esc(t)}</option>`).join('')}</select></label>
-      <label class="campo">Tipo <select name="modo"><option value="valor">Valor definitivo (millones)</option><option value="pct">Variación % sobre la regla</option></select></label>
-      <label class="campo">Valor <input class="inp-num" type="number" step="0.1" inputmode="decimal" name="valor" required></label>
-      <label class="campo">Nota (por qué) <input type="text" name="nota" minlength="3" maxlength="500" required placeholder="Ej.: contrato firmado con…"></label>
-      <button class="btn primario" type="submit">Guardar ajuste</button></form>
-    <p class="nota" id="aj-regla"></p>` : ''}</div>`;
+    <p class="nota">Cada costo y gasto sale de una regla según su tipo (nómina: plan por persona; fijos: 2026E × IPC; variables: con el volumen; Isolution y Extensión: con su ingreso; CINTANA: USD × TRM). En la tabla de cada unidad se ve el ejecutado 2026E, lo presupuestado por la regla y la casilla para ajustarlo: <b>valor definitivo</b> en millones (por ejemplo, un contrato negociado; es el mismo en los tres escenarios) o <b>variación %</b> sobre la regla (por ejemplo, una renegociación; se aplica en cada escenario). Elegir «Regla» quita el ajuste. La nota es obligatoria y todo queda en la bitácora. En el estado de resultados la línea se marca con ✎. Millones de pesos, escenario Moderado.</p>
+    <div class="formfila"><label class="campo">Unidad <select id="aj-unidad">${n.map((x, i) => `<option value="${i}" ${i === ui ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select></label>
+      ${ed ? '<button class="btn primario" type="button" id="aj-guardar" disabled>Guardar ajustes</button>' : ''}</div>
+    <div class="tabla-cont"><table><thead><tr><th class="izq">Rubro</th><th class="izq">Regla</th><th>Ejecutado 2026E</th><th>Presupuesto ${v.ejercicio} (regla)</th>${ed ? '<th>Ajuste</th><th>Valor</th>' : '<th class="izq">Ajuste</th>'}<th>Con el ajuste</th><th>Diferencia</th>${ed ? '<th class="izq">Nota</th>' : ''}</tr></thead><tbody>${filas}
+      <tr class="total"><td class="izq" colspan="2">Total ${esc(n[ui])}</td><td>${Mn(t.e)}</td><td>${Mn(t.r)}</td>${ed ? '<td></td><td></td>' : '<td></td>'}<td>${Mn(t.a)}</td>${dif(t.a - t.r)}${ed ? '<td></td>' : ''}</tr></tbody></table></div></div>
+    <div class="tarjeta"><h2>Ajustes cargados en todas las unidades</h2>
+    ${cargados ? `<div class="tabla-cont"><table><thead><tr><th class="izq">Rubro</th><th class="izq">Unidad</th><th>Regla</th><th class="izq">Ajuste</th><th>Con el ajuste</th><th>Diferencia</th><th class="izq">Nota</th>${ed ? '<th></th>' : ''}</tr></thead><tbody>${cargados}
+      <tr class="total"><td class="izq" colspan="5">Efecto en el EBITDA (Moderado)</td><td class="${cls(dTot)}">${dTot >= 0 ? '▲ +' : '▼ '}${Mn(Math.abs(dTot))}</td><td colspan="${ed ? 2 : 1}"></td></tr></tbody></table></div>`
+      : '<p class="nota">Esta versión no tiene ajustes: todas las líneas siguen su regla.</p>'}</div>`;
+  $('#aj-unidad').onchange = e => { try { localStorage.setItem('finantia.ajUnidad', e.target.value); } catch {} vAjustesRubro(c, v, ctx); };
   if (!ed) return;
-  const f = $('#aj-form');
-  const verRegla = () => {
-    const li = Number(f.li.value), i = Number(f.u.value), k = `${li}.${i}`;
-    $('#aj-regla').textContent = `Regla (${FAM_AJ[L[li][1]]}): 2026E ${Mn(L[li][3][i])} → Moderado ${Mn(regla.units[i].ln[li])} millones.${A[k] ? ' Esta línea ya tiene un ajuste: guardar lo reemplaza.' : ''}`;
-  };
-  f.onchange = verRegla; verRegla();
-  f.onsubmit = e => {
-    e.preventDefault();
-    const li = Number(f.li.value), i = Number(f.u.value), modo = f.modo.value, x = Number(f.valor.value), nota = f.nota.value.trim();
-    if (!isFinite(x)) return accion(() => Promise.reject(new Error('Escriba un número')));
-    const valor = modo === 'valor' ? x * 1e6 : x / 100;
-    if (modo === 'valor' && valor < 0) return accion(() => Promise.reject(new Error('El valor definitivo va en millones, positivo')));
-    if (nota.length < 3) return accion(() => Promise.reject(new Error('Escriba la nota: por qué se ajusta')));
-    guardar(v, { ajustesRubro: { [`${li}.${i}`]: { modo, valor, nota } } }, 'Ajuste guardado y versión recalculada', ctx);
+  const pend = new Set();
+  c.querySelectorAll('[data-ajm],[data-ajv],[data-ajn]').forEach(x => (x.oninput = x.onchange = () => { pend.add(x.dataset.ajm || x.dataset.ajv || x.dataset.ajn); $('#aj-guardar').disabled = false; }));
+  $('#aj-guardar').onclick = () => {
+    const out = {}, q = (a, k) => c.querySelector(`[${a}="${k}"]`);
+    for (const k of pend) {
+      const modo = q('data-ajm', k).value, txt = q('data-ajv', k).value.trim(), nota = q('data-ajn', k).value.trim(), nom = datos.LN[Number(k.split('.')[0])];
+      if (!modo) { if (A[k]) out[k] = null; continue; }
+      const x = Number(txt);
+      if (txt === '' || !isFinite(x)) return accion(() => Promise.reject(new Error(`${nom}: escriba el valor del ajuste`)));
+      if (modo === 'valor' && x < 0) return accion(() => Promise.reject(new Error(`${nom}: el valor definitivo va en millones, positivo`)));
+      if (nota.length < 3) return accion(() => Promise.reject(new Error(`${nom}: escriba la nota (por qué se ajusta)`)));
+      out[k] = { modo, valor: modo === 'valor' ? x * 1e6 : x / 100, nota };
+    }
+    if (!Object.keys(out).length) return;
+    guardar(v, { ajustesRubro: out }, 'Ajustes guardados y versión recalculada', ctx);
   };
   c.querySelectorAll('[data-quitar]').forEach(b => (b.onclick = () => guardar(v, { ajustesRubro: { [b.dataset.quitar]: null } }, 'Ajuste quitado: la línea vuelve a su regla', ctx)));
 }
