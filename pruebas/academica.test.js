@@ -433,7 +433,7 @@ describe('Servicio de planeación académica', () => {
       assert.ok(Math.abs(a.parte - o.parte) < 1e-12 && a.otros.length === o.comp.length, 'la foto trae la parte por cuenta y el desglose');
       assert.ok(Math.abs(r[i].IBpa - a.bruto) < 1 && Math.abs(r[i].NET - (r[i].IBot - r[i].DSot + a.bruto - a.desc)) < 1, 'Moderado: la parte reemplazada es exactamente la de Planeación académica');
       /* C2: un solo volumen, el de Planeación académica */
-      const vol = a.bruto / (a.parte * datos.H.IB[i] * (1 + pM.price));
+      const vol = (a.bruto - a.desc) / ((1 + pM.price) * o.neto26);
       assert.ok(Math.abs(r[i].vol - vol) < 1e-12, 'el volumen de costos es el de Planeación académica');
       for (const c of r[i].compOtros) {
         const vO = i === 6 && c.k !== 'Derechos pecuniarios' ? 1 : vol;

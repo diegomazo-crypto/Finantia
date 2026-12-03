@@ -429,7 +429,7 @@ async function fotoAcademica(db, v0, { r, baseId }, actorId) {
      para que las pantallas lo calculen igual sin el auxiliar contable (auditoría 2026-12-03, decisiones de Diego C1 y C3). */
   for (const [i, u] of Object.entries(unidades)) {
     const o = otrosNoAcademicos(datos, Number(i), { esp: !!u.especializaciones, mae: !!u.maestrias });
-    if (o) unidades[i] = { ...u, parte: o.parte, otros: otrosFoto(o) };
+    if (o) unidades[i] = { ...u, parte: o.parte, neto26: o.neto26, otros: otrosFoto(o) };
   }
   /* cátedra programada y mentores por sede y modelo; ref = la regla del presupuesto en el Moderado con ese modelo */
   const catedra = {};
@@ -444,7 +444,7 @@ async function fotoAcademica(db, v0, { r, baseId }, actorId) {
 }
 
 /* Misma foto si coinciden las cifras al peso (la fecha no cuenta) */
-const huellaFoto = f => (f ? JSON.stringify([Object.entries(f.unidades).map(([i, x]) => [i, Math.round(x.bruto), Math.round(x.desc), Math.round(x.refIB), Math.round(x.refD * 1e6), x.parte ?? null]),
+const huellaFoto = f => (f ? JSON.stringify([Object.entries(f.unidades).map(([i, x]) => [i, Math.round(x.bruto), Math.round(x.desc), Math.round(x.refIB), Math.round(x.refD * 1e6), x.parte ?? null, Math.round(x.neto26 || 0)]),
   Object.entries(f.catedra || {}).map(([i, x]) => [i, Math.round(x.t.c), Math.round(x.t.m), Math.round(x.v.c), Math.round(x.v.m), x.ref.map(Math.round)])]) : null);
 const netoFoto = f => (f ? Object.fromEntries(Object.entries(f.unidades).map(([i, x]) => [i, Math.round(x.bruto - x.desc)])) : null);
 
