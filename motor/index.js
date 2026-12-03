@@ -60,15 +60,15 @@ export function crearModelo(datos, entradas = {}) {
   const ajustes = entradas.ajustesRubro || null;
   /* cátedra programada de Planeación académica (foto por sede y modelo) */
   const catedraPA = (entradas.ingresoAcademico && entradas.ingresoAcademico.catedra) || null;
-  /* descuento real 2026E de lo que Planeación académica no calcula, por unidad (sin URE: su meta de ventas) */
-  const descOtros = [0, 1, 2, 3, 4, 5, 6].map(i => {
-    /* solo en unidades con la foto de Planeación académica (las versiones sin ella conservan su cálculo y cuadran con el Excel v21) */
+  /* Lo que Planeación académica no calcula, por componente según las cuentas de 2026E (peso en el bruto y descuento real),
+     solo en unidades con su foto: las versiones sin ella conservan su cálculo y cuadran con el Excel v21. Sin URE. */
+  const compOtros = [0, 1, 2, 3, 4, 5, 6].map(i => {
     const a = academica && academica[i];
     if (!a || i === 5 || FIXED.parteAcademica[i] >= 1) return null;
-    const o = otros2026(datos, i, { esp: !!(a && a.especializaciones), mae: !!(a && a.maestrias) });
-    return o ? o.desc : null;
+    const o = otros2026(datos, i, { esp: !!a.especializaciones, mae: !!a.maestrias });
+    return o && o.ib > 0 ? o.comp.map(c => ({ k: c.k, b26: c.ib, w: c.ib / o.ib, d26: c.ib ? c.ds / c.ib : 0 })) : null;
   });
-  const run = (p, o) => aplicarAjustes(compute(p, H, Object.assign({ metas, planUnits, esic, tcExtra, academica, otros, catedraPA, descOtros }, o || {})), p, H, L, LP, ajustes, o || {});
+  const run = (p, o) => aplicarAjustes(compute(p, H, Object.assign({ metas, planUnits, esic, tcExtra, academica, otros, catedraPA, compOtros }, o || {})), p, H, L, LP, ajustes, o || {});
   const b26 = base2026(H);
 
   /** Calcula un escenario completo. */

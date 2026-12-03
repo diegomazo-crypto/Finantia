@@ -12,7 +12,7 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { crearModelo, DEFAULTS, ESCS, FIXED, lineasMensuales } from '../../motor/index.js';
-import { resumenVigente, FAMILIA_AJUSTE, parteEspecializacion, parteCuentas, esMaestria, descuentoMaestria26 } from '../../motor/presupuesto.js';
+import { resumenVigente, COMPONENTES_INGRESO, FAMILIA_AJUSTE, parteEspecializacion, parteCuentas, esMaestria, descuentoMaestria26 } from '../../motor/presupuesto.js';
 import { tercerosDelAnio, repartirTerceros } from '../ejecucion/servicio.js';
 import { exigir, veDetalleSensible } from '../admin/permisos.js';
 import { registrar } from '../admin/bitacora.js';
@@ -87,6 +87,8 @@ export async function programasPosgrado(db, actor) {
 }
 
 /** Revisa un cambio de supuestos contra la forma de DEFAULTS: solo claves conocidas y números. */
+const NOMBRES_COMPONENTE = [...COMPONENTES_INGRESO.map(c => c[1]), 'Otros'];
+
 export function validarSupuestos(s) {
   const err = m => falla(DATOS_INVALIDOS, 'Supuesto inválido: ' + m);
   const forma = (v, ref, ruta) => {
@@ -148,8 +150,22 @@ export function validarSupuestos(s) {
         if (!(Number(u) in FIXED.parteAcademica) || FIXED.parteAcademica[Number(u)] >= 1) err(`ingresosOtros: unidad ${u} no tiene otros ingresos`);
         if (x === null) continue;
         if (Number(u) === 5) err('ingresosOtros: URE se presupuesta con su meta de ventas, no aquí');
-        if (!x || typeof x !== 'object' || !NUM(x.bruto) || x.bruto < 0 || x.bruto > 1e12 || !NUM(x.desc) || x.desc < 0 || x.desc > 0.95) err(`ingresosOtros.${u}: bruto en pesos y descuento entre 0 y 95%`);
-        if (Object.keys(x).some(k2 => !['bruto', 'desc', 'refIB', 'refD'].includes(k2))) err(`ingresosOtros.${u}: clave desconocida`);
+        const val = (y, donde) => {
+          if (!y || typeof y !== 'object' || !NUM(y.bruto) || y.bruto < 0 || y.bruto > 1e12 || !NUM(y.desc) || y.desc < 0 || y.desc > 0.95) err(`${donde}: bruto en pesos y descuento entre 0 y 95%`);
+          if (Object.keys(y).some(k2 => !['bruto', 'desc', 'refIB', 'refD'].includes(k2))) err(`${donde}: clave desconocida`);
+        };
+        if (!x || typeof x !== 'object' || Array.isArray(x)) err(`ingresosOtros.${u} debe ser un objeto`);
+        if (Object.keys(x).some(k2 => !['bruto', 'desc', 'refIB', 'refD', 'componentes'].includes(k2))) err(`ingresosOtros.${u}: clave desconocida`);
+        if (x.bruto != null || x.desc != null) { const { componentes, ...y } = x; val(y, `ingresosOtros.${u}`); }
+        if (x.componentes != null) {
+          /* por componente (Escuela, Plus, Técnicos laborales, ...): bruto y descuento definitivos; null = volver al cálculo */
+          const C = x.componentes;
+          if (typeof C !== 'object' || Array.isArray(C)) err(`ingresosOtros.${u}.componentes debe ser un objeto`);
+          for (const [kc, y] of Object.entries(C)) {
+            if (!NOMBRES_COMPONENTE.includes(kc)) err(`ingresosOtros.${u}: componente desconocido ${kc}`);
+            if (y !== null) val(y, `ingresosOtros.${u}.${kc}`);
+          }
+        }
       }
     } else if (k === 'ajustesRubro') {
       /* "línea.unidad": valor definitivo (pesos del año) o variación % sobre la regla, con nota; null = volver a la regla */
@@ -293,7 +309,17 @@ export async function editarSupuestos(db, actor, versionId, cambios) {
       for (const [u, x] of Object.entries(O)) if (x === null || u === '5') delete O[u];
       const { modelo } = await modeloDe(t, { ...v, supuestos: { ...nuevo, ingresosOtros: undefined } });
       const ref = modelo.run(modelo.params.Moderado).units;
-      for (const u of Object.keys(cambios.ingresosOtros)) if (O[u]) O[u] = { bruto: O[u].bruto, desc: O[u].desc, refIB: ref[u].IBmodelo, refD: ref[u].descModelo };
+      for (const u of Object.keys(cambios.ingresosOtros)) {
+        if (!O[u]) continue;
+        const c = cambios.ingresosOtros[u], r = { refIB: ref[u].IBmodelo, refD: ref[u].descModelo };
+        if (c && c.bruto != null) { O[u] = { bruto: O[u].bruto, desc: O[u].desc, ...r }; continue; }
+        /* por componente: lo nuevo guarda su referencia; cargar componentes reemplaza el total de la unidad */
+        const C = { ...(O[u].componentes || {}) };
+        for (const [kc, y] of Object.entries(C)) if (y === null) delete C[kc];
+        for (const kc of Object.keys((c && c.componentes) || {})) if (C[kc]) C[kc] = { bruto: C[kc].bruto, desc: C[kc].desc, ...r };
+        O[u] = Object.keys(C).length ? { componentes: C } : null;
+        if (!O[u]) delete O[u];
+      }
       if (Object.keys(O).length) nuevo.ingresosOtros = O; else delete nuevo.ingresosOtros;
     }
     if (cambios.ajustesRubro) {

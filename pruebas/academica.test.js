@@ -475,6 +475,22 @@ describe('Servicio de planeación académica', () => {
     assert.ok(!(3 in vw2.supuestos.ingresosOtros) && vw2.supuestos.ingresosOtros[6], 'null vuelve al cálculo solo esa línea');
     await P.editarSupuestos(db, su, w, { ingresosOtros: { 6: null } });
     assert.ok(!('ingresosOtros' in (await P.obtenerVersion(db, su, w)).supuestos));
+    /* por componente: cargar uno cambia solo ese componente */
+    assert.throws(() => P.validarSupuestos({ ingresosOtros: { 6: { componentes: { Inventado: { bruto: 1, desc: 0 } } } } }), /componente desconocido/);
+    const CO = rS[6].compOtros;
+    assert.ok(CO && CO.length > 0 && CO.every(c => !c.cargado), 'Barranquilla abre sus otros ingresos por componente');
+    assert.ok(Math.abs(CO.reduce((a, c) => a + c.ib, 0) - rS[6].IBot) < 1, 'los componentes suman los otros ingresos');
+    const k0 = CO[0].k;
+    await P.editarSupuestos(db, su, w, { ingresosOtros: { 6: { componentes: { [k0]: { bruto: CO[0].ib + 50e6, desc: 0.05 } } } } });
+    const vc = await P.obtenerVersion(db, su, w), mc = crearModelo(datos, vc.supuestos), rc = mc.run(mc.params.Moderado).units;
+    assert.ok(vc.supuestos.ingresosOtros[6].componentes[k0].refIB > 0, 'guarda la referencia del Moderado');
+    const c0 = rc[6].compOtros.find(c => c.k === k0);
+    assert.ok(c0.cargado && Math.abs(c0.ib - (CO[0].ib + 50e6)) < 1 && Math.abs(c0.ds - c0.ib * 0.05) < 1 && rc[6].otrosCargados, 'el componente es lo cargado');
+    rc[6].compOtros.filter(c => c.k !== k0).forEach(c => assert.ok(Math.abs(c.ib - CO.find(x => x.k === c.k).ib) < 1 && !c.cargado, `${c.k} no cambia`));
+    assert.ok(Math.abs(rc[6].IBot - rS[6].IBot - 50e6) < 1 && Math.abs(rc[6].IBpa - rS[6].IBpa) < 1, 'solo sube ese componente');
+    assert.ok(Math.abs(mc.run(mc.params.Moderado, { dVol: 0.1 }).units[6].compOtros.find(c => c.k === k0).ib / c0.ib - 1.1) < 1e-9, 'la sensibilidad lo mueve');
+    await P.editarSupuestos(db, su, w, { ingresosOtros: { 6: { componentes: { [k0]: null } } } });
+    assert.ok(!('ingresosOtros' in (await P.obtenerVersion(db, su, w)).supuestos), 'null vuelve al cálculo');
     /* ajustes por rubro: solo líneas de costo o gasto; null vuelve a la regla */
     const liIB = datos.L.findIndex(l => l[1] === 'IB'), liF = datos.L.findIndex(l => l[1] === 'F' && l[3][0] > 0);
     await assert.rejects(P.editarSupuestos(db, su, w, { ajustesRubro: { [`${liIB}.0`]: { modo: 'valor', valor: 1, nota: 'abc' } } }), /no es una línea de costo/);
