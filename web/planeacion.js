@@ -200,10 +200,10 @@ function graficoMensual({ barras, linea, ref, etiquetaFinal, proyectados = null 
 }
 const leyenda = xs => `<div class="leyenda">${xs.map(([k, t]) => `<span><b class="${k}"></b>${t}</span>`).join('')}</div>`;
 
-/* Supuestos del flujo de caja (motor/parametros.js, FIXED.cash y capex): los mismos de Finantia Admon 1.0 */
-const CAJA_MINIMO = 2000e6;
+/* Supuestos del flujo de caja: recaudo y pagos de Finantia Admon 1.0 (FIXED.cash); capex, caja inicial y caja mínima de
+   Planeación financiera › Supuestos (el servidor ya los aplica: r.caja.capexPct, r.caja.cajaMinima) */
 export function vMensual(c, v, escenario) {
-  const r = v.resultados[escenario], m = r.mensual, cj = r.caja.meses;
+  const r = v.resultados[escenario], m = r.mensual, cj = r.caja.meses, CAJA_MINIMO = r.caja.cajaMinima ?? 2000e6;
   const suma = k => m.reduce((s, x) => s + (x[k] || 0), 0), totNET = suma('NET');
   const filasPyG = [...EERR.filter(([k]) => k !== 'EBITDA'), ['ACC', 'Resultado neto acumulado', 'memo'], ['EBITDA', 'EBITDA', 'sub']];
   const caja = [['NETC', 'Ingresos netos causados (estado de resultados)', 'memo'], ['REC', 'Recaudo de matrículas y derechos'], ['OIN', 'Otros ingresos'], ['TE', 'Total entradas', 'sub'],
@@ -224,7 +224,7 @@ export function vMensual(c, v, escenario) {
     ${graficoMensual({ barras: cj.map(x => x.FN), linea: cj.map(x => x.SF), ref: CAJA_MINIMO, etiquetaFinal: true })}
     ${leyenda([['pos', 'Flujo neto positivo'], ['neg', 'Flujo neto negativo'], ['linea', 'Saldo final de caja'], ['ref', `Saldo mínimo deseado (${M(CAJA_MINIMO)})`]])}</div>
     <div class="tarjeta"><h3>Detalle del flujo de caja</h3>
-    <p class="nota">Método directo desde el estado de resultados mensual. Supuestos: recaudo 40% anticipado, 35% en el mes, 15% a 30 días y 10% a 60 días; prima en junio y diciembre; cesantías en febrero e intereses de cesantías en enero; proveedores 40% en el mes y 60% a 30 días; capex 4% del ingreso neto. Saldo inicial = efectivo a septiembre 2026. Millones de pesos.</p>
+    <p class="nota">Método directo desde el estado de resultados mensual. Supuestos: recaudo 40% anticipado, 35% en el mes, 15% a 30 días y 10% a 60 días; prima en junio y diciembre; cesantías en febrero e intereses de cesantías en enero; proveedores 40% en el mes y 60% a 30 días; capex ${P(r.caja.capexPct ?? 0.04)} del ingreso neto. Capex, saldo inicial y saldo mínimo deseado salen de Planeación financiera › Supuestos (sin caja inicial cargada, el efectivo a septiembre 2026). Millones de pesos.</p>
     <div class="tabla-cont"><table><thead><tr><th>Concepto</th>${MESES.map(x => `<th>${x}</th>`).join('')}<th>Año</th></tr></thead><tbody>
     ${caja.map(([k, t, tipo]) => `<tr class="${tipo || ''}"><td>${t}</td>${cj.map(x => `<td class="${cls(x[k])}">${Mn(x[k])}</td>`).join('')}<td class="${cls(totCaja(k))}">${Mn(totCaja(k))}</td></tr>`).join('')}
     </tbody></table></div></div>`;

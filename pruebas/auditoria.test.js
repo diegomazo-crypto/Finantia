@@ -1,0 +1,50 @@
+/**
+ * Hallazgos menores de la auditoría de supuestos (2026-12-03): M4 (el ajuste por mezcla no va a los otros ingresos)
+ * y M5 (lo cargado en otros ingresos queda fijo en el Moderado aunque cambien precio o metas).
+ */
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { crearModelo, FIXED } from '../motor/index.js';
+import { otrosNoAcademicos, otrosFoto } from '../motor/presupuesto.js';
+import { datos } from './comun.js';
+
+const foto = i => { const o = otrosNoAcademicos(datos, i); const IB = datos.H.IB[i] * o.parte;
+  return { bruto: IB * 1.1, desc: IB * 0.2, refIB: datos.H.IB[i] * 1.063, refD: 0.2, parte: o.parte, neto26: o.neto26, otros: otrosFoto(o) }; };
+
+test('M4: los otros ingresos llevan su descuento real 2026E sin el ajuste por mezcla de pregrado', () => {
+  assert.ok(FIXED.dMix[0] > 0 && FIXED.dMix[6] > 0);
+  const m = crearModelo(datos, { ingresoAcademico: { unidades: { 0: foto(0), 6: foto(6) } } });
+  for (const i of [0, 6]) {
+    const u = m.run(m.params.Moderado).units[i];
+    for (const c of u.compOtros) { const f = u.compOtros && foto(i).otros.find(x => x.k === c.k);
+      assert.ok(Math.abs(c.ds / c.ib - f.d26) < 1e-9, `unidad ${i}, ${c.k}: ${c.ds / c.ib} vs ${f.d26}`); }
+  }
+  /* el cambio de puntos del escenario sí se aplica */
+  const p = { ...m.params.Moderado, dpp: m.params.Moderado.dpp + 0.01 };
+  const c = m.run(p).units[0].compOtros[0], f = foto(0).otros.find(x => x.k === c.k);
+  assert.ok(Math.abs(c.ds / c.ib - (f.d26 + 0.01)) < 1e-9);
+});
+
+test('M5: lo cargado en otros ingresos queda fijo en el Moderado aunque cambie el precio', () => {
+  const base = crearModelo(datos);
+  const ref = base.run(base.params.Moderado).units[3];
+  const otros = { 3: { bruto: 900e6, desc: 0.1, refIB: ref.IBmodelo, refD: ref.descModelo } };
+  const m = crearModelo(datos, { ingresosOtros: otros, params: { Moderado: { price: base.params.Moderado.price + 0.02 } } });
+  const u = m.run(m.params.Moderado).units[3];
+  assert.ok(Math.abs(u.IBot - 900e6) < 1, `Moderado ${u.IBot}`);
+  const pes = m.run(m.params.Pesimista).units[3];
+  assert.ok(Math.abs(pes.IBot / 900e6 - pes.IBmodelo / u.IBmodelo) < 1e-9, 'los otros escenarios se mueven en proporción al Moderado');
+});
+
+test('M6: el flujo de caja mensual toma capex, caja inicial y caja mínima de Planeación financiera', async () => {
+  const { cajaConPlaneacion, supuestosPlaneacion } = await import('../motor/planeacion.js');
+  const x = crearModelo(datos).escenario('Moderado'), NET = x.presupuesto.tot.NET, caja = x.caja;
+  const igual = cajaConPlaneacion(caja, NET, supuestosPlaneacion({}));
+  caja.meses.forEach((m, k) => assert.ok(Math.abs(igual.meses[k].SF - m.SF) < 1e-3, 'con los valores por defecto no cambia'));
+  const c = cajaConPlaneacion(caja, NET, supuestosPlaneacion({ capexPct: 0.05, cajaInicial: 1000e6, cajaMinima: 3000e6 }));
+  assert.equal(c.meses[0].SI, 1000e6);
+  assert.ok(Math.abs(c.meses[0].CAP - caja.meses[0].CAP - 0.01 * NET / 12) < 1e-3);
+  assert.ok(Math.abs(c.saldoFinal - (1000e6 + caja.saldoFinal - caja.meses[0].SI - 0.01 * NET)) < 1);
+  assert.equal(c.mesesBajoMinimo, c.meses.filter(m => m.SF < 3000e6).length);
+  assert.equal(c.cajaMinima, 3000e6);
+});

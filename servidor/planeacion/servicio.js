@@ -15,7 +15,7 @@ import { falla, NO_ENCONTRADO, DATOS_INVALIDOS } from '../errores.js';
 import { modeloDe } from '../presupuesto/servicio.js';
 import { project, ESCS } from '../../motor/index.js';
 import { resumenVigente } from '../../motor/presupuesto.js';
-import { supuestosPlaneacion, proforma } from '../../motor/planeacion.js';
+import { supuestosPlaneacion, proforma, cajaConPlaneacion } from '../../motor/planeacion.js';
 
 const M = 'PLANEACION';
 
@@ -43,9 +43,12 @@ export async function flujoDeCaja(db, actor, { ejercicio = null, versionId = nul
   const v = versionId != null ? versiones.find(x => x.id === versionId) : versionPorDefecto(versiones);
   if (versionId != null && !v) falla(NO_ENCONTRADO, `La versión ${versionId} no es del ejercicio ${anio}`);
   if (!v) return { ejercicios: anios, ejercicio: anio, versiones, version: null };
-  const res = {};
-  for (const r of (await db.query('SELECT escenario, resumen, calculado_en FROM resultado WHERE version_id = $1', [v.id])).rows)
-    res[r.escenario] = { ...resumenVigente(typeof r.resumen === 'string' ? JSON.parse(r.resumen) : r.resumen), calculadoEn: r.calculado_en };
+  const res = {}, { sup } = await supuestosGuardados(db, anio);
+  for (const r of (await db.query('SELECT escenario, resumen, calculado_en FROM resultado WHERE version_id = $1', [v.id])).rows) {
+    const x = resumenVigente(typeof r.resumen === 'string' ? JSON.parse(r.resumen) : r.resumen);
+    /* capex, caja inicial y caja mínima: las de Planeación financiera (un solo dueño) */
+    res[r.escenario] = { ...x, caja: cajaConPlaneacion(x.caja, x.tot.NET, sup), calculadoEn: r.calculado_en };
+  }
   return { ejercicios: anios, ejercicio: anio, versiones, version: { ...v, ejercicio: anio, resultados: soloFlujo(res) } };
 }
 
