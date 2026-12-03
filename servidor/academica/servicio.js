@@ -44,8 +44,11 @@ const SEDE_TOPE = { PD: 'pres', PN: 'pres', HN: 'pres', HV: 'pres', V: 'virt', B
  * Presupuesto › Supuestos. Planeación académica los toma del escenario Moderado de la versión vigente del año objetivo
  * (la aprobada; si no hay, la de número más alto). Sin versión, los valores por defecto del presupuesto.
  */
-export async function supuestosDelPresupuesto(db, anio) {
-  const v = (await db.query(`SELECT id, numero, nombre, estado, datos_base_id, supuestos FROM version WHERE ejercicio = $1 ORDER BY (estado = 'APROBADA') DESC, numero DESC LIMIT 1`, [anio])).rows[0];
+export async function supuestosDelPresupuesto(db, anio, versionId = null) {
+  /* por defecto, la versión vigente del año; para llevar el ingreso a una versión, la de esa versión (sus metas y su precio) */
+  const v = (versionId
+    ? await db.query('SELECT id, numero, nombre, estado, datos_base_id, supuestos FROM version WHERE id = $1 AND ejercicio = $2', [versionId, anio])
+    : await db.query(`SELECT id, numero, nombre, estado, datos_base_id, supuestos FROM version WHERE ejercicio = $1 ORDER BY (estado = 'APROBADA') DESC, numero DESC LIMIT 1`, [anio])).rows[0];
   let p = DEFAULTS.Moderado, version = null, modelo = null, vSup = null;
   if (v) {
     try { vSup = json(v.supuestos) || {}; ({ modelo } = await modeloDe(db, { ...v, supuestos: vSup })); p = modelo.params.Moderado; version = { id: Number(v.id), numero: v.numero, nombre: v.nombre, estado: v.estado }; } catch { /* sin datos base: por defecto */ }
@@ -401,7 +404,7 @@ export async function prestacionPresupuesto(db, anio) {
 }
 
 /** Todo lo de la pantalla: bases cargadas, entradas y el resultado de la base elegida (o la última). */
-export async function estado(db, actor, { baseId = null, conPrestacion = true } = {}) {
+export async function estado(db, actor, { baseId = null, conPrestacion = true, versionPresupuesto = null } = {}) {
   exigir(actor, M, 'ver');
   const bases = (await db.query(`SELECT b.id, b.nombre, b.resumen, b.cargado_en, u.nombre AS por FROM academica_base b JOIN usuario u ON u.id = b.cargado_por ORDER BY b.id DESC`)).rows
     .map(b => ({ id: Number(b.id), nombre: b.nombre, resumen: json(b.resumen), cargadoEn: b.cargado_en, cargadoPor: b.por }));
@@ -421,7 +424,7 @@ export async function estado(db, actor, { baseId = null, conPrestacion = true } 
   out.base = { id: Number(b.id), periodoActual: base.periodoActual, tasas: base.tasas, precios: base.precios, resumen: bases.find(x => x.id === Number(b.id))?.resumen };
   /* supuestos que resultan de las tasas medidas (para el botón «Usar las tasas medidas»; no se aplican solos) */
   out.medidos = supuestosMedidos(base.tasas, supuestosEfectivos(entradas.supuestos));
-  if (Number(base.periodoActual.slice(0, 4)) + 1 !== out.delPresupuesto.anio) out.delPresupuesto = await supuestosDelPresupuesto(db, Number(base.periodoActual.slice(0, 4)) + 1);
+  if (Number(base.periodoActual.slice(0, 4)) + 1 !== out.delPresupuesto.anio || versionPresupuesto) out.delPresupuesto = await supuestosDelPresupuesto(db, Number(base.periodoActual.slice(0, 4)) + 1, versionPresupuesto);
   out.resultado = calcular(Number(b.id), base, entradas, out.delPresupuesto);
   if (conPrestacion && veDetalleSensible(actor, M)) out.prestacion = await prestacionPresupuesto(db, out.resultado.anioObjetivo).catch(() => null);
   return out;

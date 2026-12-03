@@ -443,7 +443,9 @@ describe('Servicio de planeación académica', () => {
     assert.ok(neto0(a1) > neto0(a0) * 1.05, 'con +20% de matrícula el ingreso de PA sube');
     /* una versión enviada conserva su foto */
     await P.enviarARevision(db, su, id);
-    await P.editarSupuestos(db, su, await P.crearVersion(db, su, { ejercicio: 2027, nombre: 'w', copiaDe: id }), { params: { Moderado: { price: 0.05 } } });
+    const w = await P.crearVersion(db, su, { ejercicio: 2027, nombre: 'w', copiaDe: id });
+    await P.editarSupuestos(db, su, w, { params: { Moderado: { price: 0.05 } } });
+    assert.ok(neto0((await P.obtenerVersion(db, su, w)).supuestos.ingresoAcademico) < neto0(a1), 'cada borrador toma el ingreso con su propio precio y sus metas');
     assert.equal(neto0((await P.obtenerVersion(db, su, id)).supuestos.ingresoAcademico), neto0(a1), 'la enviada no cambia');
   });
 });

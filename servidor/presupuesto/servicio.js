@@ -313,9 +313,10 @@ export async function fijarNominaVersion(db, actor, versionId, valor) {
 const SISTEMA = { id: 0, activo: true, es_superusuario: true, accesos: {}, modulosActivos: new Set() };
 
 /** Resultado vigente de Planeación académica, calculado por el sistema (lo que se lleva a la versión son totales por unidad). */
-async function resultadoAcademico(db) {
+async function resultadoAcademico(db, versionId = null) {
   const { estado } = await import('../academica/servicio.js');
-  const d = await estado(db, SISTEMA, { conPrestacion: false });
+  /* con las metas, el precio y los topes de esa misma versión */
+  const d = await estado(db, SISTEMA, { conPrestacion: false, versionPresupuesto: versionId });
   return { r: d.resultado, baseId: d.base?.id ?? null };
 }
 
@@ -366,7 +367,7 @@ export async function ingresoAcademicoVersion(db, actor, versionId, { conectar =
   let foto = null;
   if (conectar) {
     const v0 = await leerVersion(db, versionId);
-    const x = await fotoAcademica(db, v0, await resultadoAcademico(db), actor.id);
+    const x = await fotoAcademica(db, v0, await resultadoAcademico(db, versionId), actor.id);
     if (!x.foto) falla(ESTADO_INVALIDO, x.motivo);
     foto = x.foto;
   }
@@ -385,9 +386,9 @@ export async function sincronizarIngresoAcademico(db, usuarioId, anio, { version
   try {
     const ids = (await db.query(`SELECT id FROM version WHERE ejercicio = $1 AND estado = 'BORRADOR'${versionId ? ' AND id = $2' : ''} ORDER BY id`, versionId ? [anio, versionId] : [anio])).rows.map(x => Number(x.id));
     if (!ids.length) return cambiadas;
-    const res = await resultadoAcademico(db);
-    if (!res.r || Number(res.r.anioObjetivo) !== Number(anio)) return cambiadas;
     for (const id of ids) {
+      const res = await resultadoAcademico(db, id);
+      if (!res.r || Number(res.r.anioObjetivo) !== Number(anio)) return cambiadas;
       const x = await fotoAcademica(db, await leerVersion(db, id), res, usuarioId);
       if (x.foto && await guardarFoto(db, usuarioId, id, x.foto, 'automático: cambió Planeación académica o los supuestos')) cambiadas.push(id);
     }
