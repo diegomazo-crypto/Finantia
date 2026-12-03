@@ -244,10 +244,15 @@ export function compute(p, H, opts = {}) {
     /* Otros ingresos cargados en Supuestos (valor del escenario Moderado), movidos igual entre escenarios */
     /* URE no: su dueño es la meta de ventas (Supuestos › Ingresos y metas comerciales) */
     const O = i !== 5 && opts.otros && opts.otros[i];
+    /* Lo cargado es el valor del Moderado y queda fijo en él aunque luego cambien precio o metas (auditoría M5): los demás
+       escenarios y la sensibilidad lo mueven en proporción al Moderado de hoy (opts.ibmMod); sin él, al de cuando se cargó */
+    const refO = x => opts.ibmMod && opts.ibmMod[i] ? IBm / opts.ibmMod[i] : x.refIB ? IBm / x.refIB : 1;
     /* Por componente (opts.compOtros: cuentas de 2026E, en las unidades con la foto de Planeación académica): cada uno es
        su peso en 2026E × 2026E × incremento × volumen con el descuento real de sus cuentas más el cambio de puntos del
        escenario, o lo cargado en Supuestos para ese componente (O.componentes[k], valor del Moderado). */
-    const CO = nueva ? A.otros : opts.compOtros && opts.compOtros[i], shift = d - baseDesc[i];
+    /* shift: solo el cambio de puntos del escenario y de la sensibilidad (auditoría M4): el ajuste por mezcla de programas
+       (FIXED.dMix) es de la matrícula de pregrado, no de Escuela, Plus, técnicos ni derechos, que llevan su descuento real 2026E */
+    const CO = nueva ? A.otros : opts.compOtros && opts.compOtros[i], shift = d - baseDesc[i] - (p.descU ? 0 : FIXED.dMix[i]);
     /* cálculo de un componente: foto nueva = su bruto 2026E × (1 + incremento) × volumen de Planeación académica (Barranquilla:
        solo los derechos pecuniarios siguen a los estudiantes; Escuela, Plus, técnicos y otros, sin volumen, como antes); anterior = parte fija */
     const calcComp = c => nueva ? c.b26 * (1 + price) * (i === 6 && c.k !== 'Derechos pecuniarios' ? 1 + dVol : volC) : IBm * (1 - s) * c.w;
@@ -255,13 +260,13 @@ export function compute(p, H, opts = {}) {
     if (CO && CO.length && s < 1 && !(O && O.bruto != null)) {
       comps = CO.map(c => {
         const L = O && O.componentes && O.componentes[c.k];
-        const ib = L ? L.bruto * (L.refIB ? IBm / L.refIB : 1) : calcComp(c);
+        const ib = L ? L.bruto * refO(L) : calcComp(c);
         const dr = Math.max(0, (L ? L.desc : c.d26) + (L ? d - (L.refD != null ? L.refD : d) : shift));
         return { k: c.k, b26: c.b26, ib, ds: ib * dr, cargado: !!L, ibCalc: calcComp(c), dCalc: Math.max(0, c.d26 + shift) };
       });
       IBot = sum(comps.map(c => c.ib)); DSot = sum(comps.map(c => c.ds));
     } else if (O && O.bruto != null && s < 1) {
-      const k = O.refIB ? IBm / O.refIB : 1;
+      const k = refO(O);
       const dO = Math.max(0, (O.desc || 0) + d - (O.refD != null ? O.refD : d));
       IBot = O.bruto * k; DSot = IBot * dO;
     }

@@ -13,6 +13,7 @@
  * El pago a CINTANA (FX en la proyección) va dentro de "Gastos fijos y otros": no se muestra aparte.
  */
 import { irr, payback } from './proyeccion.js';
+import { FIXED } from './parametros.js';
 
 export const SUPUESTOS_PLANEACION = {
   tasa: 0.12, gT: 0.03, capexPct: 0.04, ktPct: 0, impuesto: 0, inversionInicial: 0,
@@ -130,4 +131,25 @@ export function proyectarCaja({ cuentas, extractos, flujo, ajustes = [], cajaMin
     minimo: minimo && { mes: minimo.mes, libre: minimo.libre },
     bajoMinimo: conSaldo.filter(x => x.libre < cajaMinima).map(x => x.mes), proyectados: proy.map(x => x.mes)
   };
+}
+
+/**
+ * Flujo de caja mensual del presupuesto con los supuestos de Planeación financiera (auditoría M6: un solo dueño).
+ * El presupuesto lo calcula con el capex, la caja inicial y la caja mínima fijas del motor (FIXED.capex, FIXED.cash);
+ * aquí se cambian por las de Planeación: el capex es lineal en el ingreso neto y el saldo es acumulado, así que el ajuste es exacto.
+ * @param {object} caja  resultado de flujoCaja() guardado en la versión
+ * @param {number} NET   ingreso neto del año del escenario
+ * @param {object} sup   supuestos de Planeación financiera (supuestosPlaneacion)
+ */
+export function cajaConPlaneacion(caja, NET, sup) {
+  if (!caja || !Array.isArray(caja.meses) || !caja.meses.length) return caja;
+  const dCap = ((sup.capexPct ?? FIXED.capex) - FIXED.capex) * NET / 12;
+  let saldo = sup.cajaInicial ?? caja.meses[0].SI;
+  const meses = caja.meses.map(x => {
+    const CAP = x.CAP + dCap, TS = x.TS + dCap, FN = x.TE - TS, SI = saldo; saldo += FN;
+    return { ...x, CAP, TS, FN, SI, SF: saldo };
+  });
+  const minimo = sup.cajaMinima ?? FIXED.cash.sm, saldoMinimo = Math.min(...meses.map(x => x.SF));
+  return { ...caja, meses, saldoFinal: saldo, saldoMinimo, mesMinimo: meses.findIndex(x => x.SF === saldoMinimo),
+    mesesBajoMinimo: meses.filter(x => x.SF < minimo).length, cajaMinima: minimo, capexPct: sup.capexPct ?? FIXED.capex };
 }

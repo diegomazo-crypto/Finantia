@@ -68,7 +68,9 @@ export function crearModelo(datos, entradas = {}) {
     const o = otros2026(datos, i, { esp: !!a.especializaciones, mae: !!a.maestrias });
     return o && o.ib > 0 ? o.comp.map(c => ({ k: c.k, b26: c.ib, w: c.ib / o.ib, d26: c.ib ? c.ds / c.ib : 0 })) : null;
   });
-  const run = (p, o) => aplicarAjustes(compute(p, H, Object.assign({ metas, planUnits, esic, tcExtra, academica, otros, catedraPA, compOtros }, o || {})), p, H, L, LP, ajustes, o || {});
+  /* bruto de la regla en el Moderado de hoy, para que lo cargado en otros ingresos quede fijo en él (auditoría M5) */
+  const ibmMod = otros ? compute(params.Moderado, H, { metas, planUnits, esic, tcExtra }).units.map(u => u.IBmodelo) : null;
+  const run = (p, o) => aplicarAjustes(compute(p, H, Object.assign({ metas, planUnits, esic, tcExtra, academica, otros, catedraPA, compOtros, ibmMod }, o || {})), p, H, L, LP, ajustes, o || {});
   const b26 = base2026(H);
 
   /** Calcula un escenario completo. */

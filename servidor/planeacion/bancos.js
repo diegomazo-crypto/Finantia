@@ -14,7 +14,7 @@ import { registrar } from '../admin/bitacora.js';
 import { falla, DATOS_INVALIDOS, NO_ENCONTRADO, NO_AUTORIZADO } from '../errores.js';
 import { celdasDe, baseDelAnio } from '../ejecucion/servicio.js';
 import { porRubro } from '../../motor/ejecucion.js';
-import { proyectarCaja } from '../../motor/planeacion.js';
+import { proyectarCaja, cajaConPlaneacion } from '../../motor/planeacion.js';
 import { leerExtracto } from './extractos.js';
 import { leerResumenPdf } from './extractosPdf.js';
 import { lineasPdf } from './pdf.js';
@@ -203,7 +203,7 @@ export async function flujoPresupuestado(db, anio) {
     const esc = v.escenario_oficial || 'Moderado';
     const r = (await db.query('SELECT resumen FROM resultado WHERE version_id = $1 AND escenario = $2', [v.id, esc])).rows[0];
     const res = r && (typeof r.resumen === 'string' ? JSON.parse(r.resumen) : r.resumen);
-    if (res?.caja?.meses) return { flujo: res.caja.meses.map(x => x.FN), fuente: `Flujo de caja (método directo) del presupuesto ${anio}, V${v.numero} · ${v.nombre}, escenario ${esc}`, aproximado: false };
+    if (res?.caja?.meses) return { flujo: cajaConPlaneacion(res.caja, res.tot.NET, (await supuestosGuardados(db, anio)).sup).meses.map(x => x.FN), fuente: `Flujo de caja (método directo) del presupuesto ${anio}, V${v.numero} · ${v.nombre}, escenario ${esc}`, aproximado: false };
   }
   const b = await baseDelAnio(db, anio).catch(() => null);
   if (b) {
