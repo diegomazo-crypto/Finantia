@@ -331,7 +331,9 @@ export function reglaLinea(code, b, i, x, H, p, { sm = p.sm, lp = null, esicV = 
   if (code === 'PI') return i === 0 ? esicV : 0;
   /* la cátedra se reparte entre sus líneas con el total de la unidad antes de los ajustes por rubro */
   if (code === 'C') return H.C[i] ? b / H.C[i] * (x.C - ((x.aj && x.aj.C) || 0)) : 0;
-  if (code === 'F' || code === 'OI') return b * (1 + ipc);
+  if (code === 'F') return b * (1 + ipc);
+  /* sin la diferencia en cambio de 2026E (M2): se quita de la línea en proporción, igual que en compute() */
+  if (code === 'OI') return b * (1 + ipc) * (H.OI[i] && x.oiFx ? 1 - x.oiFx / H.OI[i] : 1);
   if (code === 'V') return b * (1 + ipc) * x.vol;
   if (code === 'VN') return b * (1 + ipc) * x.volN;
   if (code === 'VI') return b * x.nf;

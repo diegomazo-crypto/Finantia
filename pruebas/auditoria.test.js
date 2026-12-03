@@ -70,3 +70,13 @@ test('M1: con la foto de Planeación académica, quienes ganan hasta 2 SMMLV sig
   assert.ok(ns > 0 && Math.abs(ns / smPlanF(0.12) - (N(con, 'Optimista') - N(sin, 'Optimista')) / smPlanF(0.07)) < 1, 'proporcional a la variación del SMMLV');
   for (const e of ['Pesimista', 'Optimista']) assert.ok(Math.abs(G(con, e).RN - con.run(con.params[e]).tot.RN) < 1, `${e}: estado de resultados por línea = total`);
 });
+
+test('M2: el estado de resultados por línea también quita la diferencia en cambio (cuadra con el total)', async () => {
+  const { difCambioOI } = await import('../motor/presupuesto.js');
+  const m = crearModelo(datos, { ingresoAcademico: { unidades: { 0: foto(0) }, oiFx: difCambioOI(datos) } });
+  for (const e of ['Pesimista', 'Moderado', 'Optimista']) {
+    const x = m.escenario(e);
+    assert.ok(Math.abs(x.pyg.tot.OTROS_INGRESOS - x.presupuesto.tot.OI) < 1, `${e} OI ${x.pyg.tot.OTROS_INGRESOS} vs ${x.presupuesto.tot.OI}`);
+    assert.ok(Math.abs(x.pyg.tot.RN - x.presupuesto.tot.RN) < 1, `${e} RN`);
+  }
+});
