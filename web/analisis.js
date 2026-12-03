@@ -213,7 +213,12 @@ function componentesOtros(datos, i, u) {
   const ib = sumar(0, H.IB[i]), ds = sumar(1, H.DS[i]), PRE = COMPONENTE[5][1];
   /* la parte que calcula Planeación académica sale de pregrado y, si la foto la trae, de especializaciones */
   const espPA = u.parte - motor.FIXED.parteAcademica[i] > 1e-9;
-  if (espPA) for (const e of DD[0].filter(e => e[0] === i)) { const nom = (CTN[e[2]] || []).join(' '); if (motor.esEspecializacion(nom)) { const k = componente(nom); ib[k] -= e[3] * H.IB[i]; } }
+  if (espPA) {
+    const ib0 = { ...ib };
+    for (const e of DD[0].filter(e => e[0] === i)) { const nom = (CTN[e[2]] || []).join(' '); if (motor.esEspecializacion(nom)) { const k = componente(nom); ib[k] -= e[3] * H.IB[i]; } }
+    /* los descuentos de ese componente salen en la misma proporción que su bruto */
+    for (const k of Object.keys(ib0)) if (ib0[k] && ds[k]) ds[k] *= Math.max(0, ib[k]) / ib0[k];
+  }
   let paPre = s * H.IB[i];
   if (espPA) paPre = motor.FIXED.parteAcademica[i] * H.IB[i];
   if (ib[PRE] != null) { const preg = ib[PRE], resto = Math.max(0, preg - paPre); ds[PRE] = (ds[PRE] || 0) * (preg ? resto / preg : 0); ib[PRE] = resto; }
@@ -231,12 +236,13 @@ function tarjetaDesglose(r, n, escenario, datos) {
     const s = F.parteAcademica[i];
     const pa = s > 0 ? linea(nombrePA(i, u) || 'Matrícula', u.academica ? 'Planeación académica' : 'Cálculo (sin Planeación académica)', u.IBpa, u.DSpa) : '';
     const comp = s < 1 && i !== 5 ? componentesOtros(datos, i, u) : null;
-    const ot = s < 1 ? linea(NOMBRE_OTROS[i] || 'Otros', i === 5 ? 'Meta de ventas en Supuestos' : u.otrosCargados ? '✓ Supuestos (cargado)' : 'Cálculo: 2026E × incremento × volumen', u.IBot, u.DSot)
+    const nomOt = i === 6 && u.parte - F.parteAcademica[6] > 1e-9 ? 'Barranquilla: maestrías, Escuela, Plus, técnicos, derechos pecuniarios y otros' : NOMBRE_OTROS[i];
+    const ot = s < 1 ? linea(nomOt || 'Otros', i === 5 ? 'Meta de ventas en Supuestos' : u.otrosCargados ? '✓ Supuestos (cargado)' : 'Cálculo: 2026E × incremento × volumen', u.IBot, u.DSot)
       + (comp ? comp.map(c => linea(`<span class="sangria">↳ ${esc(c.k)}</span>`, `mezcla 2026E por cuenta (bruto 2026E ${Mn(c.b26)})`, c.b, c.d, 'det n2')).join('') : '') : '';
     return `<tr class="sub"><td class="izq" colspan="2">${esc(n[i])}</td><td>${Mn(u.IB)}</td><td>${P(u.IB ? u.DS / u.IB : null)}</td><td>${Mn(u.DS)}</td><td>${Mn(u.NET)}</td></tr>${pa}${ot}`;
   }).join('');
   return `<div class="tarjeta"><h2>Desglose del ingreso · ${esc(escenario)}</h2>
-    <p class="nota">Cada unidad en dos partes: la matrícula que calcula Planeación académica y lo que no calcula (derechos pecuniarios, Plus, extensión, URE, posgrado de Barranquilla), que se carga en Supuestos › Ingresos o, si no se carga, se calcula. Los renglones ↳ abren esos otros ingresos en sus componentes con la mezcla de 2026E por cuenta contable (Barranquilla: posgrado, Escuela, Plus, técnicos laborales, derechos pecuniarios…). Millones de pesos.</p>
+    <p class="nota">Cada unidad en dos partes: la matrícula que calcula Planeación académica y lo que no calcula (derechos pecuniarios, Plus, extensión, URE, posgrado de Barranquilla), que se carga en Supuestos › Ingresos o, si no se carga, se calcula. Los renglones ↳ abren esos otros ingresos en sus componentes con la mezcla de 2026E por cuenta contable (Barranquilla: maestrías, Escuela, Plus, técnicos laborales, derechos pecuniarios…). Las especializaciones de Barranquilla ya salen de Planeación académica, por cohortes. Millones de pesos.</p>
     <div class="tabla-cont"><table><thead><tr><th class="izq">Línea</th><th class="izq">Fuente</th><th>Bruto</th><th>% desc.</th><th>Descuentos</th><th>Neto</th></tr></thead><tbody>${filas}
       <tr class="total"><td class="izq" colspan="2">Total CEIPA</td><td>${Mn(r.tot.IB)}</td><td>${P(r.tot.DS / r.tot.IB)}</td><td>${Mn(r.tot.DS)}</td><td>${Mn(r.tot.NET)}</td></tr></tbody></table></div></div>`;
 }
