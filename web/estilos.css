@@ -151,7 +151,14 @@ td.pos, .pos { color: var(--pos) }
 .enlace:hover { text-decoration: underline }
 .enlace:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px }
 tr.cargo td:first-child { padding-left: 44px; color: var(--muted) }
-td.lectura { min-width: 28ch; max-width: 70ch }
+td.lectura { min-width: 32ch; max-width: 72ch; vertical-align: top; font-size: 13px }
+.rico p.tit { font-weight: 600; margin: 0 0 3px; line-height: 1.35 }
+.rico ul { margin: 0 0 2px; padding-left: 1.15em; line-height: 1.4 }
+.rico li { margin: 2px 0 }
+.rico li::marker { color: var(--texto-2, currentColor) }
+ol.concl { padding-left: 1.4em; max-width: 95ch }
+ol.concl > li { margin: 0 0 12px }
+ol.concl > li::marker { font-weight: 600 }
 dl.obs dt { font-weight: 600; margin-top: 12px }
 dl.obs dd { margin: 4px 0 0; max-width: 95ch; line-height: 1.5 }
 p.parrafo { max-width: 95ch; line-height: 1.5 }

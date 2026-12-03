@@ -13,6 +13,30 @@ const RUBROS_NOMINA = [['PRESTACION', '4.1 Prestación de servicios'], ['ADM_ACA
   ['TECNOLOGIA', '6.1 Tecnología'], ['CORPORATIVO', '6.2 Corporativo'], ['ADMINISTRATIVOS', '6.3 Administrativo'], ['DIRECCION', '6.4 Dirección institucional']];
 const NOMBRE_RUBRO = Object.fromEntries(RUBROS_NOMINA);
 const clsM = x => cls(Math.round(x / 1e6));
+/* Diferencia con flecha y signo (no solo color): ▲ el equipo está por encima, ▼ por debajo */
+const dif = x => { const m = Math.round((x || 0) / 1e6); return `${m > 0 ? '▲ ' : m < 0 ? '▼ ' : ''}${m > 0 ? '+' : ''}${Mn(x)}`; };
+/*
+ * Lecturas de la evaluación: primera línea = titular; líneas con «- » = viñetas. Los textos viejos (en prosa) se parten:
+ * la primera frase es el titular y cada frase siguiente una viñeta.
+ */
+function rico(t) {
+  t = String(t || '').replace(/\*\*/g, '').trim();
+  if (!t) return '';
+  let lineas = t.split(/\n+/).map(x => x.trim()).filter(Boolean);
+  if (!lineas.some(x => /^[-•·]\s/.test(x))) {
+    const fr = t.split(/(?<=[.;])\s+(?=[A-ZÁÉÍÓÚÑ¿(«$−+\d])/).map(x => x.trim()).filter(Boolean);
+    lineas = fr.length > 1 ? [fr[0], ...fr.slice(1).map(x => '- ' + x)] : lineas;
+  }
+  let h = '', ul = false;
+  for (const l of lineas) {
+    const b = /^[-•·]\s+/.test(l);
+    if (b && !ul) { h += '<ul>'; ul = true; } else if (!b && ul) { h += '</ul>'; ul = false; }
+    const x = esc(l.replace(/^[-•·]\s+/, ''));
+    /* «Acción:» y «Decisión:» resaltados con texto en negrita, no con color */
+    h += b ? `<li>${x.replace(/^(Acción|Decisión|Causa|Efecto):/, '<b>$1:</b>')}</li>` : `<p class="tit">${x}</p>`;
+  }
+  return `<div class="rico">${h}${ul ? '</ul>' : ''}</div>`;
+}
 const n1 = x => (Number.isInteger(x) ? nf0 : nf1).format(x);
 const descargar = (nombre, blob) => {
   const url = URL.createObjectURL(blob), a = document.createElement('a');
@@ -145,7 +169,7 @@ export async function vEvaluacion(c, v, escenario) {
     const boton = mod.editar ? (redaccion
       ? `<div class="acciones"><button class="btn primario" type="button" id="ev-redactar">Actualizar lectura</button> <span class="nota" id="ev-redactando">Finantia reescribe las lecturas, las explicaciones de las partidas, las observaciones y las conclusiones con las cifras de V${v.numero} · ${escenario}. Tarda uno o dos minutos.</span></div>`
       : '<p class="nota">Para actualizar la lectura con Finantia, el asistente debe estar configurado en este servidor.</p>') : '';
-    const fila = (t, tipo, eq, mo, lectura) => `<tr class="${tipo}"><td>${esc(t)}</td><td class="${cls(eq)}">${Mn(eq)}</td><td class="${cls(mo)}">${Mn(mo)}</td><td class="${clsM(eq - mo)}">${Mn(eq - mo)}</td><td class="izq nota lectura">${esc(lectura || '')}</td></tr>`;
+    const fila = (t, tipo, eq, mo, lectura) => `<tr class="${tipo}"><td>${esc(t)}</td><td class="${cls(eq)}">${Mn(eq)}</td><td class="${cls(mo)}">${Mn(mo)}</td><td class="${clsM(eq - mo)}">${dif(eq - mo)}</td><td class="izq lectura">${rico(lectura)}</td></tr>`;
     const totEq = ev.unidades.reduce((s, u) => s + u.equipo, 0), totMo = ev.unidades.reduce((s, u) => s + (U[units.indexOf(u.unidad)]?.NET || 0), 0);
     c.innerHTML = `<div class="tarjeta"><h2>Presupuesto del equipo frente al modelo · ${anio}</h2>
       <p class="nota">Millones de pesos; diferencia = equipo − modelo. La columna Modelo es esta versión en el escenario ${escenario}.${ev.referencia ? ' ' + esc(ev.referencia) : ''}</p>
@@ -161,10 +185,10 @@ export async function vEvaluacion(c, v, escenario) {
       ${ev.partidas.length ? `<div class="tarjeta"><h3>Partidas por proceso con diferencia</h3>
         <p class="nota">Millones de pesos. La columna Modelo suma las líneas del modelo de cada proceso (nómina, costo, licencias…) en esta versión y el escenario ${escenario}${partidas.some(p => !p.vivo) ? '; las marcadas con * son la cifra del momento del análisis' : ''}.</p>
         <div class="tabla-cont"><table><thead><tr><th>Código</th><th class="izq">Rubro</th><th>Equipo</th><th>Modelo</th><th>Diferencia</th><th class="izq">Explicación</th></tr></thead><tbody>
-        ${partidas.map(p => `<tr><td>${esc(p.codigo)}</td><td class="izq">${esc(p.rubro)}</td><td>${Mn(p.equipo)}</td><td>${Mn(p.modelo)}${p.vivo ? '' : ' *'}</td><td class="${clsM(p.equipo - p.modelo)}">${Mn(p.equipo - p.modelo)}</td><td class="izq nota lectura">${esc(p.explicacion)}</td></tr>`).join('')}
+        ${partidas.map(p => `<tr><td>${esc(p.codigo)}</td><td class="izq">${esc(p.rubro)}</td><td>${Mn(p.equipo)}</td><td>${Mn(p.modelo)}${p.vivo ? '' : ' *'}</td><td class="${clsM(p.equipo - p.modelo)}">${dif(p.equipo - p.modelo)}</td><td class="izq lectura">${rico(p.explicacion)}</td></tr>`).join('')}
         </tbody></table></div></div>` : ''}
-      ${ev.observaciones.length ? `<div class="tarjeta"><h3>Observaciones de gobierno y control</h3><dl class="obs">${ev.observaciones.map(o => `<dt>${esc(o.titulo)}</dt><dd>${esc(o.texto)}</dd>`).join('')}</dl></div>` : ''}
-      ${ev.conclusiones.length ? `<div class="tarjeta"><h3>Conclusiones</h3>${ev.conclusiones.map(t => `<p class="parrafo">${esc(t)}</p>`).join('')}</div>` : ''}
+      ${ev.observaciones.length ? `<div class="tarjeta"><h3>Observaciones de gobierno y control</h3><dl class="obs">${ev.observaciones.map(o => `<dt>${esc(o.titulo)}</dt><dd>${rico(o.texto)}</dd>`).join('')}</dl></div>` : ''}
+      ${ev.conclusiones.length ? `<div class="tarjeta"><h3>Conclusiones</h3><ol class="concl">${ev.conclusiones.map(t => `<li>${rico(t.replace(/^\s*\d+[.)]\s*/, ''))}</li>`).join('')}</ol></div>` : ''}
       ${cargar ? `<div class="tarjeta">${cargar}</div>` : ''}`;
   }
   $('#ev-redactar')?.addEventListener('click', async e => {
