@@ -80,3 +80,17 @@ test('M2: el estado de resultados por línea también quita la diferencia en cam
     assert.ok(Math.abs(x.pyg.tot.RN - x.presupuesto.tot.RN) < 1, `${e} RN`);
   }
 });
+
+test('Escuela e investigación de Sabaneta quedan en su valor de 2026E, sin incremento ni volumen, y se pueden cargar en Supuestos', () => {
+  const m = crearModelo(datos, { ingresoAcademico: { unidades: { 0: foto(0) } } });
+  for (const e of ['Pesimista', 'Moderado', 'Optimista']) {
+    const cs = m.run(m.params[e]).units[0].compOtros, f = foto(0).otros;
+    for (const k of ['Escuela', 'Otros']) assert.ok(Math.abs(cs.find(c => c.k === k).ib - f.find(c => c.k === k).b26) < 1, `${e} ${k}`);
+    const d = cs.find(c => c.k === 'Derechos pecuniarios'), fd = f.find(c => c.k === 'Derechos pecuniarios');
+    assert.ok(d.ib > fd.b26, 'los derechos pecuniarios sí siguen precio y estudiantes');
+  }
+  const r = m.run(m.params.Moderado).units[0];
+  const otros = { 0: { componentes: { Escuela: { bruto: 900e6, desc: 0, refIB: r.IBmodelo, refD: r.descModelo } } } };
+  const m2 = crearModelo(datos, { ingresoAcademico: { unidades: { 0: foto(0) } }, ingresosOtros: otros });
+  assert.ok(Math.abs(m2.run(m2.params.Moderado).units[0].compOtros.find(c => c.k === 'Escuela').ib - 900e6) < 1);
+});
