@@ -108,3 +108,17 @@ if (process.env.FINANTIA_COPIAR_EJECUCION_A) setTimeout(async () => {
   } catch (e) { console.error('Copia de Ejecución a producción falló: ' + e.message); }
   finally { await destino?.cerrar().catch(() => {}); }
 }, 5000);
+
+/* Copia de Planeación académica a producción (solo sitio de pruebas): con FINANTIA_COPIAR_ACADEMICA_A (dirección de la
+   base de producción) copia la última base académica y los supuestos de Planeación académica, y pone al día el ingreso
+   de los borradores de allá. Cada arranque con la variable vuelve a copiar: se borra la variable después. */
+if (process.env.FINANTIA_COPIAR_ACADEMICA_A) setTimeout(async () => {
+  let destino;
+  try {
+    const { copiarAcademica } = await import('../db/copiar.js');
+    destino = await conectar(process.env.FINANTIA_COPIAR_ACADEMICA_A);
+    const r = await copiarAcademica(db, destino);
+    console.log(`Copia de Planeación académica a producción hecha: base ${r.base}, entradas ${r.entradas.join(', ')}, versiones al día ${r.versiones.join(', ') || 'ninguna'}`);
+  } catch (e) { console.error('Copia de Planeación académica a producción falló: ' + e.message); }
+  finally { await destino?.cerrar().catch(() => {}); }
+}, 8000);

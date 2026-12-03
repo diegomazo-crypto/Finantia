@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { PGlite } from '@electric-sql/pglite';
 import { desdePGlite, migrar, usaSsl } from '../servidor/db/conexion.js';
-import { copiarBase, copiarEjecucion } from '../servidor/db/copiar.js';
+import { copiarBase, copiarEjecucion, copiarAcademica } from '../servidor/db/copiar.js';
 import { sembrarDemo } from '../servidor/web/demo.js';
 
 const cuenta = async (db, t) => (await db.query(`SELECT count(*)::int AS n FROM ${t}`)).rows[0].n;
@@ -58,6 +58,21 @@ test('copia los meses de Ejecución de un año (con terceros) y reemplaza los qu
   await copiarEjecucion(origen, destino, 2026);
   assert.equal((await destino.query('SELECT count(*)::int AS n FROM ejecucion_mes')).rows[0].n, 3);
   assert.equal((await destino.query("SELECT count(*)::int AS n FROM bitacora WHERE accion = 'SUBIR_BALANCE'")).rows[0].n, 2);
+});
+
+test('copia Planeación académica (última base y entradas) y reemplaza las entradas', async () => {
+  const origen = desdePGlite(new PGlite()), destino = desdePGlite(new PGlite());
+  for (const d of [origen, destino]) { await migrar(d); await d.query("INSERT INTO usuario (correo, nombre, es_superusuario) VALUES ('su@ejemplo.co', 'Su', true)"); }
+  const u = async d => (await d.query('SELECT min(id) AS id FROM usuario')).rows[0].id;
+  /* datos inventados; sin periodo en el resumen no hay ejercicio que poner al día */
+  for (const n of ['vieja', 'nueva']) await origen.query('INSERT INTO academica_base (nombre, contenido, resumen, cargado_por) VALUES ($1, $2, $3, $4)', [n, '{"x":1}', '{}', await u(origen)]);
+  await origen.query(`INSERT INTO academica_entrada (tipo, contenido, actualizado_por) VALUES ('supuestos', '{"price":0.07}', $1)`, [await u(origen)]);
+  await destino.query(`INSERT INTO academica_entrada (tipo, contenido, actualizado_por) VALUES ('supuestos', '{"price":0.01}', $1), ('asignacion', '{}', $1)`, [await u(destino)]);
+  const r = await copiarAcademica(origen, destino);
+  assert.deepEqual(r.entradas, ['supuestos']);
+  assert.equal((await destino.query('SELECT nombre FROM academica_base ORDER BY id DESC LIMIT 1')).rows[0].nombre, 'nueva');
+  assert.equal((await destino.query("SELECT contenido FROM academica_entrada WHERE tipo = 'supuestos'")).rows[0].contenido.price, 0.07);
+  assert.equal((await destino.query('SELECT count(*)::int AS n FROM academica_entrada')).rows[0].n, 2, 'lo que no viene se deja');
 });
 
 test('SSL: la dirección interna de Render va sin SSL; las externas, con SSL', () => {

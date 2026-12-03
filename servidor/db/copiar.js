@@ -110,3 +110,36 @@ export async function copiarEjecucion(origen, destino, anio) {
     VALUES ($1, 'EJECUCION', 'SUBIR_BALANCE', 'ejecucion_mes', $2, $3::jsonb, 'Copiado desde el sitio de pruebas')`, [su.id, String(anio), JSON.stringify({ anio, meses })]);
   return { meses };
 }
+
+/**
+ * Copia Planeación académica a producción: la última base académica (sin datos personales) y las entradas (supuestos,
+ * parámetros de asignación y planta agregada). Reemplaza las entradas allá; la base entra como una base nueva, que pasa
+ * a ser la vigente. Después pone al día el ingreso de Planeación académica en los borradores del presupuesto de allá.
+ */
+export async function copiarAcademica(origen, destino) {
+  await migrar(destino);
+  const su = (await destino.query('SELECT id FROM usuario WHERE es_superusuario AND activo ORDER BY id LIMIT 1')).rows[0];
+  if (!su) throw new Error('El destino no tiene un superusuario activo');
+  const b = (await origen.query(`SELECT json_build_object('nombre', nombre, 'contenido', contenido, 'resumen', resumen)::text AS j FROM academica_base ORDER BY id DESC LIMIT 1`)).rows[0];
+  const e = (await origen.query(`SELECT coalesce(json_agg(json_build_object('tipo', tipo, 'contenido', contenido, 'nombre', nombre)), '[]'::json)::text AS j FROM academica_entrada`)).rows[0];
+  const entradas = JSON.parse(e.j);
+  let baseId = null;
+  await destino.tx(async t => {
+    if (b) {
+      const x = JSON.parse(b.j);
+      baseId = Number((await t.query('INSERT INTO academica_base (nombre, contenido, resumen, cargado_por) VALUES ($1, $2, $3, $4) RETURNING id',
+        [x.nombre, JSON.stringify(x.contenido), JSON.stringify(x.resumen), su.id])).rows[0].id);
+    }
+    for (const x of entradas)
+      await t.query(`INSERT INTO academica_entrada (tipo, contenido, nombre, actualizado_por) VALUES ($1, $2, $3, $4)
+        ON CONFLICT (tipo) DO UPDATE SET contenido = EXCLUDED.contenido, nombre = EXCLUDED.nombre, actualizado_por = EXCLUDED.actualizado_por, actualizado_en = now()`,
+        [x.tipo, JSON.stringify(x.contenido), x.nombre, su.id]);
+    await t.query(`INSERT INTO bitacora (usuario_id, modulo, accion, entidad, entidad_id, despues, detalle)
+      VALUES ($1, 'ACADEMICA', 'CARGAR_BASE_ACADEMICA', 'academica_base', $2, $3::jsonb, 'Copiado desde el sitio de pruebas')`,
+      [su.id, String(baseId ?? ''), JSON.stringify({ base: baseId, entradas: entradas.map(x => x.tipo) })]);
+  });
+  const { sincronizarIngresoAcademico } = await import('../presupuesto/servicio.js');
+  const p = b ? JSON.parse(b.j).resumen?.periodoActual : null;
+  const versiones = p ? await sincronizarIngresoAcademico(destino, Number(su.id), Number(String(p).slice(0, 4)) + 1) : [];
+  return { base: baseId, entradas: entradas.map(x => x.tipo), versiones };
+}
