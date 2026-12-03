@@ -177,8 +177,8 @@ export async function vSupuestosOperativos(c, v, ctx) {
 }
 
 /* Ingresos que Planeación académica no calcula: se cargan aquí (valor del escenario Moderado); vacío = cálculo. */
-const NOMBRE_OTROS = { 0: 'Derechos pecuniarios y otros (pregrado Sabaneta)', 3: 'Plus', 4: 'Extensión', 5: 'URE (meta de ventas)', 6: 'Barranquilla: posgrado, derechos pecuniarios y otros' };
-const UNIDADES_OTROS = [0, 3, 4, 6]; /* URE no: su dueño es la meta de ventas */
+const NOMBRE_OTROS = { 0: 'Pregrado Sabaneta: Escuela, investigación y derechos pecuniarios', 1: 'Especializaciones Sabaneta: derechos pecuniarios y otros', 2: 'Maestrías Sabaneta: derechos pecuniarios e inscripciones', 3: 'Plus', 4: 'Extensión', 5: 'URE (meta de ventas)', 6: 'Barranquilla: posgrado, derechos pecuniarios y otros' };
+const UNIDADES_OTROS = [0, 1, 2, 3, 4, 6]; /* URE no: su dueño es la meta de ventas */
 function tarjetaOtros(v, modelo, H, ed) {
   const r = modelo.run(modelo.params.Moderado), O = v.supuestos?.ingresosOtros || {};
   const m1 = x => +(x / 1e6).toFixed(1), pc = x => +(x * 100).toFixed(1);
@@ -187,7 +187,7 @@ function tarjetaOtros(v, modelo, H, ed) {
        <td><input class="inp-num" type="number" min="0" max="95" step="0.1" inputmode="decimal" data-ot="${key}.d" placeholder="${pc(dCalc)}" value="${carg ? +(carg.desc * 100).toFixed(2) : ''}" aria-label="Descuento ${esc(nombre)} en %"></td>`
     : `<td>${carg ? Mn(carg.bruto) : '—'}</td><td>${carg ? P(carg.desc) : '—'}</td>`;
   let tb = 0, tn = 0, t26 = 0;
-  const filas = UNIDADES_OTROS.map(i => {
+  const filas = UNIDADES_OTROS.filter(i => r.units[i].parte < 1).map(i => {
     const u = r.units[i], s = 1 - u.parte, o = O[i], net = u.IBot - u.DSot;
     tb += u.IBot; tn += net; t26 += H.IB[i] * s;
     const fuente = u.otrosCargados ? '✓ Cargado' : 'Cálculo';
@@ -212,7 +212,7 @@ function tarjetaDesglose(r, n, escenario, datos, IA) {
   const F = motor.FIXED;
   const linea = (t, fuente, b, d, cl = 'det') => `<tr class="${cl}"><td class="izq">${t}</td><td class="izq">${fuente}</td><td>${Mn(b)}</td><td>${P(b ? d / b : null)}</td><td>${Mn(d)}</td><td>${Mn(b - d)}</td></tr>`;
   const filas = r.units.map((u, i) => {
-    const s = F.parteAcademica[i];
+    const s = u.parte ?? F.parteAcademica[i];
     const pa = s > 0 ? linea(nombrePA(i, IA?.unidades?.[i]) || 'Matrícula', u.academica ? 'Planeación académica' : 'Cálculo (sin Planeación académica)', u.IBpa, u.DSpa) : '';
     const comp = s < 1 && i !== 5 && u.compOtros && u.compOtros.length > 1 ? u.compOtros : null;
     const nomOt = i === 6 && IA?.unidades?.[6]?.maestrias ? 'Barranquilla: Escuela, Plus, técnicos, derechos pecuniarios y otros' : NOMBRE_OTROS[i];
