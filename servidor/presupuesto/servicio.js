@@ -465,6 +465,13 @@ export async function sincronizarIngresoAcademico(db, usuarioId, anio, { version
   return cambiadas;
 }
 
+/** Recalcula los borradores del ejercicio con el motor actual (al arrancar, después de un cambio de cálculo). */
+export async function recalcularBorradores(db, anio) {
+  const ids = (await db.query(`SELECT id FROM version WHERE ejercicio = $1 AND estado = 'BORRADOR' ORDER BY id`, [anio])).rows.map(x => Number(x.id));
+  for (const id of ids) await db.tx(async t => recalcular(t, await leerVersion(t, id, true)));
+  return ids;
+}
+
 export async function enviarARevision(db, actor, versionId) {
   exigir(actor, M, 'editar');
   return db.tx(async t => {

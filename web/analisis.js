@@ -202,8 +202,8 @@ function tarjetaOtros(v, modelo, H, ed) {
 function componentesOtros(datos, i, u, fotoU) {
   const o = motor.otros2026(datos, i, { esp: !!fotoU?.especializaciones, mae: !!fotoU?.maestrias });
   if (!o || o.comp.length < 2) return null;
-  const shift = u.IBot ? u.DSot / u.IBot - o.desc : 0;
-  return o.comp.map(c => { const b = u.IBot * c.ib / o.ib; return { k: c.k, b26: c.ib, b, d: b * (c.ds / c.ib + shift) }; });
+  /* descuentos repartidos con el peso de cada componente en los descuentos 2026E (suman los de la unidad, sin negativos) */
+  return o.comp.map(c => ({ k: c.k, b26: c.ib, b: u.IBot * c.ib / o.ib, d: o.ds ? u.DSot * c.ds / o.ds : u.DSot * c.ib / o.ib }));
 }
 
 function tarjetaDesglose(r, n, escenario, datos, IA) {

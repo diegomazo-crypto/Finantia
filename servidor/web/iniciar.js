@@ -85,12 +85,14 @@ crearServidor(db).listen(puerto, () => console.log(`Finantia 2.0 en http://local
    ejercicios abiertos se ponen al día, para que todos vean el mismo ingreso aunque nadie haya editado nada todavía. */
 if (process.env.FINANTIA_DEMO !== '1') setTimeout(async () => {
   try {
-    const { sincronizarIngresoAcademico } = await import('../presupuesto/servicio.js');
+    const { sincronizarIngresoAcademico, recalcularBorradores } = await import('../presupuesto/servicio.js');
     const su = (await db.query('SELECT id FROM usuario WHERE es_superusuario ORDER BY id LIMIT 1')).rows[0];
     if (!su) return;
     for (const { anio } of (await db.query("SELECT anio FROM ejercicio WHERE estado = 'ABIERTO' ORDER BY anio")).rows) {
       const c = await sincronizarIngresoAcademico(db, Number(su.id), Number(anio));
       if (c.length) console.log(`Ingreso de Planeación académica puesto al día en ${anio}: versiones ${c.join(', ')}`);
+      /* y con el motor de este deploy, aunque la foto no haya cambiado */
+      await recalcularBorradores(db, Number(anio));
     }
   } catch (e) { console.error('No se pudo poner al día el ingreso de Planeación académica: ' + e.message); }
 }, 3000);
