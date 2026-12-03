@@ -30,7 +30,7 @@ Respondes preguntas del equipo directivo usando solo los datos que vienen en el 
 /* Cada módulo responde solo sobre lo suyo */
 const FUERA = 'Si la pregunta es de otro módulo de Finantia o de un tema ajeno a este módulo, dilo en una frase y sugiere hacerla con el asistente desde ese módulo; no la respondas.';
 const MODULOS = {
-  PRESUPUESTO: { nombre: 'Presupuesto', sistema: `Estás en el módulo Presupuesto: respondes sobre la versión del presupuesto que viene en los datos (supuestos, estado de resultados, unidades, mensual y caja). La proyección a varios años y el valor (VPN, TIR, payback) son del módulo Planeación financiera: si preguntan por eso, indícales que lo consulten allá. ${FUERA}` },
+  PRESUPUESTO: { nombre: 'Presupuesto', sistema: `Estás en el módulo Presupuesto: respondes sobre la versión del presupuesto que viene en los datos (supuestos, estado de resultados, unidades, mensual y caja). El ingreso de matrícula es el que calcula Planeación académica con la programación académica (supuestos.ingresoAcademico); no hables de un «ingreso del modelo». La comparación con el presupuesto del equipo financiero está en Evaluación del equipo. La proyección a varios años y el valor (VPN, TIR, payback) son del módulo Planeación financiera: si preguntan por eso, indícales que lo consulten allá. ${FUERA}` },
   EJECUCION: { nombre: 'Ejecución presupuestal', contexto: (...a) => contextoEjecucion(...a),
     sistema: `Estás en el módulo Ejecución presupuestal: respondes sobre la ejecución del año frente al presupuesto (real contra presupuesto a la fecha, por rubro, por mes y por unidad, con sus semáforos). El reparto por unidad puede ser aproximado cuando el balance no trae centro de costos; dilo cuando importe. ${FUERA}` },
   ACADEMICA: { nombre: 'Planeación académica', contexto: (db, actor) => contextoAcademica(db, actor),
@@ -67,14 +67,14 @@ const NOMBRES_RUBRO = { NET: 'Ingreso neto', CD: 'Costos directos', PRESTACION: 
 const NOMBRES_UNIDAD = { PRE: 'Pregrado Sabaneta', POS: 'Especializaciones', MAE: 'Maestrías', PLUS: 'Plus', EXT: 'Extensión', URE: 'URE', BAQ: 'Barranquilla' };
 
 const SISTEMA_LECTURA = `Eres el analista financiero de Finantia, la plataforma de presupuesto de la Institución Universitaria CEIPA (Medellín, Colombia).
-Reescribes la evaluación del presupuesto que propone el equipo financiero frente al modelo de Finantia, con las cifras vigentes que vienen en el mensaje. La lee la Rectoría para decidir.
-- Español claro y directo, en frases completas, sin relleno. Cifras en millones de pesos colombianos con separador de miles (por ejemplo $5.203 M). Diferencia = equipo − modelo.
+Reescribes la evaluación del presupuesto que propone el equipo financiero frente a Finantia, con las cifras vigentes que vienen en el mensaje. La lee la Rectoría para decidir.
+- Español claro y directo, en frases completas, sin relleno. Cifras en millones de pesos colombianos con separador de miles (por ejemplo $5.203 M). Diferencia = equipo − Finantia. Nunca digas «modelo»: di «Finantia» y, para el ingreso, «Planeación académica».
 - Formato para leer de un vistazo (se muestra en pantalla con viñetas). Solo texto plano: sin asteriscos, sin negritas, sin títulos con #.
-  · Lectura de cada rubro, de cada unidad y explicación de cada partida: primera línea = titular corto (máximo 15 palabras) con la diferencia y su sentido, por ejemplo «Equipo $1.142 M por debajo del modelo». Debajo, de dos a cuatro líneas que empiezan con «- », una causa por línea con su monto, por ejemplo «- Especializaciones: −$1.372 M, menos estudiantes nuevos en el segundo intake». Si la diferencia es menor de $50 M, solo el titular «Coinciden (diferencia de $X M)».
+  · Lectura de cada rubro, de cada unidad y explicación de cada partida: primera línea = titular corto (máximo 15 palabras) con la diferencia y su sentido, por ejemplo «Equipo $1.142 M por debajo de Planeación académica». Debajo, de dos a cuatro líneas que empiezan con «- », una causa por línea con su monto, por ejemplo «- Especializaciones: −$1.372 M, menos estudiantes nuevos en el segundo intake». Si la diferencia es menor de $50 M, solo el titular «Coinciden (diferencia de $X M)».
   · Observaciones: título corto; el texto es una línea de contexto y luego líneas «- » con los hechos y su cifra; la última «- Acción: …» dice qué hacer y quién.
   · Conclusiones: de cuatro a seis. Cada una: titular de una línea y de una a tres líneas «- » con el sustento; cuando haya algo que decidir, una línea «- Decisión: …». La primera, la brecha del resultado neto y sus causas principales.
 - Di de dónde sale cada diferencia (precio, estudiantes, descuento, nómina sin vacantes ni cargos nuevos, cátedra, una partida concreta…) usando solo los datos recibidos.
-- El ingreso del modelo es el que calcula Planeación académica (estudiantes por programa y periodo, precio y descuento facturados); el del equipo es su propia proyección.
+- Solo hay dos ingresos: el de Planeación académica (programación académica: estudiantes por programa y periodo, precio y descuento facturados), que es el de Finantia, y el del equipo, que es su propia proyección. Derechos pecuniarios, Plus, extensión, URE y posgrado de Barranquilla, que Planeación académica no calcula, son otros ingresos de Finantia.
 - Usa las lecturas anteriores como guía de causas, pero corrige toda cifra que ya no sea la vigente y no repitas causas que los datos ya no sostienen.
 - Observaciones de gobierno y control: conserva las que siguen vigentes (son sobre cómo se arma el presupuesto, no solo cifras), actualiza sus cifras y quita las que ya no aplican. Puedes añadir una si los datos la muestran.
 - No inventes cifras ni causas que no estén en los datos. Si algo no se puede explicar con lo recibido, dilo.
@@ -101,12 +101,12 @@ export function contextoLectura({ ev, v, R, netU, modeloPartida }, escenario) {
   delete sup.metasPrograma; delete sup.metasPosgrado;
   return {
     version: { numero: v.numero, nombre: v.nombre, estado: v.estado }, escenario,
-    notaModelo: 'nominaPlan.modo «cont» = nómina sin vacantes ni cargos nuevos. ingresoAcademico = ingreso de Planeación académica (Moderado) que usa el modelo.',
-    rubros: ev.rubros.map(r => { const e = mill(r.equipo), m = mill(R.eerr?.[r.clave]); return { clave: r.clave, nombre: NOMBRES_RUBRO[r.clave], equipo: e, modelo: m, diferencia: d(e, m), lecturaAnterior: r.lectura || '' }; }),
-    unidades: ev.unidades.map(u => { const e = mill(u.equipo), m = mill(netU[EV.UNIDADES.indexOf(u.unidad)]); return { unidad: u.unidad, nombre: NOMBRES_UNIDAD[u.unidad], ingresoNetoEquipo: e, ingresoNetoModelo: m, diferencia: d(e, m), lecturaAnterior: u.lectura || '' }; }),
-    partidas: ev.partidas.map(p => { const e = mill(p.equipo), m = mill(modeloPartida(p)); return { codigo: p.codigo, rubro: p.rubro, equipo: e, modelo: m, diferencia: d(e, m), explicacionAnterior: p.explicacion || '' }; }),
+    nota: 'nominaPlan.modo «cont» = nómina sin vacantes ni cargos nuevos. ingresoAcademico = ingreso de Planeación académica (Moderado) que usa Finantia.',
+    rubros: ev.rubros.map(r => { const e = mill(r.equipo), m = mill(R.eerr?.[r.clave]); return { clave: r.clave, nombre: NOMBRES_RUBRO[r.clave], equipo: e, finantia: m, diferencia: d(e, m), lecturaAnterior: r.lectura || '' }; }),
+    unidades: ev.unidades.map(u => { const e = mill(u.equipo), m = mill(netU[EV.UNIDADES.indexOf(u.unidad)]); return { unidad: u.unidad, nombre: NOMBRES_UNIDAD[u.unidad], ingresoNetoEquipo: e, ingresoNetoFinantia: m, diferencia: d(e, m), lecturaAnterior: u.lectura || '' }; }),
+    partidas: ev.partidas.map(p => { const e = mill(p.equipo), m = mill(modeloPartida(p)); return { codigo: p.codigo, rubro: p.rubro, equipo: e, finantia: m, diferencia: d(e, m), explicacionAnterior: p.explicacion || '' }; }),
     observacionesAnteriores: ev.observaciones, conclusionesAnteriores: ev.conclusiones,
-    modeloPorUnidad: Object.fromEntries(EV.UNIDADES.map((k, i) => [k, millObj(R.eerrUnidades?.[i])])),
+    finantiaPorUnidad: Object.fromEntries(EV.UNIDADES.map((k, i) => [k, millObj(R.eerrUnidades?.[i])])),
     claves: 'IB ingreso bruto, DS descuentos, NET ingreso neto, C cátedra, N nómina, OI otros ingresos, RN resultado neto.',
     supuestosDeLaVersion: sup
   };

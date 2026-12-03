@@ -79,9 +79,9 @@ export async function vNomina(c, v, escenario, ctx = {}) {
       ${mod.editar ? ` <button class="btn peligro" type="button" id="retirar-nomina" data-id="${d.carga.id}">Retirar</button>` : ''}</p>` : '<p class="nota">Todavía no hay nómina cargada para este ejercicio.</p>'}
     ${subir}</div>
     ${d.personas ? '<div class="tarjeta" id="plan-personas"></div>' : ''}
-    ${d.carga ? `<div class="tarjeta"><h3>Nómina cargada frente al modelo · ${escenario}</h3>
-      <p class="nota">Millones de pesos. La nómina del modelo es la que lleva cada rubro del estado de resultados en esta versión; en 4.1 no incluye la cátedra (${Mn(R.tot.C)} M), que no se carga por cargo.</p>
-      <div class="tabla-cont"><table><thead><tr><th>Rubro</th><th>Personas</th><th>Nómina cargada</th><th>Nómina del modelo</th><th>Diferencia</th></tr></thead><tbody>
+    ${d.carga ? `<div class="tarjeta"><h3>Nómina cargada frente a la versión · ${escenario}</h3>
+      <p class="nota">Millones de pesos. La nómina de la versión es la que lleva cada rubro del estado de resultados en esta versión; en 4.1 no incluye la cátedra (${Mn(R.tot.C)} M), que no se carga por cargo.</p>
+      <div class="tabla-cont"><table><thead><tr><th>Rubro</th><th>Personas</th><th>Nómina cargada</th><th>Nómina en la versión</th><th>Diferencia</th></tr></thead><tbody>
       ${porRubro.filter(r => r.costo || nomModelo(r.k)).map(r => { const m = nomModelo(r.k); return `<tr><td>${esc(r.t)}</td><td>${n1(r.personas)}</td><td>${Mn(r.costo)}</td><td>${Mn(m)}</td><td class="${clsM(r.costo - m)}">${Mn(r.costo - m)}</td></tr>`; }).join('')}
       <tr class="total"><td>Total</td><td>${n1(tot.personas)}</td><td>${Mn(tot.costo)}</td><td>${Mn(totModelo)}</td><td class="${clsM(tot.costo - totModelo)}">${Mn(tot.costo - totModelo)}</td></tr>
       </tbody></table></div></div>
@@ -148,7 +148,7 @@ export async function vEvaluacion(c, v, escenario) {
   try { ({ evaluacion: ev, redaccion } = await api('GET', `/api/presupuesto/ejercicios/${anio}/evaluacion`)); }
   catch (e) { c.innerHTML = `<div class="tarjeta"><h2>Evaluación del presupuesto del equipo</h2><p class="nota neg">${esc(e.message)}</p></div>`; return; }
   const cargar = mod.editar ? `<h3>${ev ? 'Reemplazar la evaluación' : 'Cargar la evaluación'}</h3>
-    <p class="nota">Suba el Excel del presupuesto del equipo (.xlsx, máximo 30 MB). Se leen la hoja <b>Escenarios</b> (filas «Inductor» y partidas CP…, columna «Presupuesto ${anio} … costos y gastos ajustados») y la hoja <b>Ingresos</b> (bloque ${anio}, columnas Sabaneta y Barranquilla). La columna Modelo se recalcula sola con la versión que esté viendo. Las lecturas, las observaciones y las conclusiones del análisis se conservan. También acepta el archivo JSON de la evaluación completa.</p>
+    <p class="nota">Suba el Excel del presupuesto del equipo (.xlsx, máximo 30 MB). Se leen la hoja <b>Escenarios</b> (filas «Inductor» y partidas CP…, columna «Presupuesto ${anio} … costos y gastos ajustados») y la hoja <b>Ingresos</b> (bloque ${anio}, columnas Sabaneta y Barranquilla). La columna Finantia se recalcula sola con la versión que esté viendo. Las lecturas, las observaciones y las conclusiones del análisis se conservan. También acepta el archivo JSON de la evaluación completa.</p>
     <form class="formfila" id="cargar-ev"><label class="campo">Archivo Excel o JSON<input type="file" name="f" required accept=".xlsx,.json"></label><button class="btn primario" type="submit">Cargar</button></form>
     <div id="ev-avisos"></div>` : '';
   if (!ev) {
@@ -171,20 +171,20 @@ export async function vEvaluacion(c, v, escenario) {
       : '<p class="nota">Para actualizar la lectura con Finantia, el asistente debe estar configurado en este servidor.</p>') : '';
     const fila = (t, tipo, eq, mo, lectura) => `<tr class="${tipo}"><td>${esc(t)}</td><td class="${cls(eq)}">${Mn(eq)}</td><td class="${cls(mo)}">${Mn(mo)}</td><td class="${clsM(eq - mo)}">${dif(eq - mo)}</td><td class="izq lectura">${rico(lectura)}</td></tr>`;
     const totEq = ev.unidades.reduce((s, u) => s + u.equipo, 0), totMo = ev.unidades.reduce((s, u) => s + (U[units.indexOf(u.unidad)]?.NET || 0), 0);
-    c.innerHTML = `<div class="tarjeta"><h2>Presupuesto del equipo frente al modelo · ${anio}</h2>
-      <p class="nota">Millones de pesos; diferencia = equipo − modelo. La columna Modelo es esta versión en el escenario ${escenario}.${ev.referencia ? ' ' + esc(ev.referencia) : ''}</p>
+    c.innerHTML = `<div class="tarjeta"><h2>Presupuesto del equipo frente a Finantia · ${anio}</h2>
+      <p class="nota">Millones de pesos; diferencia = equipo − Finantia. La columna Finantia es esta versión en el escenario ${escenario}; su ingreso es el que calcula Planeación académica con la programación académica.${ev.referencia ? ' ' + esc(ev.referencia) : ''}</p>
       <p class="nota">Cargada por ${esc(ev.cargadoPor)} el ${fecha(ev.cargadoEn)}</p>
       ${lect}${boton}
-      <div class="tabla-cont"><table><thead><tr><th>Concepto</th><th>Equipo</th><th>Modelo</th><th>Diferencia</th><th class="izq">Lectura</th></tr></thead><tbody>
+      <div class="tabla-cont"><table><thead><tr><th>Concepto</th><th>Equipo</th><th>Finantia</th><th>Diferencia</th><th class="izq">Lectura</th></tr></thead><tbody>
         ${rubrosEquipo(ev.rubros).map(r => fila(RUBROS_EV[r.clave][0], RUBROS_EV[r.clave][1], r.equipo, m[r.clave], r.lectura)).join('')}
       </tbody></table></div></div>
-      ${ev.unidades.length ? `<div class="tarjeta"><h3>Ingresos netos por unidad</h3><div class="tabla-cont"><table><thead><tr><th>Unidad</th><th>Equipo</th><th>Modelo</th><th>Diferencia</th><th class="izq">Explicación</th></tr></thead><tbody>
+      ${ev.unidades.length ? `<div class="tarjeta"><h3>Ingresos netos por unidad: equipo frente a Planeación académica</h3><div class="tabla-cont"><table><thead><tr><th>Unidad</th><th>Equipo</th><th>Planeación académica</th><th>Diferencia</th><th class="izq">Explicación</th></tr></thead><tbody>
         ${ev.unidades.map(u => fila(nombres[units.indexOf(u.unidad)] || u.unidad, '', u.equipo, U[units.indexOf(u.unidad)]?.NET, u.lectura)).join('')}
         ${fila('Total ingresos netos', 'total', totEq, totMo, '')}
       </tbody></table></div></div>` : ''}
       ${ev.partidas.length ? `<div class="tarjeta"><h3>Partidas por proceso con diferencia</h3>
-        <p class="nota">Millones de pesos. La columna Modelo suma las líneas del modelo de cada proceso (nómina, costo, licencias…) en esta versión y el escenario ${escenario}${partidas.some(p => !p.vivo) ? '; las marcadas con * son la cifra del momento del análisis' : ''}.</p>
-        <div class="tabla-cont"><table><thead><tr><th>Código</th><th class="izq">Rubro</th><th>Equipo</th><th>Modelo</th><th>Diferencia</th><th class="izq">Explicación</th></tr></thead><tbody>
+        <p class="nota">Millones de pesos. La columna Finantia suma las líneas de cada proceso (nómina, costo, licencias…) en esta versión y el escenario ${escenario}${partidas.some(p => !p.vivo) ? '; las marcadas con * son la cifra del momento del análisis' : ''}.</p>
+        <div class="tabla-cont"><table><thead><tr><th>Código</th><th class="izq">Rubro</th><th>Equipo</th><th>Finantia</th><th>Diferencia</th><th class="izq">Explicación</th></tr></thead><tbody>
         ${partidas.map(p => `<tr><td>${esc(p.codigo)}</td><td class="izq">${esc(p.rubro)}</td><td>${Mn(p.equipo)}</td><td>${Mn(p.modelo)}${p.vivo ? '' : ' *'}</td><td class="${clsM(p.equipo - p.modelo)}">${dif(p.equipo - p.modelo)}</td><td class="izq lectura">${rico(p.explicacion)}</td></tr>`).join('')}
         </tbody></table></div></div>` : ''}
       ${ev.observaciones.length ? `<div class="tarjeta"><h3>Observaciones de gobierno y control</h3><dl class="obs">${ev.observaciones.map(o => `<dt>${esc(o.titulo)}</dt><dd>${rico(o.texto)}</dd>`).join('')}</dl></div>` : ''}
@@ -222,7 +222,7 @@ function estadoLectura(ev, v, escenario, eerr, netU, moP, nombres, units) {
   if (L.escenario !== escenario) motivos.push(`se escribió con el escenario ${esc(L.escenario || '?')} y está viendo el ${escenario}`);
   const cambios = cambiosLectura(L.cifras, cifrasLectura(ev, eerr, netU, moP));
   if (cambios.length) {
-    const top = cambios.slice(0, 4).map(x => `${x.lado === 'modelo' ? 'Modelo' : 'Equipo'} · ${esc(nombre(x.clave))}: ${x.antes == null ? '—' : nf0.format(x.antes)} → ${x.ahora == null ? '—' : nf0.format(x.ahora)}`).join('; ');
+    const top = cambios.slice(0, 4).map(x => `${x.lado === 'modelo' ? 'Finantia' : 'Equipo'} · ${esc(nombre(x.clave))}: ${x.antes == null ? '—' : nf0.format(x.antes)} → ${x.ahora == null ? '—' : nf0.format(x.ahora)}`).join('; ');
     motivos.push(`cambiaron ${cambios.length} cifra${cambios.length === 1 ? '' : 's'} (millones): ${top}${cambios.length > 4 ? '…' : ''}`);
   }
   const cuando = `V${L.version ?? '?'} · ${esc(L.escenario || '?')}, el ${fecha(L.fecha)}${L.por ? ` por ${esc(L.por)}` : ''}`;
