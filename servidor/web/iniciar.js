@@ -81,6 +81,19 @@ if (process.env.FINANTIA_SUPERUSUARIO_INICIAL) {
   if (k && Buffer.from(k, 'base64').length !== 32) console.warn('Aviso: FINANTIA_LLAVE_NOMINA no son 32 bytes en base64; la nómina por cargo queda apagada');
 }
 crearServidor(db).listen(puerto, () => console.log(`Finantia 2.0 en http://localhost:${puerto}`));
+/* El ingreso del presupuesto es el de Planeación académica: al arrancar (después de cada deploy) los borradores de los
+   ejercicios abiertos se ponen al día, para que todos vean el mismo ingreso aunque nadie haya editado nada todavía. */
+if (process.env.FINANTIA_DEMO !== '1') setTimeout(async () => {
+  try {
+    const { sincronizarIngresoAcademico } = await import('../presupuesto/servicio.js');
+    const su = (await db.query('SELECT id FROM usuario WHERE es_superusuario ORDER BY id LIMIT 1')).rows[0];
+    if (!su) return;
+    for (const { anio } of (await db.query("SELECT anio FROM ejercicio WHERE estado = 'ABIERTO' ORDER BY anio")).rows) {
+      const c = await sincronizarIngresoAcademico(db, Number(su.id), Number(anio));
+      if (c.length) console.log(`Ingreso de Planeación académica puesto al día en ${anio}: versiones ${c.join(', ')}`);
+    }
+  } catch (e) { console.error('No se pudo poner al día el ingreso de Planeación académica: ' + e.message); }
+}, 3000);
 /* Copia de Ejecución a producción (solo sitio de pruebas): con FINANTIA_COPIAR_EJECUCION_A (dirección de la base de
    producción) copia los meses del año FINANTIA_COPIAR_EJECUCION_ANIO (por defecto 2026), con sus terceros cifrados.
    Va después de abrir el puerto y mes por mes, para que el sitio arranque aunque la copia tarde o falle.
