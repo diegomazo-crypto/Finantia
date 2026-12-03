@@ -48,3 +48,13 @@ test('M6: el flujo de caja mensual toma capex, caja inicial y caja mínima de Pl
   assert.equal(c.mesesBajoMinimo, c.meses.filter(m => m.SF < 3000e6).length);
   assert.equal(c.cajaMinima, 3000e6);
 });
+
+test('M2: con la foto de Planeación académica, la diferencia en cambio de 2026E sale de los otros ingresos', async () => {
+  const { difCambioOI } = await import('../motor/presupuesto.js');
+  const fx = difCambioOI(datos), tot = fx.reduce((a, b) => a + b, 0);
+  assert.ok(tot > 500e6 && tot < 700e6, `diferencia en cambio 2026E ${tot}`);
+  const sin = crearModelo(datos), con = crearModelo(datos, { ingresoAcademico: { unidades: { 0: foto(0) }, oiFx: fx } });
+  const p = sin.params.Moderado, a = sin.run(p).units, b = con.run(p).units;
+  for (const i of [1, 3, 6]) assert.ok(Math.abs(a[i].OI - b[i].OI - fx[i] * (1 + p.ipc)) < 1, `unidad ${i}`);
+  assert.ok(Math.abs(con.escenario('Moderado').proyeccion.rows[2].OI - sin.escenario('Moderado').proyeccion.rows[2].OI) > 100e6, 'también en 2028–2031');
+});

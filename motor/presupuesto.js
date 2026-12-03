@@ -55,6 +55,18 @@ export function otros2026(datos, i, { esp = false, mae = false } = {}) {
   const tIB = comp.reduce((a, c) => a + c.ib, 0), tDS = comp.reduce((a, c) => a + c.ds, 0);
   return tIB > 0 ? { comp, ib: tIB, ds: tDS, desc: tDS / tIB } : null;
 }
+/**
+ * Diferencia en cambio (realizada y no realizada) dentro de los otros ingresos 2026E, por unidad. El auxiliar no la trae por
+ * unidad, así que se reparte en proporción a los otros ingresos de cada una. null si la base no trae el detalle por cuenta.
+ */
+export function difCambioOI(datos) {
+  const li = datos.L.findIndex(l => l[1] === 'OI'), DD = datos.DD && datos.DD[li], H = datos.H;
+  if (!DD || !datos.CTN) return null;
+  const T = H.OI.reduce((a, b) => a + b, 0), porUnidad = H.OI.map(() => 0);
+  let general = 0;
+  for (const e of DD) if (/diferencia en cambio/i.test((datos.CTN[e[2]] || []).join(' '))) { if (e[0] >= 0) porUnidad[e[0]] += e[3] * H.OI[e[0]]; else general += e[3] * T; }
+  return H.OI.map((v, i) => porUnidad[i] + (T ? general * v / T : 0));
+}
 /** ¿La cuenta de la unidad i es matrícula de núcleo, la que calcula Planeación académica? (no derechos, inscripciones, Escuela…) */
 export function esMatriculaNucleo(i, nombre) {
   if (/derechos|inscrip/i.test(nombre)) return false;
@@ -276,7 +288,9 @@ export function compute(p, H, opts = {}) {
     const net26 = H.IB[i] - H.DS[i];
     const nf = net26 ? NET / net26 : 1;
     const esicV = opts.esic != null ? opts.esic : FIXED.esic.ventas * FIXED.esic.pct;
-    const OI = H.OI[i] * (1 + ipc) + (i === 0 ? esicV : 0);
+    /* sin la diferencia en cambio de 2026E (auditoría M2, decisión de Diego 2026-12-03): no es un ingreso que se repita */
+    const oiFx = opts.oiFx ? opts.oiFx[i] || 0 : 0;
+    const OI = (H.OI[i] - oiFx) * (1 + ipc) + (i === 0 ? esicV : 0);
     const NK = nomK(); const N = opts.planUnits ? opts.planUnits[i] : NK.arr * (H.N[i] * (1 + NK.k * ipc) + H.NS[i] * NK.k * (sm - ipc));
     let C = H.C[i] * (1 + cat) * volC;
     if (i === 0) C = Math.max(0, H.C[0] - Dc.catSab26) * (1 + cat) * volC + docSab;
@@ -293,7 +307,7 @@ export function compute(p, H, opts = {}) {
     const TC = N + C + Vv + VI + FX + F;
     const EBITDA = NET + OI - TC;
     const RN = EBITDA - DA;
-    u.push({ IB, DS, NET, OI, N, C, V: Vv, VI, FX, F, TC, EBITDA, DA, RN, desc: IB ? DS / IB : d, descModelo: d, IBmodelo: IBm, academica: !!(A && s > 0), parte: s, IBpa, DSpa, IBot, DSot, descOtros: dOt, compOtros: comps, otrosCargados: !!(O && s < 1 && (O.bruto != null || (comps && comps.some(c => c.cargado)))), vol: volC, volIngreso: vol[i], volN: volN[i], nf, cin27, Cprog, Cment, ahorroTC: ahorroTC[i] * adj, tcExtra: tcX[i] || 0, catedraPA: !!cpa[i], docRegla: i === 0 ? catSab + mentors : i === 6 ? catBaq : 0 });
+    u.push({ IB, DS, NET, OI, N, C, V: Vv, VI, FX, F, TC, EBITDA, DA, RN, desc: IB ? DS / IB : d, descModelo: d, IBmodelo: IBm, academica: !!(A && s > 0), parte: s, IBpa, DSpa, IBot, DSot, descOtros: dOt, compOtros: comps, otrosCargados: !!(O && s < 1 && (O.bruto != null || (comps && comps.some(c => c.cargado)))), vol: volC, volIngreso: vol[i], volN: volN[i], nf, cin27, Cprog, Cment, ahorroTC: ahorroTC[i] * adj, tcExtra: tcX[i] || 0, catedraPA: !!cpa[i], docRegla: i === 0 ? catSab + mentors : i === 6 ? catBaq : 0, oiFx });
   }
   const tot = {};
   ['IB', 'DS', 'NET', 'OI', 'N', 'C', 'V', 'VI', 'FX', 'F', 'TC', 'EBITDA', 'DA', 'RN'].forEach(k => (tot[k] = sum(u.map(x => x[k]))));
