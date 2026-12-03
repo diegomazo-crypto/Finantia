@@ -58,3 +58,15 @@ test('M2: con la foto de Planeación académica, la diferencia en cambio de 2026
   for (const i of [1, 3, 6]) assert.ok(Math.abs(a[i].OI - b[i].OI - fx[i] * (1 + p.ipc)) < 1, `unidad ${i}`);
   assert.ok(Math.abs(con.escenario('Moderado').proyeccion.rows[2].OI - sin.escenario('Moderado').proyeccion.rows[2].OI) > 100e6, 'también en 2028–2031');
 });
+
+test('M1: con la foto de Planeación académica, quienes ganan hasta 2 SMMLV siguen el SMMLV del escenario', async () => {
+  const { smPlanF } = await import('../motor/presupuesto.js');
+  const sin = crearModelo(datos), con = crearModelo(datos, { ingresoAcademico: { unidades: { 0: foto(0) } } });
+  const N = (m, e) => m.run(m.params[e]).tot.N, G = (m, e) => m.escenario(e).pyg.tot;
+  assert.ok(Math.abs(N(sin, 'Pesimista') - N(sin, 'Optimista')) < 1, 'sin la foto, igual al Excel v21');
+  assert.ok(Math.abs(N(con, 'Moderado') - N(sin, 'Moderado')) < 1, 'el Moderado (9,5 %) no cambia');
+  assert.ok(N(con, 'Pesimista') > N(con, 'Moderado') && N(con, 'Moderado') > N(con, 'Optimista'));
+  const ns = con.run(con.params.Pesimista).tot.N - N(sin, 'Pesimista');
+  assert.ok(ns > 0 && Math.abs(ns / smPlanF(0.12) - (N(con, 'Optimista') - N(sin, 'Optimista')) / smPlanF(0.07)) < 1, 'proporcional a la variación del SMMLV');
+  for (const e of ['Pesimista', 'Optimista']) assert.ok(Math.abs(G(con, e).RN - con.run(con.params[e]).tot.RN) < 1, `${e}: estado de resultados por línea = total`);
+});

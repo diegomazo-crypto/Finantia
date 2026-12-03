@@ -11,6 +11,8 @@
 export const ESCS = ['Pesimista', 'Moderado', 'Optimista'];
 
 export const FIXED = {
+  /* SMMLV 2027 con el que el equipo armó el plan de nómina por persona (Moderado, Excel v21) */
+  smPlan: 0.095,
   shareNew: [0.30, 0.55, 0.50, 0.50, 1.0, 1.0, 0.30],
   /* % del ingreso bruto al que se aplica el volumen de estudiantes (Supuestos 2.6b): Barranquilla solo pregrado */
   volShare: [1, 1, 1, 1, 1, 1, 0.6817577359],
