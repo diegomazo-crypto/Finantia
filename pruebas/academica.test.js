@@ -410,7 +410,7 @@ describe('Servicio de planeación académica', () => {
       { rubro: 'Docentes', proceso: 'Docentes Medio Tiempo Sabaneta', cargo: 'Docente medio tiempo', continuan: 2, nuevos: 0, vacantes: 0, costo_anual: 1 },
       { rubro: 'Admin', proceso: 'Rectoría', cargo: 'Asistente', continuan: 1, nuevos: 0, vacantes: 0, costo_anual: 1 }];
     await AC.subirPlanta(db, su, { nombre: 'nomina.csv', contenido: Buffer.from(csv(nom)) });
-    await assert.rejects(AC.guardarEntrada(db, su, 'supuestos', { pausa: 2 }), /pausa/);
+    await assert.rejects(AC.guardarEntrada(db, su, 'supuestos', { pausa: 2 }), /reserva de cupo/);
     await assert.rejects(AC.guardarEntrada(db, su, 'supuestos', { valorFacturado: { Barranquilla: 5 } }), /facturado/);
     await assert.rejects(AC.guardarEntrada(db, su, 'supuestos', { regresoPorTiempo: { 1: 0.3 } }), /tramo/);
     await assert.rejects(AC.guardarEntrada(db, su, 'supuestos', { posgrado: { nuevas: [{ tipo: 'DOCTORADO', bloques: 1 }] } }), /Cohorte/);

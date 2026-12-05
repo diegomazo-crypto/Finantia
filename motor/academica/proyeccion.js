@@ -3,7 +3,7 @@
  *
  * Cada periodo de 8 semanas:
  *  1. Entran los nuevos (tabla de metas comerciales por programa e intake; la jornada sale de la mezcla de los nuevos del año en curso).
- *  2. Cada estudiante activo se matricula o entra en reserva (pausa). Quien está en reserva tiene una sola oportunidad de volver,
+ *  2. Cada estudiante activo se matricula o entra en reserva de cupo. Quien está en reserva tiene una sola oportunidad de volver,
  *     el periodo siguiente, con la tasa de recuperación (es lo que se mide: ausente en p+1 que vuelve en p+2); si no vuelve,
  *     sale (noVuelven; en el resumen por periodo se suma a los desertores). Con `regresoPorTiempo`, en cambio, el regreso es
  *     escalonado: cada periodo en reserva vuelve con la tasa del tramo de periodos que lleva por fuera, y si no vuelve sigue en reserva. Los que ya están en reserva siguen en reserva el periodo en curso
@@ -21,7 +21,7 @@ import { JORNADAS, tramoFuera, claveNucleo, EQUIVALENCIAS_NUCLEOS } from './base
 
 /* Tasas medidas con la facturación 2026 cruzada con la historia (análisis del 2026-12-05, adoptado por Diego):
    deserción por periodo de los antiguos por jornada; los nuevos desertan en su primer periodo con la tasa de su sede
-   (quien paga y no aprueba nada no aparece en la historia); pausa = no paga el periodo siguiente sin retirarse;
+   (quien paga y no aprueba nada no aparece en la historia); reserva de cupo (pausa) = no paga el periodo siguiente sin retirarse;
    regreso con un periodo por fuera = el de la facturación (los demás tramos, los medidos en la historia);
    pérdida = núcleos perdidos por quienes siguen (listado 1-2026). */
 export const FUENTE_TASAS = 'facturacion-2026';

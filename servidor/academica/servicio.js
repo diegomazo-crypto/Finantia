@@ -227,7 +227,7 @@ function validarSupuestos(s) {
     const x = s[c][j];
     if ((c === 'tope' || c === 'minimo') ? !(Number.isInteger(x) && x >= 1 && x <= 500) : !tasa(x)) falla(DATOS_INVALIDOS, `Valor inválido en ${c} ${j}`);
   }
-  for (const c of ['pausa', 'recuperacion']) if (s[c] != null && !tasa(s[c])) falla(DATOS_INVALIDOS, `Valor inválido en ${c}`);
+  for (const c of ['pausa', 'recuperacion']) if (s[c] != null && !tasa(s[c])) falla(DATOS_INVALIDOS, `Valor inválido en ${c === 'pausa' ? 'reserva de cupo' : c}`);
   if (s.desercionNuevo != null) {
     if (typeof s.desercionNuevo !== 'object' || Array.isArray(s.desercionNuevo)) falla(DATOS_INVALIDOS, 'Deserción de nuevos inválida');
     for (const [u, x] of Object.entries(s.desercionNuevo)) if (!['Sabaneta', 'Barranquilla'].includes(u) || !tasa(x)) falla(DATOS_INVALIDOS, `Deserción de nuevos inválida: ${u}`);

@@ -247,7 +247,7 @@ function tasasHistoricas({ listado, porDoc, P, periodoListado, periodoActual }) 
  * tienen dos periodos siguientes cerrados):
  *  - deserta: p es su última nota normal, está RETIRADO y no se graduó (le falta más de un núcleo del plan);
  *  - se gradúa: p es su última nota y está RETIRADO con el plan completo (o le falta uno);
- *  - ausente: no tiene nota en p+1 sin haber desertado ni haberse graduado (pausa o pérdida de todo lo cursado);
+ *  - ausente: no tiene nota en p+1 sin haber desertado ni haberse graduado (reserva de cupo o pérdida de todo lo cursado);
  *  - regresa: de los ausentes, los que tienen nota en p+2.
  * Regreso por tiempo por fuera: para cada estudiante sin nota en p que ya tenía notas antes, no graduado y no retirado
  * antes de p+1 (por FECHA_RETIRO; sin fecha, un retirado no cuenta), la proporción que tiene nota en p+1, según los
