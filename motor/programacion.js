@@ -4,7 +4,7 @@
  * cambios de fórmula.
  */
 import { SEGS } from './parametros.js';
-import { GRP, TOPE } from './presupuesto.js';
+import { GRP, TOPE, tamanoEntero, OPCIONES_MOTOR } from './presupuesto.js';
 
 const clone = o => JSON.parse(JSON.stringify(o));
 
@@ -29,7 +29,7 @@ export function optimizarProgramacion(run, p, min = {}) {
   const segmentos = [];
   ['pres', 'virt', 'baq'].forEach(m => ['c', 'e'].forEach(t => {
     const k = m + '_' + t, rows = SEGS.filter(x => x[0] === m && x[1] === t), J = rows.reduce((a, x) => a + x[2], 0), E = rows.reduce((a, x) => a + x[3], 0), S1 = Math.min(s3.grp[k], TP[m]);
-    segmentos.push({ k, estudiantes: E, tamanoHoy: GRP[k], tamanoOpt: S1, gruposHoy: J, gruposOpt: J * GRP[k] / S1, tope: TP[m] });
+    segmentos.push({ k, estudiantes: E, tamanoHoy: tamanoEntero(GRP[k]), tamanoMedioHoy: GRP[k], tamanoOpt: tamanoEntero(S1), gruposHoy: J, gruposOpt: OPCIONES_MOTOR.gruposEnteros ? Math.ceil(E / tamanoEntero(S1) - 1e-9) : J * GRP[k] / S1, tope: TP[m] });
   }));
   return {
     catedra: [c0, c1, c2, c3],

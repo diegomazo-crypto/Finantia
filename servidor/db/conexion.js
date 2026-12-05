@@ -47,7 +47,14 @@ export async function conectar(url = process.env.DATABASE_URL) {
   const { default: pg } = await import('pg');
   pg.types.setTypeParser(20, v => Number(v));      /* bigint → número (los id caben) */
   pg.types.setTypeParser(1700, v => Number(v));    /* numeric → número */
-  return desdePool(new pg.Pool({ connectionString: url, ssl: /sslmode=disable/.test(url) ? false : { rejectUnauthorized: true } }));
+  return desdePool(new pg.Pool({ connectionString: url, ssl: usaSsl(url) ? { rejectUnauthorized: true } : false }));
+}
+
+/* La dirección interna de Render (host sin dominio, p. ej. dpg-xxxx-a) va por la red privada y no usa SSL;
+   cualquier otra exige SSL verificado, salvo sslmode=disable. */
+export function usaSsl(url) {
+  if (/sslmode=disable/.test(url)) return false;
+  try { return new URL(url).hostname.includes('.'); } catch { return true; }
 }
 
 const DIR = new URL('./migraciones/', import.meta.url);
@@ -60,6 +67,9 @@ export async function migrar(db) {
   for (const f of pendientes) {
     const sql = readFileSync(new URL(f, DIR), 'utf8');
     await db.tx(async t => {
+      /* dos servicios pueden arrancar a la vez sobre la misma base: uno espera al otro */
+      await t.query('SELECT pg_advisory_xact_lock(727001)');
+      if ((await t.query('SELECT 1 FROM migracion WHERE nombre = $1', [f])).rows.length) return;
       await t.exec(sql);
       await t.query('INSERT INTO migracion (nombre) VALUES ($1)', [f]);
     });

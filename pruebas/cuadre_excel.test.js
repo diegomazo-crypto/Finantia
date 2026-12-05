@@ -28,10 +28,12 @@ const PROY = {
 };
 /* Código del estado de resultados CEIPA según el número del renglón */
 const EERR = {
-  '1.': 'IB', '2.': 'DS', '3.': 'NET', '4.': 'CD', '4.1': 'PRESTACION', '4.2': 'ADM_ACADEMICA', '4.3': 'UNIDADES', '4.4': 'VENTAS', '5.': 'MB',
+  '1.': 'IB', '2.': 'DS', '3.': 'NET', '4.': 'CD_V', '4.1': 'PRESTACION', '4.2': 'ADM_ACADEMICA', '4.3': 'UNIDADES', '4.4': 'VENTAS', '5.': 'MB',
   '6.': 'GO', '6.1': 'TECNOLOGIA', '6.2': 'CORPORATIVO', '6.3': 'ADMINISTRATIVOS', '6.4': 'DIRECCION', '7.': 'RO', '8.': 'OTROS_INGRESOS',
   '9.': 'BANCARIOS', '10.': 'DA', '11.': 'OTROS_GASTOS', '12.': 'RN', 'Memo:': 'EBITDA', 'Resultado neto acumulado': 'ACC'
 };
+/* El Excel suma las ventas dentro de los costos directos (4.); Finantia las presenta después del margen directo. */
+const val = (o, k) => (k === 'CD_V' ? o.CD + o.VENTAS : o[k]);
 const codEERR = l => EERR[l.startsWith('Resultado neto acumulado') ? 'Resultado neto acumulado' : l.split(' ')[0]];
 const CAJA = {
   'Ingresos netos causados (P&G)': 'NETC', 'Recaudo de matrículas y derechos pecuniarios': 'REC', 'Otros ingresos': 'OIN', 'Total entradas': 'TE',
@@ -52,8 +54,8 @@ for (const esc of ESCS) {
     test('estado de resultados 2027 total y por unidad (EERR2027)', () => {
       for (const [l, v] of Object.entries(ref.eerr2027)) {
         const k = codEERR(l); assert.ok(k, `renglón sin mapear: ${l}`);
-        cuadra(x.pyg.tot[k], v.total, TOL_COP, `${esc} · ${l} · total`);
-        v.unidades.forEach((u, i) => cuadra(x.pyg.units[i][k], u, TOL_COP, `${esc} · ${l} · ${datos.names[i]}`));
+        cuadra(val(x.pyg.tot, k), v.total, TOL_COP, `${esc} · ${l} · total`);
+        v.unidades.forEach((u, i) => cuadra(val(x.pyg.units[i], k), u, TOL_COP, `${esc} · ${l} · ${datos.names[i]}`));
       }
     });
 
@@ -88,7 +90,7 @@ for (const esc of ESCS) {
     test('presupuesto mensual (Ppto2027_Mensual)', () => {
       for (const [l, vals] of Object.entries(ref.mensual)) {
         const k = codEERR(l); assert.ok(k, `renglón sin mapear: ${l}`);
-        vals.forEach((v, m) => cuadra(x.mensualPyG[m][k], v, TOL_COP, `${esc} · ${l} · ${MESES[m]}`));
+        vals.forEach((v, m) => cuadra(val(x.mensualPyG[m], k), v, TOL_COP, `${esc} · ${l} · ${MESES[m]}`));
       }
       /* el resumen mensual del simulador (gráfico) da el mismo ingreso neto y resultado */
       x.mensual.forEach((o, m) => { cuadra(o.NET, x.mensualPyG[m].NET, 1, `${esc} · resumen NET ${MESES[m]}`); cuadra(o.RN, x.mensualPyG[m].RN, 1, `${esc} · resumen RN ${MESES[m]}`); });

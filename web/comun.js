@@ -10,10 +10,13 @@ export const ROLES = { VISUALIZACION: 'Visualización', ADMINISTRACION: 'Adminis
 export const ACCIONES = {
   INGRESO: 'Ingresó', CREAR_USUARIO: 'Creó un usuario', ACTIVAR_USUARIO: 'Activó un usuario', DESACTIVAR_USUARIO: 'Desactivó un usuario', CAMBIAR_ACTIVO: 'Cambió el estado de un usuario',
   ASIGNAR_ACCESO: 'Asignó un acceso', QUITAR_ACCESO: 'Quitó un acceso', CONFIGURAR_APROBACION: 'Configuró la aprobación',
-  CARGAR_DATOS_BASE: 'Cargó datos base', CREAR_EJERCICIO: 'Abrió un ejercicio', CREAR_VERSION: 'Creó la versión', EDITAR_SUPUESTOS: 'Editó supuestos',
+  CARGAR_DATOS_BASE: 'Cargó datos base', CREAR_EJERCICIO: 'Abrió un ejercicio', CREAR_VERSION: 'Creó la versión', EDITAR_SUPUESTOS: 'Editó supuestos', INGRESO_ACADEMICO: 'Llevó al presupuesto el ingreso de Planeación académica', EDITAR_SUPUESTOS_PLANEACION: 'Editó supuestos de planeación', CREAR_CUENTA_BANCO: 'Registró una cuenta bancaria', EDITAR_CUENTA_BANCO: 'Editó una cuenta bancaria', SUBIR_EXTRACTO: 'Cargó un extracto', BORRAR_EXTRACTO: 'Borró un extracto', EDITAR_AJUSTES_CAJA: 'Editó los ajustes de caja', EDITAR_TASAS_CAMBIO: 'Editó las tasas de cambio',
   ENVIAR_REVISION: 'Envió a revisión', APROBAR: 'Aprobó', DEVOLVER: 'Devolvió', VERSION_APROBADA: 'La versión quedó aprobada', REEMPLAZAR: 'Quedó reemplazada', CAMBIAR_SUPERUSUARIO: 'Cambió superusuario', INICIALIZAR: 'Inicializó Finantia',
   SUBIR_ARCHIVO: 'Subió un archivo', RETIRAR_ARCHIVO: 'Retiró un archivo', PREGUNTAR: 'Preguntó al asistente',
-  SUBIR_NOMINA: 'Cargó la nómina por cargo', VER_NOMINA: 'Consultó la nómina por cargo', RETIRAR_NOMINA: 'Retiró la nómina por cargo', CARGAR_EVALUACION: 'Cargó la evaluación del equipo'
+  SUBIR_NOMINA: 'Cargó la nómina por cargo', VER_NOMINA: 'Consultó la nómina por cargo', RETIRAR_NOMINA: 'Retiró la nómina por cargo', CARGAR_EVALUACION: 'Cargó la evaluación del equipo',
+  GENERAR_CLAVE_PRUEBAS: 'Generó una clave del sitio de pruebas', QUITAR_CLAVE_PRUEBAS: 'Quitó una clave del sitio de pruebas',
+  SUBIR_BALANCE: 'Subió un balance de prueba', SUBIR_EGRESOS: 'Subió el auxiliar de egresos', BORRAR_EGRESOS: 'Quitó un mes del auxiliar de egresos', BORRAR_BALANCE: 'Quitó un balance de prueba', SUBIR_BASE_EJECUCION: 'Cargó la base de ejecución', BORRAR_BASE_EJECUCION: 'Quitó la base de ejecución', BORRAR_VERSION: 'Borró una versión',
+  CARGAR_BASE_ACADEMICA: 'Cargó la base académica', CARGAR_PLANTA_ACADEMICA: 'Cargó la planta docente (planeación académica)', EDITAR_SUPUESTOS_ACADEMICOS: 'Editó supuestos de planeación académica'
 };
 
 /* ---------- formatos ---------- */
@@ -45,7 +48,7 @@ export function cabeceras(extra = {}) {
  * Llama a la API. `cuerpo` es JSON salvo que sea un Blob o un File (se envía tal cual).
  * Con `{ binario: true }` devuelve un Blob (descargas).
  */
-export async function api(metodo, ruta, cuerpo, { binario = false, cab = {} } = {}) {
+export async function api(metodo, ruta, cuerpo, { binario = false, cab = {}, reintento = false } = {}) {
   const crudo = cuerpo instanceof Blob;
   const h = cabeceras(cab);
   if (cuerpo !== undefined && !crudo) h['Content-Type'] = 'application/json';
@@ -54,6 +57,8 @@ export async function api(metodo, ruta, cuerpo, { binario = false, cab = {} } = 
   if (r.ok && binario) return r.blob();
   const datos = r.status === 204 ? null : await r.json().catch(() => null);
   if (!r.ok) {
+    /* Microsoft 365: el token dura cerca de una hora; se renueva en silencio y se repite la petición una vez */
+    if (r.status === 401 && !reintento && ganchos.renovar && await ganchos.renovar().catch(() => false)) return api(metodo, ruta, cuerpo, { binario, cab, reintento: true });
     if (r.status === 401 && ruta !== '/api/ingreso') ganchos.sinSesion?.();
     const e = new Error(datos?.error || `Error ${r.status}`); e.status = r.status; throw e;
   }
@@ -74,3 +79,14 @@ export const nfMil = new Intl.NumberFormat('es-CO', { maximumFractionDigits: 0 }
 /** Pone el ancho (y la posición) de las barras después de pintar: la CSP no permite estilos en línea en el HTML. */
 export function anchos(raiz) { raiz.querySelectorAll('[data-w]').forEach(el => { el.style.width = el.dataset.w + '%'; el.style.left = (el.dataset.l || 0) + '%'; }); }
 
+
+/* Estructura del estado de resultados (orden definido por la Rectoría, dic. 2026: las ventas salen de los costos directos) */
+export const EERR = [
+  ['IB', 'Ingreso bruto', 'sub'], ['DS', 'Descuentos y becas', 'det', -1], ['NET', 'Ingreso neto', 'sub'],
+  ['PRESTACION', 'Costo de prestación del servicio', 'det'], ['ADM_ACADEMICA', 'Administración académica', 'det'], ['UNIDADES', 'Unidades de negocio', 'det'],
+  ['CD', 'Costos directos', 'sub'], ['MD', 'Margen directo', 'sub'], ['VENTAS', 'Ventas', 'det'], ['MB', 'Margen bruto', 'sub'],
+  ['TECNOLOGIA', 'Tecnología', 'det'], ['CORPORATIVO', 'Corporativo', 'det'], ['ADMINISTRATIVOS', 'Administrativos', 'det'], ['DIRECCION', 'Dirección', 'det'],
+  ['GO', 'Gastos de operación', 'sub'], ['RO', 'Resultado operacional', 'sub'],
+  ['OTROS_INGRESOS', 'Otros ingresos', 'det'], ['BANCARIOS', 'Gastos bancarios', 'det', -1], ['DA', 'Depreciación y amortización', 'det', -1], ['OTROS_GASTOS', 'Otros gastos', 'det', -1],
+  ['RN', 'Resultado neto', 'total'], ['EBITDA', 'EBITDA', 'sub']
+];
