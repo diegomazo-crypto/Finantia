@@ -11,19 +11,28 @@
  *  3. Oferta: se abre un núcleo en una jornada si su demanda de primera opción llega al mínimo; el estudiante toma el
  *     primero de sus próximos `ventana` núcleos pendientes que esté abierto en su jornada o en una alterna; si ninguno, se abre el suyo.
  *  4. Grupos = techo(estudiantes ÷ tope de la jornada).
- *  5. Aprueba (o pierde y lo repite), se gradúa al terminar o deserta con la tasa de su jornada.
+ *  5. Aprueba (o pierde y lo repite), se gradúa al terminar o deserta con la tasa de su jornada (los nuevos, en su primer
+ *     periodo, con la deserción de nuevos de su sede).
  *
  * Los estudiantes (matriculados, reserva, graduados, desertores) son el promedio de las réplicas; la programación
  * (núcleos y grupos) es la de la réplica mediana en matrículas del año objetivo, para que los grupos sean enteros.
  */
 import { JORNADAS, tramoFuera, claveNucleo, EQUIVALENCIAS_NUCLEOS } from './base.js';
 
+/* Tasas medidas con la facturación 2026 cruzada con la historia (análisis del 2026-12-05, adoptado por Diego):
+   deserción por periodo de los antiguos por jornada; los nuevos desertan en su primer periodo con la tasa de su sede
+   (quien paga y no aprueba nada no aparece en la historia); pausa = no paga el periodo siguiente sin retirarse;
+   regreso con un periodo por fuera = el de la facturación (los demás tramos, los medidos en la historia);
+   pérdida = núcleos perdidos por quienes siguen (listado 1-2026). */
+export const FUENTE_TASAS = 'facturacion-2026';
 export const SUPUESTOS_ACADEMICOS = {
-  desercion: { PD: 0.017, PN: 0.017, HN: 0.043, HV: 0.043, V: 0.043, BD: 0.047, BN: 0.047 },
-  perdida: { PD: 0.079, PN: 0.126, HN: 0.030, HV: 0.030, V: 0.077, BD: 0.035, BN: 0.035 },
-  pausa: 0.125,
-  recuperacion: 0.60,          /* ESTIMADO (no medido): de quienes entran en reserva, los que vuelven el periodo siguiente (una sola oportunidad) */
-  regresoPorTiempo: null,      /* {'1','2','3','4-5','6-10','11+'} → regreso por periodo según periodos por fuera; si se da, reemplaza la recuperación de una sola vez */
+  fuenteTasas: FUENTE_TASAS,
+  desercion: { PD: 0.029, PN: 0.062, HN: 0.026, HV: 0.048, V: 0.048, BD: 0.096, BN: 0.062 },
+  desercionNuevo: { Sabaneta: 0.170, Barranquilla: 0.216 },   /* deserción del primer periodo de los nuevos (facturación 2026) */
+  perdida: { PD: 0.023, PN: 0.031, HN: 0.022, HV: 0.033, V: 0.037, BD: 0.016, BN: 0.016 },
+  pausa: 0.122,
+  recuperacion: 0.60,          /* solo si no hay regreso por tiempo: de quienes entran en reserva, los que vuelven el periodo siguiente (una sola oportunidad) */
+  regresoPorTiempo: { '1': 0.543, '2': 0.382, '3': 0.251, '4-5': 0.183, '6-10': 0.187, '11+': 0.140 },  /* regreso por periodo según periodos por fuera */
   valorFacturado: { Sabaneta: null, Barranquilla: null }, /* bruto facturado por matrícula del año base; si se da, calibra el valor del historial */
   preciosPrograma: null,   /* facturación del año base sin ESIC por unidad, programa y jornada: {unidad: {'PROGRAMA|JORNADA': {matriculas, bruto, descuento}}} */
   notasCredito: { Sabaneta: 0.0342, Barranquilla: 0.0579 },  /* notas crédito 2026 de pregrado ÷ neto facturado sin ESIC (auditoría 2026-12-02) */
@@ -296,7 +305,7 @@ export function proyectar(base, sup = {}) {
           s.cur = -1;
           if (!s.pend.length) { s.st = 'G'; o.graduados++; f.terminan++; continue; }
         } else o.reserva++;
-        if (s.r() < S.desercion[s.seg]) { s.st = 'D'; o.desertores++; if (enr) f.desertan++; }
+        if (s.r() < ((S.desercionNuevo && s.nw === t) ? (S.desercionNuevo[s.u] ?? S.desercion[s.seg]) : S.desercion[s.seg])) { s.st = 'D'; o.desertores++; if (enr) f.desertan++; }
       }
     });
     const totObj = Object.entries(grp).reduce((a, [k, v]) => a + (k.startsWith(`${anioObjetivo}-`) ? v : 0), 0);

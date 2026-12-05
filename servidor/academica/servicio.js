@@ -21,7 +21,7 @@ import { leerXlsx, recorrerXlsx, nombresHojas, esZip } from '../presupuesto/xlsx
 import { leerCsv } from '../presupuesto/nomina.js';
 import { DEFAULTS, GMAX, FIXED } from '../../motor/parametros.js';
 import { TOPE } from '../../motor/presupuesto.js';
-import { construirBase, aObjetos, planeacionAcademica, resumenPorPeriodo, SUPUESTOS_ACADEMICOS, PARAMETROS_ASIGNACION, JORNADAS, explicarCostos, supuestosMedidos, TRAMOS_FUERA, SUBNIVELES, TIPOS_POSGRADO, SUPUESTOS_POSGRADO, CALENDARIO_PREGRADO, tablaMetas, conMetas } from '../../motor/academica/index.js';
+import { construirBase, aObjetos, planeacionAcademica, resumenPorPeriodo, SUPUESTOS_ACADEMICOS, PARAMETROS_ASIGNACION, JORNADAS, explicarCostos, supuestosMedidos, TRAMOS_FUERA, SUBNIVELES, TIPOS_POSGRADO, SUPUESTOS_POSGRADO, CALENDARIO_PREGRADO, tablaMetas, conMetas, FUENTE_TASAS } from '../../motor/academica/index.js';
 
 const M = 'ACADEMICA';
 export const TAMANO_MAXIMO = 60 * 1024 * 1024;
@@ -80,7 +80,11 @@ export function metasPosgradoDe(nuevas, mp, porPrograma = null) {
 }
 
 /** Supuestos con los que se calcula: los guardados sobre los de por defecto (con la tabla de metas escalada si solo hay totales). */
-export const supuestosEfectivos = (guardados = {}) => ({ ...SUPUESTOS_POR_DEFECTO, ...guardados, metasPrograma: conMetas(guardados).metasPrograma });
+/** Supuestos guardados antes de adoptar las tasas de la facturación 2026 (Diego, 2026-12-05): sus tasas de permanencia
+ *  se reemplazan por las nuevas por defecto; lo demás (metas, calendario, precios, posgrado…) se conserva. */
+const CLAVES_TASAS = ['desercion', 'desercionNuevo', 'perdida', 'pausa', 'recuperacion', 'regresoPorTiempo'];
+export const alDiaTasas = (g = {}) => (g.fuenteTasas === FUENTE_TASAS ? g : Object.fromEntries(Object.entries(g).filter(([k]) => !CLAVES_TASAS.includes(k))));
+export const supuestosEfectivos = (guardados = {}) => { const g = alDiaTasas(guardados); return { ...SUPUESTOS_POR_DEFECTO, ...g, metasPrograma: conMetas(g).metasPrograma }; };
 
 async function filasDe(nombre, bytes, op = {}) {
   if (/\.xlsx$/i.test(nombre) || esZip(bytes)) return leerXlsx(bytes, (d, max) => inflateRawSync(d, { maxOutputLength: max }), op);
@@ -224,6 +228,11 @@ function validarSupuestos(s) {
     if ((c === 'tope' || c === 'minimo') ? !(Number.isInteger(x) && x >= 1 && x <= 500) : !tasa(x)) falla(DATOS_INVALIDOS, `Valor inválido en ${c} ${j}`);
   }
   for (const c of ['pausa', 'recuperacion']) if (s[c] != null && !tasa(s[c])) falla(DATOS_INVALIDOS, `Valor inválido en ${c}`);
+  if (s.desercionNuevo != null) {
+    if (typeof s.desercionNuevo !== 'object' || Array.isArray(s.desercionNuevo)) falla(DATOS_INVALIDOS, 'Deserción de nuevos inválida');
+    for (const [u, x] of Object.entries(s.desercionNuevo)) if (!['Sabaneta', 'Barranquilla'].includes(u) || !tasa(x)) falla(DATOS_INVALIDOS, `Deserción de nuevos inválida: ${u}`);
+  }
+  if (s.fuenteTasas != null && !(typeof s.fuenteTasas === 'string' && s.fuenteTasas.length <= 40)) falla(DATOS_INVALIDOS, 'Fuente de tasas inválida');
   for (const c of ['price', 'ipc', 'crecimiento']) if (s[c] != null && !(typeof s[c] === 'number' && s[c] > -0.5 && s[c] < 1)) falla(DATOS_INVALIDOS, `Valor inválido en ${c}`);
   if (s.posgrado != null) {
     const P = s.posgrado, ent = (x, max) => typeof x === 'number' && x >= 0 && x <= max;
@@ -234,6 +243,15 @@ function validarSupuestos(s) {
     for (const c of ['desercionBloque', 'enCurso', 'maxAnio']) if (P[c] != null) for (const [t, x] of Object.entries(P[c])) {
       if (!TIPOS_POSGRADO.includes(t)) falla(DATOS_INVALIDOS, `Tipo de posgrado desconocido: ${t}`);
       if (c === 'desercionBloque' ? !tasa(x) : !ent(x, 40)) falla(DATOS_INVALIDOS, `Valor inválido en ${c} ${t}`);
+    }
+    if (P.unidadFactura != null) {
+      if (typeof P.unidadFactura !== 'object' || Array.isArray(P.unidadFactura)) falla(DATOS_INVALIDOS, 'Sede de facturación inválida');
+      for (const [t, u] of Object.entries(P.unidadFactura)) if (!TIPOS_POSGRADO.includes(t) || !(u == null || ['Sabaneta', 'Barranquilla'].includes(u))) falla(DATOS_INVALIDOS, `Sede de facturación inválida: ${t}`);
+    }
+    if (P.descuentoBloque != null) {
+      if (typeof P.descuentoBloque !== 'object' || Array.isArray(P.descuentoBloque)) falla(DATOS_INVALIDOS, 'Descuento del bloque inválido');
+      for (const [k, x] of Object.entries(P.descuentoBloque)) { const [t, u] = k.split('|');
+        if (!TIPOS_POSGRADO.includes(t) || !['Sabaneta', 'Barranquilla'].includes(u) || !(x == null || tasa(x))) falla(DATOS_INVALIDOS, `Descuento del bloque inválido: ${k}`); }
     }
     if (P.netoBloque != null) {
       if (typeof P.netoBloque !== 'object' || Array.isArray(P.netoBloque)) falla(DATOS_INVALIDOS, 'Valor neto del bloque inválido');
@@ -338,6 +356,7 @@ export async function guardarEntrada(db, actor, tipo, contenido) {
   if (!['supuestos', 'asignacion'].includes(tipo)) falla(NO_ENCONTRADO, 'Entrada desconocida');
   if (!contenido || typeof contenido !== 'object' || Array.isArray(contenido)) falla(DATOS_INVALIDOS, 'Contenido inválido');
   (tipo === 'supuestos' ? validarSupuestos : validarAsignacion)(contenido);
+  if (tipo === 'supuestos') contenido = { ...contenido, fuenteTasas: FUENTE_TASAS };  /* lo que se guarda se editó sobre las tasas vigentes */
   await guardar(db, actor, tipo, contenido);
   if (tipo === 'supuestos') await alPresupuesto(db, actor);
 }
@@ -414,7 +433,7 @@ export async function estado(db, actor, { baseId = null, conPrestacion = true, v
   const ent = {};
   for (const r of (await db.query(`SELECT e.tipo, e.contenido, e.nombre, e.actualizado_en, u.nombre AS por FROM academica_entrada e JOIN usuario u ON u.id = e.actualizado_por`)).rows)
     ent[r.tipo] = { contenido: json(r.contenido), nombre: r.nombre, actualizadoEn: r.actualizado_en, actualizadoPor: r.por };
-  const entradas = { supuestos: ent.supuestos?.contenido || {}, asignacion: ent.asignacion?.contenido || {}, planta: ent.planta?.contenido || [] };
+  const entradas = { supuestos: alDiaTasas(ent.supuestos?.contenido || {}), asignacion: ent.asignacion?.contenido || {}, planta: ent.planta?.contenido || [] };
   const out = { bases, entradas, cargas: Object.fromEntries(Object.entries(ent).map(([k, v]) => [k, { nombre: v.nombre, actualizadoEn: v.actualizadoEn, actualizadoPor: v.actualizadoPor }])),
     porDefecto: { supuestos: SUPUESTOS_POR_DEFECTO, asignacion: PARAMETROS_ASIGNACION }, base: null, resultado: null,
     metasComerciales: tablaMetas(supuestosEfectivos(entradas.supuestos)) };
