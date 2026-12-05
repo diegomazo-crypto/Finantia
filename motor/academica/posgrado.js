@@ -48,6 +48,11 @@ export const SUPUESTOS_POSGRADO = {
      de la historia). Vacío por defecto: en maestrías de Sabaneta el bloque de la historia ya queda por debajo del valor triangulado
      por la auditoría (2026-12-02); el promedio inflado venía de Barranquilla, con descuento cerca de 12%. */
   netoBloque: {},
+  /* sede donde se factura cada tipo (liquidaciones 2026): las maestrías de educación se facturan todas en Virtual Sabaneta,
+     aunque la historia ponga a algunos estudiantes en Virtual Barranquilla (Diego, 2026-12-05) */
+  unidadFactura: { MAESTRIA: 'Sabaneta' },
+  /* descuento de un bloque por «TIPO|sede» en lugar del de la historia: maestrías de educación 32,8% (cohorte 2026, bloque 1) */
+  descuentoBloque: { 'MAESTRIA|Sabaneta': 0.328 },
   enCurso: { ESPECIALIZACION: 3, MBA: 4, MAESTRIA: 4 },
   maxAnio: { ESPECIALIZACION: 9, MBA: 8, MAESTRIA: 8 },
   recuperacion: 0.5,
@@ -76,6 +81,7 @@ export function supuestosPosgrado(s = {}) {
   const D = SUPUESTOS_POSGRADO;
   if (Array.isArray(s?.continuan)) s = { ...s, continuan: s.continuan.map(alDia) };
   return { ...D, ...s, desercionBloque: { ...D.desercionBloque, ...s.desercionBloque }, enCurso: { ...D.enCurso, ...s.enCurso }, maxAnio: { ...D.maxAnio, ...s.maxAnio }, netoBloque: { ...D.netoBloque, ...s.netoBloque },
+    unidadFactura: { ...D.unidadFactura, ...s.unidadFactura }, descuentoBloque: { ...D.descuentoBloque, ...s.descuentoBloque },
     continuan: s.continuan || D.continuan, nuevas: s.nuevas || D.nuevas };
 }
 
@@ -90,7 +96,7 @@ const bloquesEf = (b, d) => { let t = 0; for (let i = 0; i < b; i++) t += (1 - d
 /** @returns {{ filas, porSubnivel, porTipo, porUnidad, supuestos, anioBase }} */
 export function proyectarPosgrado(pos, sup = {}, { price = 0, nombresProg = {} } = {}) {
   const S = supuestosPosgrado(sup), filas = {};
-  const fila = (tipo, prog, unidad, modalidad, cohorte) => (filas[[tipo, prog, unidad, modalidad, cohorte].join('|')] ||= { sub: subDeTipo(tipo), tipo, prog, unidad, modalidad, cohorte, estudiantes: 0, bloques: 0, peso: 0, estNucleo: 0 });
+  const fila = (tipo, prog, unidad0, modalidad, cohorte, unidad = S.unidadFactura?.[tipo] || unidad0) => (filas[[tipo, prog, unidad, modalidad, cohorte].join('|')] ||= { sub: subDeTipo(tipo), tipo, prog, unidad, modalidad, cohorte, estudiantes: 0, bloques: 0, peso: 0, estNucleo: 0 });
   const est = (pos?.estudiantes || []).map(e => ({ ...e, tipo: e.tipo || e.sub }));
   const anio = Number(pos?.anio || 0) + 1, cal = {};
   /* minPend: la cohorte se reconoce por los núcleos que le faltan (p. ej. la Especialización 2026-2 frente a la 2026-1, que entraron el mismo año) */
@@ -134,7 +140,8 @@ export function proyectarPosgrado(pos, sup = {}, { price = 0, nombresProg = {} }
     const nuc = f.estudiantes ? f.estNucleo / f.estudiantes : 0;
     f.programa = nombresProg[f.prog] || String(f.prog);
     f.grupos = f.estudiantes >= S.minimo && nuc > 0 ? Math.ceil(nuc) * Math.ceil(f.estudiantes / S.tope) : 0;
-    f.descuento = v && v.bruto ? 1 - v.neto / v.bruto : 0;
+    const db = S.descuentoBloque?.[`${f.tipo}|${f.unidad}`];
+    f.descuento = db != null ? Number(db) : v && v.bruto ? 1 - v.neto / v.bruto : 0;
     const nb = Number(S.netoBloque?.[`${f.tipo}|${f.unidad}`]) || 0;
     f.valor = nb > 0 ? nb / (1 - f.descuento) : v ? v.bruto * (1 + price) : 0; f.valorFijado = nb > 0;
     f.bruto = f.peso * f.valor; delete f.peso; f.descuentos = f.bruto * f.descuento; f.neto = f.bruto - f.descuentos;

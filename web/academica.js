@@ -443,12 +443,15 @@ function vSupuestos(c, d, mod, solo, recargar = pantallaAcademica) {
     </div><div data-panel="tasas" ${spAc() === 'tasas' ? '' : 'hidden'}>
     <div class="tarjeta"><h2>Tasas de permanencia y regreso</h2>
       ${notaTasas(d.base?.tasas)}
+      <p class="nota"><b>Tasas por defecto: facturación 2026 cruzada con la historia</b> (adoptadas el 2026-12-05). La facturación ve a quien paga y no aprueba nada, que la historia no ve. Deserción por jornada = la de los antiguos; los nuevos desertan en su primer periodo con la tasa de su sede (Sabaneta 17,0%, Barranquilla 21,6%). Pausa 12,2% = no paga el periodo siguiente sin retirarse. Regreso con un periodo por fuera 54,3%. Pérdida = núcleos perdidos por quienes siguen (listado 1-2026). La columna «Medida» sigue siendo la de la historia.</p>
       ${tabla(['Jornada', 'Deserción %', 'Medida', 'Pérdida %', 'Medida', ...(H ? ['Ausente al siguiente', 'Regresa al siguiente'] : []), 'Tope de grupo (del presupuesto)', 'Mínimo para abrir'], JOR.map(j => fila([`${j} · ${JOR_N[j]}`,
         inp(`des-${j}`, pct(S.desercion[j])), T[j] ? P(T[j].desercion) : '—', inp(`per-${j}`, pct(S.perdida[j])), T[j]?.perdida != null ? P(T[j].perdida) : '—',
         ...(H ? [T[j] ? P(T[j].ausencia) : '—', T[j]?.regreso != null ? P(T[j].regreso) : '—'] : []), String((d.delPresupuesto?.tope || S.tope)[j]), inp(`min-${j}`, S.minimo[j], '1')])))}
       ${H ? `<p class="nota">Medido por unidad: Sabaneta deserción ${P(T.Sabaneta?.desercion)}, ausencia ${P(T.Sabaneta?.ausencia)}, regreso ${P(T.Sabaneta?.regreso)} · Barranquilla deserción ${P(T.Barranquilla?.desercion)}, ausencia ${P(T.Barranquilla?.ausencia)}, regreso ${P(T.Barranquilla?.regreso)} · Total deserción ${P(T.Total?.desercion)}, ausencia ${P(T.Total?.ausencia)}, regreso ${P(T.Total?.regreso)}.</p>` : ''}
       ${H && d.medidos && edita ? `<p class="nota">Con las tasas medidas: deserción por jornada la medida; pausa ${P(d.medidos.pausa)} (la ausencia medida menos la parte que explica la pérdida); recuperación ${P(d.medidos.recuperacion)} (el regreso medido)${d.medidos.regresoPorTiempo ? '; regreso escalonado por tiempo por fuera (tabla de abajo)' : ''}. <button type="button" class="btn" id="ac-medidos">Usar las tasas medidas</button> (llena los campos; revise y guarde).</p>` : ''}
       <div class="formfila">
+        <label class="campo">Deserción de los nuevos en su primer periodo, Sabaneta %${inp('ac-dn-Sabaneta', pct(S.desercionNuevo?.Sabaneta ?? 0))}</label>
+        <label class="campo">Deserción de los nuevos en su primer periodo, Barranquilla %${inp('ac-dn-Barranquilla', pct(S.desercionNuevo?.Barranquilla ?? 0))}</label>
         <label class="campo">Reserva (pausa) por periodo %${inp('ac-pausa', pct(S.pausa))}</label>
         <label class="campo">Recuperación de una sola vez % (si no hay regreso por tiempo)${H ? '' : ' (ESTIMADO, no medido)'}${inp('ac-recup', pct(S.recuperacion))}</label>
         <label class="campo">Núcleos pendientes que puede tomar (ventana)${inp('ac-ventana', S.ventana, '1')}</label>
@@ -530,6 +533,7 @@ function vSupuestos(c, d, mod, solo, recargar = pantallaAcademica) {
   const recoger = () => ({
     desercion: Object.fromEntries(JOR.map(j => [j, num(`des-${j}`) / 100])), perdida: Object.fromEntries(JOR.map(j => [j, num(`per-${j}`) / 100])),
     minimo: Object.fromEntries(JOR.map(j => [j, num(`min-${j}`)])),
+    desercionNuevo: Object.fromEntries(['Sabaneta', 'Barranquilla'].map(u => [u, num(`ac-dn-${u}`) / 100])),
     pausa: num('ac-pausa') / 100, recuperacion: num('ac-recup') / 100, ventana: num('ac-ventana'), replicas: num('ac-replicas'),
     nocturnaBarranquillaPropia: $('#ac-bnprop').checked,
     hibridasJuntas: $('#ac-hibr').checked,

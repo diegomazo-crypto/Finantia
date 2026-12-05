@@ -249,9 +249,22 @@ describe('Proyección, asignación e ingreso', () => {
     assert.ok(Math.abs(con.neto - con.bruto * 0.8 * 0.95) < 1e-3);
     assert.ok(ing.conTablaPrograma);
   });
+  test('facturación 2026: los nuevos desertan en su primer periodo con la tasa de su sede', () => {
+    const cero = Object.fromEntries(Object.keys(SUPUESTOS_ACADEMICOS.desercion).map(j => [j, 0]));
+    const S1 = { ...SUP, pausa: 0, desercion: cero, perdida: cero, regresoPorTiempo: null };
+    const n1 = (Q, p) => Q.estados.filter(e => e.periodo === p).reduce((a, e) => a + e.n1, 0);
+    const Q0 = proyectar(B, { ...S1, desercionNuevo: { Sabaneta: 0, Barranquilla: 0 } }), Q1 = proyectar(B, { ...S1, desercionNuevo: { Sabaneta: 1, Barranquilla: 1 } });
+    assert.ok(n1(Q1, '2027-1') > 0 && n1(Q1, '2027-1') === n1(Q0, '2027-1'), 'el primer periodo se matriculan todos');
+    assert.ok(n1(Q0, '2027-2') > 0); assert.equal(n1(Q1, '2027-2'), 0, 'con 100% de deserción de nuevos ninguno sigue al segundo periodo');
+  });
+  test('supuestos guardados antes de la facturación 2026: se toman las tasas nuevas y se conserva lo demás', () => {
+    const viejo = { desercion: { PD: 0.5 }, pausa: 0.5, replicas: 3 }, E = AC.supuestosEfectivos(viejo);
+    assert.equal(E.pausa, SUPUESTOS_ACADEMICOS.pausa); assert.equal(E.desercion.PD, SUPUESTOS_ACADEMICOS.desercion.PD); assert.equal(E.replicas, 3);
+    assert.equal(AC.supuestosEfectivos({ ...viejo, fuenteTasas: 'facturacion-2026' }).pausa, 0.5, 'lo guardado después se respeta');
+  });
   test('reserva: una sola oportunidad de volver; quien no vuelve sale como desertor', () => {
     const soloReserva = { ...B, estudiantes: B.estudiantes.map(e => ({ ...e, estado: 'RESERVA', enCurso: false })) };
-    const S0 = { ...SUP, pausa: 0, recuperacion: 0, desercion: Object.fromEntries(Object.keys(SUPUESTOS_ACADEMICOS.desercion).map(j => [j, 0])), metas: { Sabaneta: [0, 0, 0, 0, 0], Barranquilla: [0, 0, 0, 0, 0] } };
+    const S0 = { ...SUP, pausa: 0, recuperacion: 0, regresoPorTiempo: null, desercionNuevo: null, desercion: Object.fromEntries(Object.keys(SUPUESTOS_ACADEMICOS.desercion).map(j => [j, 0])), metas: { Sabaneta: [0, 0, 0, 0, 0], Barranquilla: [0, 0, 0, 0, 0] } };
     const Q = proyectar(soloReserva, S0);
     const tot = (p, c) => Q.estados.filter(e => e.periodo === p).reduce((s, e) => s + e[c], 0);
     const n = soloReserva.estudiantes.length;
@@ -292,7 +305,8 @@ describe('Especializaciones y maestrías', () => {
     assert.ok(B.posgrado.estudiantes.every(e => e.ingreso === '2026' && e.tipo === e.sub));
     const vb = B.posgrado.precios.porBloque;
     assert.ok(Math.abs(vb.ESPECIALIZACION.bruto - 12000000) < 1e-6 && vb.MAESTRIA.neto === 9000000);
-    const S = { nuevas: [{ tipo: 'ESPECIALIZACION', nombre: 'E 2027-1', metas: 10, bloques: 2, nucleos: 9 }], desercionBloque: { ESPECIALIZACION: 0.1, MAESTRIA: 0 }, continuan: sinEspecifico2027() };
+    const S = { nuevas: [{ tipo: 'ESPECIALIZACION', nombre: 'E 2027-1', metas: 10, bloques: 2, nucleos: 9 }], desercionBloque: { ESPECIALIZACION: 0.1, MAESTRIA: 0 }, continuan: sinEspecifico2027(),
+      unidadFactura: { MAESTRIA: null }, descuentoBloque: { 'MAESTRIA|Sabaneta': null } };   /* sin las reglas de la facturación 2026 */
     const R = proyectarPosgrado(B.posgrado, S, { price: 0.1, nombresProg: B.nombresProg });
     const e = R.porTipo.ESPECIALIZACION, m = R.porTipo.MAESTRIA;
     assert.ok(Math.abs(e.bloques - 10 * 1.9) < 1e-9, 'continúan 2026: 0 bloques; nuevos 2 bloques con 10% de deserción entre ellos');
@@ -301,6 +315,12 @@ describe('Especializaciones y maestrías', () => {
     const c = R.filas.find(f => f.sub === 'ESPECIALIZACION' && f.cohorte.startsWith('Continúan'));
     assert.equal(c.bruto, 0); assert.equal(c.grupos, 3, 'siguen en clase: 3 núcleos'); assert.equal(c.programa, 'ESPECIALIZACION DE PRUEBA');
     assert.ok(R.porUnidad['MAESTRIA|Barranquilla'].neto > 0);
+  });
+  test('facturación 2026: las maestrías se facturan en Sabaneta con su descuento real', () => {
+    const S = { nuevas: [], desercionBloque: { ESPECIALIZACION: 0, MAESTRIA: 0 }, continuan: sinEspecifico2027() };
+    const R = proyectarPosgrado(B.posgrado, S, { price: 0, nombresProg: B.nombresProg });
+    assert.equal(R.porUnidad['MAESTRIA|Barranquilla'], undefined, 'ninguna maestría queda en Barranquilla');
+    assert.ok(R.filas.filter(f => f.tipo === 'MAESTRIA').every(f => f.unidad === 'Sabaneta' && Math.abs(f.descuento - 0.328) < 1e-12));
   });
   test('metas de posgrado por programa del presupuesto: cada programa entra con su meta', () => {
     const S = { nuevas: [{ tipo: 'ESPECIALIZACION', nombre: 'E 2027-1', metas: 99, bloques: 2, nucleos: 9 }, { tipo: 'ESPECIALIZACION', nombre: 'E 2027-2', metas: 99, bloques: 1, nucleos: 6 }], desercionBloque: { ESPECIALIZACION: 0, MAESTRIA: 0 },

@@ -113,7 +113,7 @@ async function contexto(db, actor, versionId) {
   }
   if (puede(actor, 'ACADEMICA', 'ver')) {
     const r = (await db.query('SELECT contenido FROM academica_entrada WHERE tipo = $1', ['supuestos'])).rows[0];
-    const G = (r && json(r.contenido)) || {}, D = AC.SUPUESTOS_POR_DEFECTO;
+    const G = AC.alDiaTasas((r && json(r.contenido)) || {}), D = AC.SUPUESTOS_POR_DEFECTO;
     const E = { ...D, ...G }, PG = { ...D.posgrado, ...(G.posgrado || {}) };
     for (const k of ['desercionBloque', 'enCurso', 'maxAnio']) PG[k] = { ...D.posgrado[k], ...((G.posgrado || {})[k] || {}) };
     ctx.A = { G, E, PG };
@@ -176,6 +176,7 @@ function defsAcademica(A) {
   for (const j of JORNADAS) f(`desercion.${j}`, 'Tasas por jornada', 'Deserción por periodo', `${j} · ${JOR_N[j]}`, 'pct', 0, 1);
   for (const j of JORNADAS) f(`perdida.${j}`, 'Tasas por jornada', 'Pérdida de núcleos', `${j} · ${JOR_N[j]}`, 'pct', 0, 1);
   for (const j of JORNADAS) f(`minimo.${j}`, 'Tasas por jornada', 'Mínimo de estudiantes para abrir un grupo', `${j} · ${JOR_N[j]}`, 'ent', 1, 500, { medida: 'estudiantes' });
+  for (const u of ['Sabaneta', 'Barranquilla']) f(`desercionNuevo.${u}`, 'Tasas por jornada', 'Deserción de los nuevos en su primer periodo', u, 'pct', 0, 1);
   f('pausa', 'Reserva y regreso', 'Reserva (pausa) por periodo', '', 'pct', 0, 1);
   f('recuperacion', 'Reserva y regreso', 'Recuperación de una sola vez (si no hay regreso por tiempo)', '', 'pct', 0, 1);
   for (const t of TRAMOS_FUERA) f(`regresoPorTiempo.${t}`, 'Reserva y regreso', 'Regreso por periodo según el tiempo por fuera', `${t} periodos por fuera`, 'pct', 0, 1, { vacio: '(medido en la historia)', medida: '% · vacío = medido' });
